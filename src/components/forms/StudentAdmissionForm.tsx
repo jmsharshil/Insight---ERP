@@ -9,7 +9,7 @@ import { API } from "@/service/api";
 import { AppDispatch } from "@/store";
 import { axiosRequest } from "@/service/axiosRequest";
 import { type FeesStructure } from "@/redux/slices/feesSlice";
-import { formatCurrency } from "@/lib/utils";
+import { formatCurrency, toISTDateTimeLocal, istDateTimeLocalToISO } from "@/lib/utils";
 import logo from "@/assets/logo.png";
 import paymentProofsGuide from "@/assets/paymentproofs.png";
 import { Input } from "@/components/ui/input";
@@ -415,6 +415,7 @@ function PaymentHistoryCard({
                               ? new Date(item.timestamp || item.created_at).toLocaleString("en-IN", {
                                   dateStyle: "medium",
                                   timeStyle: "short",
+                                  timeZone: "Asia/Kolkata",
                                 })
                               : item.date || "—"}
                           </span>
@@ -1005,7 +1006,7 @@ export default function StudentAdmissionForm() {
     // Populate existing payment proof details if available
     // Do not autofill transaction_id and payment_note as requested
     if (data.payment_amount != null) setPaymentAmount(String(data.payment_amount));
-    if (data.payment_submitted_at) setPaymentSubmittedAt(data.payment_submitted_at.slice(0, 16));
+    if (data.payment_submitted_at) setPaymentSubmittedAt(toISTDateTimeLocal(data.payment_submitted_at));
     if (data.payment_screenshot) {
       setExistingPaymentScreenshot(data.payment_screenshot);
       setPaymentProofSuccess(true);
@@ -1375,6 +1376,7 @@ export default function StudentAdmissionForm() {
     setPaymentAmount("");
     setPaymentSubmittedAt("");
     setPaymentHistory([]);
+    setPaymentProofSubmitting(false);
     setPaymentProofSuccess(false);
     setRazorpayPaymentLink(null);
     setAdmissionStatus(null);
@@ -1919,9 +1921,12 @@ export default function StudentAdmissionForm() {
     formData.group_module,
   ]);
 
-  /* ─── Auto-populate fixed Payment Amount based on Fee & Payment Type ─── */
+  /* ─── Auto-populate fixed Payment Amount & default IST Payment Date on Step 3 ─── */
   useEffect(() => {
     if (currentStep === 3) {
+      if (!paymentSubmittedAt) {
+        setPaymentSubmittedAt(toISTDateTimeLocal());
+      }
       const instFee = getInstituteFee(matchedFee, formData.course, formData.group_module);
       const tokenAmt = Number(matchedFee?.token_amount || 0);
       if (formData.payment_type === "token" && tokenAmt > 0) {
@@ -2235,9 +2240,7 @@ interface ModuleOption {
       if (transactionId.trim()) payload.append("transaction_id", transactionId.trim());
       if (paymentAmount) payload.append("payment_amount", String(paymentAmount));
       if (paymentNote.trim()) payload.append("payment_note", paymentNote.trim());
-      const submittedTime = paymentSubmittedAt
-        ? new Date(paymentSubmittedAt).toISOString()
-        : new Date().toISOString();
+      const submittedTime = istDateTimeLocalToISO(paymentSubmittedAt);
       payload.append("payment_submitted_at", submittedTime);
       if (paymentScreenshot) payload.append("payment_screenshot", paymentScreenshot);
     } else if (stepToSubmit === 4) {
@@ -2364,7 +2367,7 @@ interface ModuleOption {
               setPaymentAmount((prev) => prev || String(instFee));
             }
             if (!paymentSubmittedAt) {
-              setPaymentSubmittedAt(new Date().toISOString().slice(0, 16));
+              setPaymentSubmittedAt(toISTDateTimeLocal());
             }
 
             // Mark setup as completed and lock pre-filled details so user cannot edit them
@@ -2428,7 +2431,12 @@ interface ModuleOption {
       body: payload,
       auth: false,
       isFormData: true,
-      setLoading: (val: boolean) => setLoading(val),
+      setLoading: (val: boolean) => {
+        setLoading(val);
+        if (stepToSubmit === 3) {
+          setPaymentProofSubmitting(val);
+        }
+      },
       getResponse: (res: any) => {
         // Support both data.admission_id and data.id from response
         const resData = res?.data?.data || res?.data || res;
@@ -2448,6 +2456,7 @@ interface ModuleOption {
         if (resData?.status_display) setAdmissionStatusDisplay(resData.status_display);
 
         if (stepToSubmit === 3) {
+          setPaymentProofSubmitting(false);
           setPaymentProofSuccess(true);
           if (resData?.payment_screenshot) {
             setExistingPaymentScreenshot(resData.payment_screenshot);
@@ -2485,7 +2494,7 @@ interface ModuleOption {
             setPaymentAmount((prev) => prev || String(instFee));
           }
           if (!paymentSubmittedAt) {
-            setPaymentSubmittedAt(new Date().toISOString().slice(0, 16));
+            setPaymentSubmittedAt(toISTDateTimeLocal());
           }
 
           setCurrentStep(4);
@@ -2495,10 +2504,22 @@ interface ModuleOption {
         }
       },
       getError: (err: any) => {
+        if (stepToSubmit === 3) {
+          setPaymentProofSubmitting(false);
+        }
+        const status = err?.response?.status;
+        const isTimeout =
+          err?.code === "ECONNABORTED" ||
+          status === 499 ||
+          status === 504 ||
+          (typeof err?.message === "string" && err.message.toLowerCase().includes("timeout"));
         let msg =
           err?.response?.data?.message ||
           err?.response?.data?.error ||
           err?.response?.data?.detail;
+        if (!msg && isTimeout) {
+          msg = "Request timed out while saving your submission. Please try again.";
+        }
         if (!msg && err?.response?.data && typeof err.response.data === "object") {
           const firstKey = Object.keys(err.response.data)[0];
           const val = err.response.data[firstKey];
@@ -2741,9 +2762,7 @@ interface ModuleOption {
       payload.append("payment_note", paymentNote.trim());
     }
 
-    const submittedTime = paymentSubmittedAt
-      ? new Date(paymentSubmittedAt).toISOString()
-      : new Date().toISOString();
+    const submittedTime = istDateTimeLocalToISO(paymentSubmittedAt);
     payload.append("payment_submitted_at", submittedTime);
 
     if (paymentScreenshot) {
@@ -3295,7 +3314,7 @@ interface ModuleOption {
                     {admissionStatusDisplay || admissionStatus || "Submitted - Verification in Progress"}
                   </Badge>
                   <span className="text-[11px] text-amber-900/80">
-                    Recorded Date: {paymentSubmittedAt ? new Date(paymentSubmittedAt).toLocaleDateString() : new Date().toLocaleDateString()}
+                    Recorded Date: {new Date(istDateTimeLocalToISO(paymentSubmittedAt)).toLocaleDateString("en-IN", { timeZone: "Asia/Kolkata" })}
                   </span>
                 </div>
               </div>
@@ -5501,17 +5520,17 @@ interface ModuleOption {
                     {/* Payment Submitted Date & Time */}
                     <div className="space-y-1.5 sm:col-span-2">
                       <Label className="text-xs sm:text-sm font-medium" style={{ color: T.text }}>
-                        Payment Date & Time
+                        Payment Date & Time (IST)
                       </Label>
                       <Input
                         type="datetime-local"
-                        value={paymentSubmittedAt ? paymentSubmittedAt.slice(0, 16) : ""}
+                        value={paymentSubmittedAt ? toISTDateTimeLocal(paymentSubmittedAt) : ""}
                         onChange={(e) => setPaymentSubmittedAt(e.target.value)}
                         disabled={isFieldLocked("payment_submitted_at")}
                         className="h-10 sm:h-11 text-sm"
                       />
                       <p className="text-[11px] text-muted-foreground">
-                        Date and time when payment was executed. Defaults to current timestamp.
+                        Date and time when payment was executed (IST). Defaults to current timestamp.
                       </p>
                     </div>
 

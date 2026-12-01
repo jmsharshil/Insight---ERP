@@ -65,6 +65,7 @@ export interface FinanceApplication {
     | "STUDENT_CREATED"
     | "LOAN_CREATED"
     | "OTP_PENDING"
+    | "CREDIT_OTP_PENDING"
     | "VERIFIED"
     | "FAILED";
   schofee_loan_app_id: string;

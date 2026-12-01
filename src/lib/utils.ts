@@ -23,6 +23,47 @@ export function formatCurrency(amount: number) {
   }).format(amount);
 }
 
+/**
+ * Converts a Date or ISO timestamp into "YYYY-MM-DDTHH:mm" in IST (Asia/Kolkata)
+ * for `<input type="datetime-local" />`.
+ */
+export function toISTDateTimeLocal(input?: string | Date | null): string {
+  if (typeof input === "string") {
+    const trimmed = input.trim();
+    if (!trimmed) return "";
+    if (/^\d{4}-\d{2}-\d{2}T\d{2}:\d{2}(:\d{2}(\.\d+)?)?$/.test(trimmed)) {
+      return trimmed.slice(0, 16);
+    }
+  }
+  const date = input ? (typeof input === "string" ? new Date(input) : input) : new Date();
+  if (isNaN(date.getTime())) return "";
+
+  const parts = new Intl.DateTimeFormat("en-CA", {
+    timeZone: "Asia/Kolkata",
+    year: "numeric",
+    month: "2-digit",
+    day: "2-digit",
+    hour: "2-digit",
+    minute: "2-digit",
+    hour12: false,
+  }).formatToParts(date);
+
+  const get = (type: string) => parts.find((p) => p.type === type)?.value || "";
+  const hour = get("hour") === "24" ? "00" : get("hour");
+  return `${get("year")}-${get("month")}-${get("day")}T${hour}:${get("minute")}`;
+}
+
+/**
+ * Converts an IST "YYYY-MM-DDTHH:mm" datetime-local string to a UTC ISO timestamp.
+ */
+export function istDateTimeLocalToISO(localStr?: string | null): string {
+  if (!localStr || !localStr.trim()) return new Date().toISOString();
+  const trimmed = localStr.trim();
+  const hasTz = /[zZ]$|[+-]\d{2}:?\d{2}$/.test(trimmed);
+  const parsed = new Date(hasTz ? trimmed : `${trimmed}+05:30`);
+  return isNaN(parsed.getTime()) ? new Date().toISOString() : parsed.toISOString();
+}
+
 export function greeting() {
   const h = new Date().getHours();
   if (h < 12) return "Good morning";
