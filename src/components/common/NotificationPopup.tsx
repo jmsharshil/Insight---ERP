@@ -7,7 +7,7 @@ import { useNavigate } from "react-router-dom";
 import { axiosRequest } from "@/service/axiosRequest";
 import { Badge } from "@/components/ui/badge";
 import { VisuallyHidden } from '@radix-ui/react-visually-hidden';
-import { Select, SelectContent, SelectItem, SelectTrigger, SelectValue } from "@/components/ui/select";
+import { Tabs, TabsList, TabsTrigger } from "@/components/ui/tabs";
 
 interface NotificationItem {
   id: string;
@@ -131,19 +131,33 @@ export function NotificationPopup() {
               </Badge>
             </div>
           </div>
-          <div className="pt-2 pb-1">
-            <Select value={activeTab} onValueChange={setActiveTab}>
-              <SelectTrigger className="w-full h-8 text-xs bg-background">
-                <SelectValue placeholder="Filter by type" />
-              </SelectTrigger>
-              <SelectContent>
-                {NOTIFICATION_TYPES.map(t => (
-                  <SelectItem key={t.value} value={t.value} className="text-xs">
-                    {t.label}
-                  </SelectItem>
-                ))}
-              </SelectContent>
-            </Select>
+          <div className="pt-1">
+            <Tabs value={activeTab} onValueChange={setActiveTab} activationMode="manual" className="w-full">
+              <div className="w-full overflow-x-auto pb-1">
+                <TabsList className="bg-background/80 border border-border/70 p-1 gap-1 justify-start h-auto w-max min-w-full">
+                  {NOTIFICATION_TYPES.map((t) => {
+                    const count =
+                      t.value === "all"
+                        ? notifications.length
+                        : notifications.filter((n) => (n.notification_type || "system") === t.value).length;
+                    return (
+                      <TabsTrigger
+                        key={t.value}
+                        value={t.value}
+                        className="data-[state=active]:bg-primary/10 data-[state=active]:text-primary data-[state=active]:shadow-none rounded-md text-xs font-medium px-2.5 py-1 flex items-center gap-1.5 whitespace-nowrap transition-all"
+                      >
+                        <span>{t.label}</span>
+                        {count > 0 && (
+                          <span className="text-[10px] px-1.5 py-0 rounded-full bg-muted text-muted-foreground font-semibold">
+                            {count}
+                          </span>
+                        )}
+                      </TabsTrigger>
+                    );
+                  })}
+                </TabsList>
+              </div>
+            </Tabs>
           </div>
         </div>
 
