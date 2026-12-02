@@ -9,7 +9,7 @@ import { API } from "@/service/api";
 import { AppDispatch } from "@/store";
 import { axiosRequest } from "@/service/axiosRequest";
 import { type FeesStructure } from "@/redux/slices/feesSlice";
-import { formatCurrency } from "@/lib/utils";
+import { formatCurrency, toISTDateTimeLocal, istDateTimeLocalToISO } from "@/lib/utils";
 import logo from "@/assets/logo.png";
 import paymentProofsGuide from "@/assets/paymentproofs.png";
 import { Input } from "@/components/ui/input";
@@ -74,7 +74,14 @@ import {
   Check,
   FileText,
   Download,
+  Landmark,
 } from "lucide-react";
+
+import { financeService } from "@/service/financeService";
+import { SchoFeeCourse, FinanceApplication, FinanceKYCData } from "@/types/finance";
+import { FinanceLoanConfigCard } from "@/components/finance/FinanceLoanConfigCard";
+import { FinanceOTPModal } from "@/components/finance/FinanceOTPModal";
+import { FinanceKYCSection } from "@/components/finance/FinanceKYCSection";
 
 import { THEME } from "@/config/theme";
 
@@ -408,6 +415,7 @@ function PaymentHistoryCard({
                               ? new Date(item.timestamp || item.created_at).toLocaleString("en-IN", {
                                   dateStyle: "medium",
                                   timeStyle: "short",
+                                  timeZone: "Asia/Kolkata",
                                 })
                               : item.date || "—"}
                           </span>
@@ -624,6 +632,42 @@ export default function StudentAdmissionForm() {
   const [remainingFeesAmount, setRemainingFeesAmount] = useState<string | number | null>(null);
   const [tokenTermsNote, setTokenTermsNote] = useState<string | null>(null);
 
+  // SchoFee Finance state
+  const [financeCourses, setFinanceCourses] = useState<SchoFeeCourse[]>([]);
+  const [financeTenure, setFinanceTenure] = useState<number>(12);
+  const [financeDownPayment, setFinanceDownPayment] = useState<number>(0);
+  const [borrowerType, setBorrowerType] = useState<"student" | "parent">("student");
+  const [hasCoApplicant, setHasCoApplicant] = useState<boolean>(false);
+  const [financeApplication, setFinanceApplication] = useState<FinanceApplication | null>(null);
+  const [isFinanceOTPModalOpen, setIsFinanceOTPModalOpen] = useState<boolean>(false);
+  const [financeKYC, setFinanceKYC] = useState<FinanceKYCData>({
+    studentPan: "",
+    studentAadhaar: "",
+    studentGender: "M",
+    studentPanFile: null,
+    studentAadhaarFile: null,
+    borrowerType: "student",
+    parentName: "",
+    parentEmail: "",
+    parentPhone: "",
+    parentDob: "",
+    parentGender: "M",
+    parentPan: "",
+    parentAadhaar: "",
+    parentPanFile: null,
+    parentAadhaarFile: null,
+    hasCoApplicant: false,
+    coApplicantName: "",
+    coApplicantEmail: "",
+    coApplicantPhone: "",
+    coApplicantDob: "",
+    coApplicantGender: "M",
+    coApplicantPan: "",
+    coApplicantAadhaar: "",
+    coApplicantPanFile: null,
+    coApplicantAadhaarFile: null,
+  });
+
   // Admission Entry & Resume Modal state
   const [isChoiceModalOpen, setIsChoiceModalOpen] = useState(!admissionId);
   const [entryMode, setEntryMode] = useState<"select" | "resume" | "autofetch">("select");
@@ -659,11 +703,19 @@ export default function StudentAdmissionForm() {
   };
 
   const nextStep = () => {
-    setCurrentStep((p) => Math.min(p + 1, 4));
+    if (currentStep === 2 && formData.payment_type === "finance") {
+      setCurrentStep(4);
+    } else {
+      setCurrentStep((p) => Math.min(p + 1, 4));
+    }
     window.scrollTo({ top: 0, behavior: "smooth" });
   };
   const prevStep = () => {
-    setCurrentStep((p) => Math.max(p - 1, 1));
+    if (currentStep === 4 && formData.payment_type === "finance") {
+      setCurrentStep(2);
+    } else {
+      setCurrentStep((p) => Math.max(p - 1, 1));
+    }
     window.scrollTo({ top: 0, behavior: "smooth" });
   };
 
@@ -954,7 +1006,7 @@ export default function StudentAdmissionForm() {
     // Populate existing payment proof details if available
     // Do not autofill transaction_id and payment_note as requested
     if (data.payment_amount != null) setPaymentAmount(String(data.payment_amount));
-    if (data.payment_submitted_at) setPaymentSubmittedAt(data.payment_submitted_at.slice(0, 16));
+    if (data.payment_submitted_at) setPaymentSubmittedAt(toISTDateTimeLocal(data.payment_submitted_at));
     if (data.payment_screenshot) {
       setExistingPaymentScreenshot(data.payment_screenshot);
       setPaymentProofSuccess(true);
@@ -962,7 +1014,9 @@ export default function StudentAdmissionForm() {
     if (Array.isArray(data.payment_history)) {
       setPaymentHistory(data.payment_history);
     }
-    if (data.razorpay_payment_link) {
+    if (data.payment_type === "finance") {
+      setRazorpayPaymentLink(null);
+    } else if (data.razorpay_payment_link) {
       setRazorpayPaymentLink(data.razorpay_payment_link);
     }
     if (data.total_fees != null) setTotalFeesAmount(data.total_fees);
@@ -1234,6 +1288,21 @@ export default function StudentAdmissionForm() {
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, []);
 
+  // Load active SchoFee courses on mount
+  useEffect(() => {
+    const fetchFinanceCourses = async () => {
+      try {
+        const courses = await financeService.getCourses();
+        if (Array.isArray(courses)) {
+          setFinanceCourses(courses);
+        }
+      } catch (err) {
+        console.error("Failed to load SchoFee finance courses", err);
+      }
+    };
+    fetchFinanceCourses();
+  }, []);
+
   /* ─── Start Fresh New Admission Form ───────────────────────── */
   const handleStartNewAdmission = () => {
     setFormData({
@@ -1307,6 +1376,7 @@ export default function StudentAdmissionForm() {
     setPaymentAmount("");
     setPaymentSubmittedAt("");
     setPaymentHistory([]);
+    setPaymentProofSubmitting(false);
     setPaymentProofSuccess(false);
     setRazorpayPaymentLink(null);
     setAdmissionStatus(null);
@@ -1318,6 +1388,39 @@ export default function StudentAdmissionForm() {
     setAutofilledFields({});
     setIsChoiceModalOpen(false);
     setEntryMode("select");
+    setFinanceTenure(12);
+    setFinanceDownPayment(0);
+    setBorrowerType("student");
+    setHasCoApplicant(false);
+    setFinanceApplication(null);
+    setIsFinanceOTPModalOpen(false);
+    setFinanceKYC({
+      studentPan: "",
+      studentAadhaar: "",
+      studentGender: "M",
+      studentPanFile: null,
+      studentAadhaarFile: null,
+      borrowerType: "student",
+      parentName: "",
+      parentEmail: "",
+      parentPhone: "",
+      parentDob: "",
+      parentGender: "M",
+      parentPan: "",
+      parentAadhaar: "",
+      parentPanFile: null,
+      parentAadhaarFile: null,
+      hasCoApplicant: false,
+      coApplicantName: "",
+      coApplicantEmail: "",
+      coApplicantPhone: "",
+      coApplicantDob: "",
+      coApplicantGender: "M",
+      coApplicantPan: "",
+      coApplicantAadhaar: "",
+      coApplicantPanFile: null,
+      coApplicantAadhaarFile: null,
+    });
     toast.info("Starting fresh New Admission Form");
   };
 
@@ -1380,6 +1483,33 @@ export default function StudentAdmissionForm() {
     // branch: "",
     consent: true,
   });
+
+  // Match SchoFee course with selected admission course
+  const matchedFinanceCourse = useMemo(() => {
+    if (!financeCourses || financeCourses.length === 0) return null;
+    return (
+      financeCourses.find(
+        (c) =>
+          c.is_active &&
+          (c.local_course_slug === formData.course ||
+            c.schofee_course_name?.toLowerCase().includes(formData.course?.toLowerCase()))
+      ) ||
+      financeCourses[0] ||
+      null
+    );
+  }, [financeCourses, formData.course]);
+
+  // Keep financeKYC in sync with borrower selection and personal details
+  useEffect(() => {
+    setFinanceKYC((prev) => ({
+      ...prev,
+      borrowerType,
+      hasCoApplicant,
+      parentName: prev.parentName || `${formData.father_name || ""} ${formData.surname || ""}`.trim(),
+      parentPhone: prev.parentPhone || formData.phone_father || "",
+      parentEmail: prev.parentEmail || formData.email_parent || "",
+    }));
+  }, [borrowerType, hasCoApplicant, formData.father_name, formData.surname, formData.phone_father, formData.email_parent]);
 
   const handleChange = (field: string, value: string | boolean) => {
     if (isFieldLocked(field)) return;
@@ -1791,9 +1921,12 @@ export default function StudentAdmissionForm() {
     formData.group_module,
   ]);
 
-  /* ─── Auto-populate fixed Payment Amount based on Fee & Payment Type ─── */
+  /* ─── Auto-populate fixed Payment Amount & default IST Payment Date on Step 3 ─── */
   useEffect(() => {
     if (currentStep === 3) {
+      if (!paymentSubmittedAt) {
+        setPaymentSubmittedAt(toISTDateTimeLocal());
+      }
       const instFee = getInstituteFee(matchedFee, formData.course, formData.group_module);
       const tokenAmt = Number(matchedFee?.token_amount || 0);
       if (formData.payment_type === "token" && tokenAmt > 0) {
@@ -2089,7 +2222,10 @@ interface ModuleOption {
           return;
         }
         if (key === "payment_mode") {
-          if (value) payload.append("payment_choice", String(value));
+          // Do NOT send payment_choice for finance — backend choices are only ('cash', 'cheque', 'online')
+          if (formData.payment_type !== "finance" && value) {
+            payload.append("payment_choice", String(value));
+          }
           return;
         }
         if (value !== undefined && value !== null && value !== "") {
@@ -2104,9 +2240,7 @@ interface ModuleOption {
       if (transactionId.trim()) payload.append("transaction_id", transactionId.trim());
       if (paymentAmount) payload.append("payment_amount", String(paymentAmount));
       if (paymentNote.trim()) payload.append("payment_note", paymentNote.trim());
-      const submittedTime = paymentSubmittedAt
-        ? new Date(paymentSubmittedAt).toISOString()
-        : new Date().toISOString();
+      const submittedTime = istDateTimeLocalToISO(paymentSubmittedAt);
       payload.append("payment_submitted_at", submittedTime);
       if (paymentScreenshot) payload.append("payment_screenshot", paymentScreenshot);
     } else if (stepToSubmit === 4) {
@@ -2175,6 +2309,28 @@ interface ModuleOption {
           if (resData?.status) setAdmissionStatus(resData.status);
           if (resData?.status_display) setAdmissionStatusDisplay(resData.status_display);
 
+          // For Finance: bypass /setup/ call because /setup/ creates Razorpay payment links for token/full payments.
+          // In finance mode, payment is handled via SchoFee education loan. Proceed directly to Step 4 (KYC & Documents).
+          if (formData.payment_type === "finance") {
+            setRazorpayPaymentLink(null);
+            setIsSetupCompleted(true);
+            setAutofilledFields((prev) => {
+              const next = { ...prev };
+              [...STEP_1_FIELDS, ...STEP_2_FIELDS].forEach((key) => {
+                const val = (formData as any)[key];
+                if (val !== undefined && val !== null && String(val).trim() !== "") {
+                  next[key] = true;
+                }
+              });
+              return next;
+            });
+            setLoading(false);
+            toast.success("Course details & finance plan saved successfully!");
+            setCurrentStep(3);
+            window.scrollTo({ top: 0, behavior: "smooth" });
+            return;
+          }
+
           // 2nd API call: POST to /setup/ using axiosRequest directly
           try {
             setLoading(true);
@@ -2187,7 +2343,9 @@ interface ModuleOption {
             const setupData = setupResponse?.data?.data || setupResponse?.data || setupResponse;
             if (setupData?.status) setAdmissionStatus(setupData.status);
             if (setupData?.status_display) setAdmissionStatusDisplay(setupData.status_display);
-            if (setupData?.razorpay_payment_link) setRazorpayPaymentLink(setupData.razorpay_payment_link);
+            if (setupData?.razorpay_payment_link) {
+              setRazorpayPaymentLink(setupData.razorpay_payment_link);
+            }
             if (Array.isArray(setupData?.payment_history)) setPaymentHistory(setupData.payment_history);
             if (setupData?.total_fees != null) setTotalFeesAmount(setupData.total_fees);
             if (setupData?.remaining_fees != null) setRemainingFeesAmount(setupData.remaining_fees);
@@ -2209,7 +2367,7 @@ interface ModuleOption {
               setPaymentAmount((prev) => prev || String(instFee));
             }
             if (!paymentSubmittedAt) {
-              setPaymentSubmittedAt(new Date().toISOString().slice(0, 16));
+              setPaymentSubmittedAt(toISTDateTimeLocal());
             }
 
             // Mark setup as completed and lock pre-filled details so user cannot edit them
@@ -2273,7 +2431,12 @@ interface ModuleOption {
       body: payload,
       auth: false,
       isFormData: true,
-      setLoading: (val: boolean) => setLoading(val),
+      setLoading: (val: boolean) => {
+        setLoading(val);
+        if (stepToSubmit === 3) {
+          setPaymentProofSubmitting(val);
+        }
+      },
       getResponse: (res: any) => {
         // Support both data.admission_id and data.id from response
         const resData = res?.data?.data || res?.data || res;
@@ -2293,6 +2456,7 @@ interface ModuleOption {
         if (resData?.status_display) setAdmissionStatusDisplay(resData.status_display);
 
         if (stepToSubmit === 3) {
+          setPaymentProofSubmitting(false);
           setPaymentProofSuccess(true);
           if (resData?.payment_screenshot) {
             setExistingPaymentScreenshot(resData.payment_screenshot);
@@ -2304,10 +2468,6 @@ interface ModuleOption {
           nextStep();
           return;
         } else if (isFinalStep) {
-          setIsSubmitted(true);
-          setShowSuccessScreen(true);
-          toast.success("Admission application submitted successfully!");
-
           if (resData?.doc_signature) setExistingDocs((prev) => ({ ...prev, doc_signature: resData.doc_signature }));
           if (resData?.doc_photo) setExistingDocs((prev) => ({ ...prev, doc_photo: resData.doc_photo }));
           if (resData?.doc_id_card) setExistingDocs((prev) => ({ ...prev, doc_id_card: resData.doc_id_card }));
@@ -2321,6 +2481,10 @@ interface ModuleOption {
           const stepTerms = resData?.token_payment_terms_note || resData?.terms_note || resData?.fee_terms_note;
           if (stepTerms) setTokenTermsNote(stepTerms);
 
+          setIsSubmitted(true);
+          setShowSuccessScreen(true);
+          toast.success("Admission application submitted successfully!");
+
           // Pre-populate expected payment amount if empty
           const instFee = getInstituteFee(matchedFee, formData.course, formData.group_module);
           const tokenAmt = Number(matchedFee?.token_amount || 0);
@@ -2330,7 +2494,7 @@ interface ModuleOption {
             setPaymentAmount((prev) => prev || String(instFee));
           }
           if (!paymentSubmittedAt) {
-            setPaymentSubmittedAt(new Date().toISOString().slice(0, 16));
+            setPaymentSubmittedAt(toISTDateTimeLocal());
           }
 
           setCurrentStep(4);
@@ -2340,10 +2504,22 @@ interface ModuleOption {
         }
       },
       getError: (err: any) => {
+        if (stepToSubmit === 3) {
+          setPaymentProofSubmitting(false);
+        }
+        const status = err?.response?.status;
+        const isTimeout =
+          err?.code === "ECONNABORTED" ||
+          status === 499 ||
+          status === 504 ||
+          (typeof err?.message === "string" && err.message.toLowerCase().includes("timeout"));
         let msg =
           err?.response?.data?.message ||
           err?.response?.data?.error ||
           err?.response?.data?.detail;
+        if (!msg && isTimeout) {
+          msg = "Request timed out while saving your submission. Please try again.";
+        }
         if (!msg && err?.response?.data && typeof err.response.data === "object") {
           const firstKey = Object.keys(err.response.data)[0];
           const val = err.response.data[firstKey];
@@ -2353,6 +2529,212 @@ interface ModuleOption {
         toast.error(msg);
       },
     });
+  };
+
+  /* ── Validate SchoFee KYC Fields ── */
+  const validateFinanceKYC = (): boolean => {
+    if (!financeKYC.studentPan || !/^[A-Z]{5}[0-9]{4}[A-Z]{1}$/.test(financeKYC.studentPan)) {
+      toast.error("Please enter a valid 10-character Student PAN number (e.g. ABCDE1234F).");
+      return false;
+    }
+    if (!financeKYC.studentAadhaar || financeKYC.studentAadhaar.length !== 12) {
+      toast.error("Please enter a valid 12-digit Student Aadhaar number.");
+      return false;
+    }
+    if (borrowerType === "student") {
+      if (!financeKYC.studentPanFile && !docPanCard && !existingDocs.doc_pan_card) {
+        toast.error("Please upload the Student PAN card document.");
+        return false;
+      }
+      if (!financeKYC.studentAadhaarFile && !docIdCard && !existingDocs.doc_id_card) {
+        toast.error("Please upload the Student Aadhaar card document.");
+        return false;
+      }
+    } else {
+      if (!financeKYC.parentName.trim()) {
+        toast.error("Please enter Parent / Guardian full name.");
+        return false;
+      }
+      if (!financeKYC.parentPhone || financeKYC.parentPhone.length !== 10) {
+        toast.error("Please enter a valid 10-digit Parent mobile number.");
+        return false;
+      }
+      if (!financeKYC.parentPan || !/^[A-Z]{5}[0-9]{4}[A-Z]{1}$/.test(financeKYC.parentPan)) {
+        toast.error("Please enter a valid 10-character Parent PAN number (e.g. ABCDE1234F).");
+        return false;
+      }
+      if (!financeKYC.parentAadhaar || financeKYC.parentAadhaar.length !== 12) {
+        toast.error("Please enter a valid 12-digit Parent Aadhaar number.");
+        return false;
+      }
+      if (!financeKYC.parentPanFile) {
+        toast.error("Please upload the Parent PAN card document.");
+        return false;
+      }
+      if (!financeKYC.parentAadhaarFile) {
+        toast.error("Please upload the Parent Aadhaar document.");
+        return false;
+      }
+    }
+    if (hasCoApplicant) {
+      if (!financeKYC.coApplicantName.trim()) {
+        toast.error("Please enter Co-Applicant full name.");
+        return false;
+      }
+      if (!financeKYC.coApplicantPhone || financeKYC.coApplicantPhone.length !== 10) {
+        toast.error("Please enter a valid 10-digit Co-Applicant mobile number.");
+        return false;
+      }
+      if (!financeKYC.coApplicantPan || !/^[A-Z]{5}[0-9]{4}[A-Z]{1}$/.test(financeKYC.coApplicantPan)) {
+        toast.error("Please enter a valid 10-character Co-Applicant PAN number (e.g. ABCDE1234F).");
+        return false;
+      }
+      if (!financeKYC.coApplicantAadhaar || financeKYC.coApplicantAadhaar.length !== 12) {
+        toast.error("Please enter a valid 12-digit Co-Applicant Aadhaar number.");
+        return false;
+      }
+      if (!financeKYC.coApplicantPanFile) {
+        toast.error("Please upload the Co-Applicant PAN card document.");
+        return false;
+      }
+      if (!financeKYC.coApplicantAadhaarFile) {
+        toast.error("Please upload the Co-Applicant Aadhaar document.");
+        return false;
+      }
+    }
+    return true;
+  };
+
+  /* ── Submit SchoFee Finance Application ── */
+  const handleCreateFinanceApplication = async (targetAdmissionId: string) => {
+    try {
+      setLoading(true);
+      const financeFormData = new FormData();
+      financeFormData.append("admission_id", String(targetAdmissionId));
+      financeFormData.append("force_recreate", "true");
+
+      if (matchedFinanceCourse?.schofee_course_id) {
+        financeFormData.append("loan_terms[course_id]", matchedFinanceCourse.schofee_course_id);
+      }
+      financeFormData.append("loan_terms[number_of_emis]", String(financeTenure || 12));
+      financeFormData.append("loan_terms[number_of_advance_emi]", "0");
+      financeFormData.append("loan_terms[downpayment_amount]", String(financeDownPayment || 0));
+
+      // Student Info
+      const sFullName = `${formData.first_name || ""} ${formData.surname || ""}`.trim();
+      financeFormData.append("student_info[fullName]", sFullName);
+      financeFormData.append("student_info[email]", formData.email || "");
+      financeFormData.append("student_info[mobileNumber]", formData.phone_student || "");
+      financeFormData.append("student_info[pan]", financeKYC.studentPan.toUpperCase());
+      financeFormData.append("student_info[aadhaar]", financeKYC.studentAadhaar);
+      if (formData.dob) financeFormData.append("student_info[dateOfBirth]", formData.dob);
+      financeFormData.append("student_info[gender]", financeKYC.studentGender || "M");
+      financeFormData.append("student_info[address]", formData.street || "");
+      financeFormData.append("student_info[city]", formData.city || "");
+      financeFormData.append("student_info[state]", formData.state || "");
+      financeFormData.append("student_info[zipCode]", formData.pincode || "");
+
+      // Applicant Info (Primary Borrower)
+      if (borrowerType === "student") {
+        financeFormData.append("applicant_info[fullName]", sFullName);
+        financeFormData.append("applicant_info[email]", formData.email || "");
+        financeFormData.append("applicant_info[mobileNumber]", formData.phone_student || "");
+        financeFormData.append("applicant_info[pan]", financeKYC.studentPan.toUpperCase());
+        financeFormData.append("applicant_info[aadhaar]", financeKYC.studentAadhaar);
+        if (formData.dob) financeFormData.append("applicant_info[dateOfBirth]", formData.dob);
+        financeFormData.append("applicant_info[gender]", financeKYC.studentGender || "M");
+        financeFormData.append("applicant_info[address]", formData.street || "");
+        financeFormData.append("applicant_info[city]", formData.city || "");
+        financeFormData.append("applicant_info[state]", formData.state || "");
+        financeFormData.append("applicant_info[zipCode]", formData.pincode || "");
+      } else {
+        const pFullName =
+          financeKYC.parentName || `${formData.father_name || ""} ${formData.surname || ""}`.trim();
+        financeFormData.append("applicant_info[fullName]", pFullName);
+        financeFormData.append(
+          "applicant_info[email]",
+          financeKYC.parentEmail || formData.email_parent || formData.email || ""
+        );
+        financeFormData.append(
+          "applicant_info[mobileNumber]",
+          financeKYC.parentPhone || formData.phone_father || ""
+        );
+        financeFormData.append("applicant_info[pan]", (financeKYC.parentPan || "").toUpperCase());
+        financeFormData.append("applicant_info[aadhaar]", financeKYC.parentAadhaar || "");
+        if (financeKYC.parentDob) financeFormData.append("applicant_info[dateOfBirth]", financeKYC.parentDob);
+        financeFormData.append("applicant_info[gender]", financeKYC.parentGender || "M");
+        financeFormData.append("applicant_info[address]", formData.street || "");
+        financeFormData.append("applicant_info[city]", formData.city || "");
+        financeFormData.append("applicant_info[state]", formData.state || "");
+        financeFormData.append("applicant_info[zipCode]", formData.pincode || "");
+      }
+
+      // Co-Applicant Info
+      if (hasCoApplicant) {
+        financeFormData.append("co_applicant_info[fullName]", financeKYC.coApplicantName);
+        financeFormData.append("co_applicant_info[email]", financeKYC.coApplicantEmail);
+        financeFormData.append("co_applicant_info[mobileNumber]", financeKYC.coApplicantPhone);
+        financeFormData.append("co_applicant_info[pan]", (financeKYC.coApplicantPan || "").toUpperCase());
+        financeFormData.append("co_applicant_info[aadhaar]", financeKYC.coApplicantAadhaar);
+        if (financeKYC.coApplicantDob) financeFormData.append("co_applicant_info[dateOfBirth]", financeKYC.coApplicantDob);
+        financeFormData.append("co_applicant_info[gender]", financeKYC.coApplicantGender || "M");
+        financeFormData.append("co_applicant_info[address]", formData.street || "");
+        financeFormData.append("co_applicant_info[city]", formData.city || "");
+        financeFormData.append("co_applicant_info[state]", formData.state || "");
+        financeFormData.append("co_applicant_info[zipCode]", formData.pincode || "");
+      }
+
+      // Files
+      const sAadhaar = financeKYC.studentAadhaarFile || docIdCard;
+      const sPan = financeKYC.studentPanFile || docPanCard;
+      if (sAadhaar) financeFormData.append("file_student_aadhaar", sAadhaar);
+      if (docPhoto) financeFormData.append("file_student_photo", docPhoto);
+
+      if (borrowerType === "student") {
+        if (sPan) financeFormData.append("file_applicant_pan", sPan);
+        if (sAadhaar) financeFormData.append("file_applicant_aadhaar", sAadhaar);
+      } else {
+        if (financeKYC.parentPanFile) financeFormData.append("file_applicant_pan", financeKYC.parentPanFile);
+        if (financeKYC.parentAadhaarFile) financeFormData.append("file_applicant_aadhaar", financeKYC.parentAadhaarFile);
+      }
+
+      if (hasCoApplicant) {
+        if (financeKYC.coApplicantPanFile) financeFormData.append("file_co_applicant_pan", financeKYC.coApplicantPanFile);
+        if (financeKYC.coApplicantAadhaarFile) financeFormData.append("file_co_applicant_aadhaar", financeKYC.coApplicantAadhaarFile);
+      }
+
+      const application = await financeService.createApplication(financeFormData);
+      setFinanceApplication(application);
+      setLoading(false);
+
+      if (
+        application?.status === "OTP_PENDING" ||
+        application?.status === "CREDIT_OTP_PENDING" ||
+        (Array.isArray(application?.participants) && application.participants.some((p) => !p.is_verified || !p.credit_verified))
+      ) {
+        setIsFinanceOTPModalOpen(true);
+        toast.info("Please enter the OTP sent to complete your SchoFee finance approval.");
+      } else if (application?.status === "VERIFIED") {
+        setAdmissionStatus("enrolled");
+        setAdmissionStatusDisplay("Enrolled via SchoFee");
+        toast.success("SchoFee education loan verified and admission enrolled! Please upload admission documents.");
+        setCurrentStep(4);
+        window.scrollTo({ top: 0, behavior: "smooth" });
+      } else {
+        toast.success("Finance application submitted! Please complete document uploads.");
+        setCurrentStep(4);
+        window.scrollTo({ top: 0, behavior: "smooth" });
+      }
+    } catch (err: any) {
+      setLoading(false);
+      const errData = err?.response?.data;
+      let msg = errData?.message || errData?.error || err?.message;
+      if (errData?.error_code === "MISSING_DOCUMENTS" && Array.isArray(errData?.required_files)) {
+        msg = `Missing required KYC documents: ${errData.required_files.join(", ")}`;
+      }
+      if (!msg) msg = "Failed to initiate SchoFee finance application. Please verify your details.";
+      toast.error(msg);
+    }
   };
 
   /* ── Submit Payment Proof (Step 4 PATCH Request) ── */
@@ -2380,9 +2762,7 @@ interface ModuleOption {
       payload.append("payment_note", paymentNote.trim());
     }
 
-    const submittedTime = paymentSubmittedAt
-      ? new Date(paymentSubmittedAt).toISOString()
-      : new Date().toISOString();
+    const submittedTime = istDateTimeLocalToISO(paymentSubmittedAt);
     payload.append("payment_submitted_at", submittedTime);
 
     if (paymentScreenshot) {
@@ -2761,12 +3141,20 @@ interface ModuleOption {
         {!showSuccessScreen && (
           <div className="flex items-center justify-center mb-8">
             <div className="flex items-center space-x-2 sm:space-x-3 md:space-x-4">
-              {[
-                { num: 1, label: "Personal Info" },
-                { num: 2, label: "Course Info" },
-                { num: 3, label: "Payment Proof" },
-                { num: 4, label: "Documents" },
-              ].map((step, idx) => {
+              {(formData.payment_type === "finance"
+                ? [
+                    { num: 1, stepIdx: 1, label: "Personal Info" },
+                    { num: 2, stepIdx: 2, label: "Course Info" },
+                    { num: 3, stepIdx: 3, label: "SchoFee KYC" },
+                    { num: 4, stepIdx: 4, label: "Documents" },
+                  ]
+                : [
+                    { num: 1, stepIdx: 1, label: "Personal Info" },
+                    { num: 2, stepIdx: 2, label: "Course Info" },
+                    { num: 3, stepIdx: 3, label: "Payment Proof" },
+                    { num: 4, stepIdx: 4, label: "Documents" },
+                  ]
+              ).map((step, idx, arr) => {
                 const isClickable = Boolean(savedAdmissionId) || step.num <= currentStep;
                 return (
                   <React.Fragment key={step.num}>
@@ -2790,7 +3178,7 @@ interface ModuleOption {
                           color: currentStep >= step.num ? T.black : T.textMuted,
                         }}
                       >
-                        {step.num}
+                        {step.stepIdx}
                       </div>
                       <span
                         className="text-xs sm:text-sm mt-1.5 font-medium hidden sm:block"
@@ -2799,7 +3187,7 @@ interface ModuleOption {
                         {step.label}
                       </span>
                     </div>
-                    {idx < 3 && (
+                    {idx < arr.length - 1 && (
                       <div
                         className={`w-6 sm:w-10 md:w-16 h-1 rounded-full transition-colors duration-300 mb-5 sm:mb-6 ${
                           currentStep > step.num ? 'bg-amber-500' : 'bg-gray-200'
@@ -2926,7 +3314,7 @@ interface ModuleOption {
                     {admissionStatusDisplay || admissionStatus || "Submitted - Verification in Progress"}
                   </Badge>
                   <span className="text-[11px] text-amber-900/80">
-                    Recorded Date: {paymentSubmittedAt ? new Date(paymentSubmittedAt).toLocaleDateString() : new Date().toLocaleDateString()}
+                    Recorded Date: {new Date(istDateTimeLocalToISO(paymentSubmittedAt)).toLocaleDateString("en-IN", { timeZone: "Asia/Kolkata" })}
                   </span>
                 </div>
               </div>
@@ -3094,14 +3482,59 @@ interface ModuleOption {
                         ? "Token Payment Plan"
                         : formData.payment_type === "full_payment"
                         ? "Full Payment Plan"
-                        : "Finance Assistance"}
+                        : "SchoFee 0% Education Loan"}
                     </span>
                   </div>
+
+                  {formData.payment_type === "finance" && (
+                    <>
+                      <div className="flex justify-between items-start gap-2">
+                        <span className="text-muted-foreground font-medium">Loan Approval Status</span>
+                        <Badge className="bg-emerald-600 text-white text-[11px] font-bold">
+                          {financeApplication?.status === "VERIFIED" ? "Verified & Approved" : (financeApplication?.status || "Approved")}
+                        </Badge>
+                      </div>
+                      <div className="flex justify-between items-start gap-2">
+                        <span className="text-muted-foreground font-medium">Loan Tenure</span>
+                        <span className="font-bold text-right text-foreground">
+                          {financeApplication?.number_of_emis || financeTenure} Months
+                        </span>
+                      </div>
+                      <div className="flex justify-between items-start gap-2">
+                        <span className="text-muted-foreground font-medium">Estimated Monthly EMI</span>
+                        <span className="font-black text-right text-indigo-700 dark:text-indigo-400 text-sm sm:text-base">
+                          ₹{Number(financeApplication?.estimated_emi_amount || Math.round(Math.max(0, (Number(totalFeesAmount) || 0) - financeDownPayment) / financeTenure)).toLocaleString("en-IN")} / month
+                        </span>
+                      </div>
+                      <div className="flex justify-between items-start gap-2">
+                        <span className="text-muted-foreground font-medium">Down Payment Paid</span>
+                        <span className="font-semibold text-right text-foreground">
+                          ₹{(Number(financeApplication?.downpayment_amount) || financeDownPayment || 0).toLocaleString("en-IN")}
+                        </span>
+                      </div>
+                      <div className="flex justify-between items-start gap-2">
+                        <span className="text-muted-foreground font-medium">Primary Borrower</span>
+                        <span className="font-semibold text-right text-foreground capitalize">
+                          {borrowerType === "student" ? "Student" : "Parent / Guardian"}
+                        </span>
+                      </div>
+                      {financeApplication?.external_application_ref && (
+                        <div className="flex justify-between items-start gap-2 pt-2 border-t border-border/40">
+                          <span className="text-muted-foreground font-medium">SchoFee Loan Ref</span>
+                          <span className="font-mono font-bold text-right text-indigo-600">
+                            {financeApplication.external_application_ref}
+                          </span>
+                        </div>
+                      )}
+                    </>
+                  )}
 
                   <div className="flex justify-between items-start gap-2">
                     <span className="text-muted-foreground font-medium">Payment Mode</span>
                     <span className="font-semibold text-right text-foreground uppercase">
-                      {formData.payment_mode === "cash"
+                      {formData.payment_type === "finance"
+                        ? "SchoFee Education Loan"
+                        : formData.payment_mode === "cash"
                         ? "Cash"
                         : formData.payment_mode === "cheque"
                         ? `Cheque ${formData.cheque_no ? `(#${formData.cheque_no})` : ""}`
@@ -3145,7 +3578,7 @@ interface ModuleOption {
                     </div>
                   )}
 
-                  {razorpayPaymentLink && (
+                  {razorpayPaymentLink && formData.payment_type !== "finance" && (
                     <div className="pt-2 no-print">
                       <a
                         href={razorpayPaymentLink}
@@ -4305,22 +4738,20 @@ interface ModuleOption {
 
                         if (formData.payment_type === "finance") {
                           return (
-                            <div className="pt-3 mt-1 border-t border-border/50 space-y-3">
-                              <div className="flex justify-between items-center">
-                                <span className="text-sm font-semibold text-foreground">Total Course Fee</span>
-                                <span className="text-base font-bold" style={{ color: T.primaryDark }}>
-                                  {formatCurrency(totalPayable)}
-                                </span>
-                              </div>
-                              <div className="rounded-xl border border-blue-200 bg-blue-50 dark:bg-blue-950/30 p-3.5 space-y-1">
-                                <div className="flex items-center gap-2 font-semibold text-blue-900 dark:text-blue-200 text-xs sm:text-sm">
-                                  <Info className="w-4 h-4 text-blue-600 shrink-0" />
-                                  <span>Finance / Loan Option</span>
-                                </div>
-                                <p className="text-xs text-blue-800 dark:text-blue-300 leading-relaxed">
-                                  No online payment link will be generated. Our admissions team will contact you to assist with EMI / loan documentation and approval.
-                                </p>
-                              </div>
+                            <div className="pt-3 mt-1 border-t border-border/50 space-y-4">
+                              <FinanceLoanConfigCard
+                                totalCourseFees={totalPayable}
+                                selectedTenure={financeTenure}
+                                onTenureChange={setFinanceTenure}
+                                downPayment={financeDownPayment}
+                                onDownPaymentChange={setFinanceDownPayment}
+                                borrowerType={borrowerType}
+                                onBorrowerTypeChange={setBorrowerType}
+                                hasCoApplicant={hasCoApplicant}
+                                onHasCoApplicantChange={setHasCoApplicant}
+                                maxTenureMonths={matchedFinanceCourse?.max_emi_months || 24}
+                                disabled={isSubmitted || isFieldLocked("payment_type")}
+                              />
                             </div>
                           );
                         }
@@ -4433,7 +4864,7 @@ interface ModuleOption {
           </SectionCard>
 
               {/* ── Payment History in Step 2 ── */}
-              {isStep2Completed && (
+              {isStep2Completed && formData.payment_type !== "finance" && (
                 <PaymentHistoryCard
                   paymentHistory={paymentHistory}
                   fallbackRazorpayLink={razorpayPaymentLink}
@@ -4451,14 +4882,14 @@ interface ModuleOption {
                     className="h-12 px-8 font-semibold"
                     style={{ background: T.primary, color: T.black }}
                   >
-                    Next: Payment Proof
+                    {formData.payment_type === "finance" ? "Next: SchoFee KYC" : "Next: Payment Proof"}
                   </Button>
                 ) : (
                   <Button type="submit" disabled={loading} className="h-12 px-8 font-semibold" style={{ background: T.primary, color: T.black }}>
                     {loading ? (
                       <><Loader2 className="w-5 h-5 mr-2 animate-spin" /> Saving...</>
                     ) : (
-                      "Next: Payment Proof"
+                      formData.payment_type === "finance" ? "Next: SchoFee KYC" : "Next: Payment Proof"
                     )}
                   </Button>
                 )}
@@ -4585,6 +5016,7 @@ interface ModuleOption {
                   />
                 </div>
               </SectionCard>
+
           {/* ── Consent & Submit ── */}
           <div
             className="rounded-2xl p-4 sm:p-6"
@@ -4634,24 +5066,96 @@ interface ModuleOption {
               ) : (
                 <>
                   <ShieldCheck className="w-5 h-5 mr-2" />
-                  {isSubmitted ? "Update Submitted Documents" : "Submit Admission Application"}
+                  {isSubmitted
+                    ? "Update Submitted Documents"
+                    : formData.payment_type === "finance"
+                    ? "Complete Admission & Submit Documents"
+                    : "Submit Admission Application"}
                 </>
               )}
             </Button>
           </div>
               <div className="flex justify-start -mt-2 mb-6 px-4">
                  <Button type="button" variant="outline" onClick={prevStep} className="h-12 px-8 font-semibold">
-                  Back to Payment Proof
+                  {formData.payment_type === "finance" ? "Back to SchoFee KYC" : "Back to Payment Proof"}
                 </Button>
               </div>
             </>
           )}
 
           {/* ════════════════════════════════════════════════════════ */}
-          {/*  STEP 3: PAYMENT PROOF & CONFIRMATION                  */}
+          {/*  STEP 3: SCHOFEE FINANCE KYC OR PAYMENT PROOF          */}
           {/* ════════════════════════════════════════════════════════ */}
           {currentStep === 3 && (
             <div className="space-y-6 animate-in fade-in duration-300">
+              {formData.payment_type === "finance" ? (
+                <>
+                  <SectionCard icon={Landmark} title="SchoFee Finance & Borrower KYC">
+                    <FinanceKYCSection
+                      kycData={financeKYC}
+                      onChange={(upd) => {
+                        setFinanceKYC((prev) => ({ ...prev, ...upd }));
+                        if (upd.studentPanFile) setDocPanCard(upd.studentPanFile);
+                        if (upd.studentAadhaarFile) setDocIdCard(upd.studentAadhaarFile);
+                      }}
+                      disabled={loading || admissionStatus === "enrolled"}
+                    />
+                  </SectionCard>
+
+                  {/* SchoFee Action Buttons */}
+                  <div className="pt-4 flex flex-col sm:flex-row items-center justify-between gap-3">
+                    <Button
+                      type="button"
+                      variant="outline"
+                      onClick={prevStep}
+                      className="w-full sm:w-auto h-12 px-6 font-semibold"
+                    >
+                      Back to Course Info
+                    </Button>
+
+                    <Button
+                      type="button"
+                      disabled={loading}
+                      onClick={() => {
+                        if (admissionStatus === "enrolled" && financeApplication?.status === "VERIFIED") {
+                          setCurrentStep(4);
+                          window.scrollTo({ top: 0, behavior: "smooth" });
+                          return;
+                        }
+                        if (!validateFinanceKYC()) return;
+                        const targetId = savedAdmissionId || admissionId;
+                        if (!targetId) {
+                          toast.error("Admission ID is missing. Please save Step 1 & 2 first.");
+                          return;
+                        }
+                        handleCreateFinanceApplication(targetId);
+                      }}
+                      className="w-full sm:flex-1 h-12 text-sm sm:text-base font-semibold text-black transition-all"
+                      style={{
+                        background: T.primary,
+                        boxShadow: "0 4px 14px rgba(247,169,0,0.25)",
+                      }}
+                    >
+                      {loading ? (
+                        <>
+                          <Loader2 className="w-5 h-5 mr-2 animate-spin" /> Submitting to SchoFee...
+                        </>
+                      ) : admissionStatus === "enrolled" && financeApplication?.status === "VERIFIED" ? (
+                        <>
+                          <CheckCircle2 className="w-5 h-5 mr-2 text-emerald-700" />
+                          Next: Document Uploads
+                        </>
+                      ) : (
+                        <>
+                          <ShieldCheck className="w-5 h-5 mr-2" />
+                          Apply for Finance & Verify OTP
+                        </>
+                      )}
+                    </Button>
+                  </div>
+                </>
+              ) : (
+                <>
               {/* ── Confirmation Summary Header Card ── */}
               <div
                 className="rounded-3xl p-6 sm:p-10 text-center relative overflow-hidden"
@@ -4796,13 +5300,38 @@ interface ModuleOption {
                   }
 
                   return (
-                    <div className="rounded-2xl border border-blue-200 bg-blue-50/80 p-4 text-left my-4 max-w-lg mx-auto space-y-1.5">
-                      <div className="flex items-center gap-2 font-semibold text-blue-900 text-sm">
-                        <Info className="w-4 h-4 text-blue-600 shrink-0" />
-                        <span>Finance Application In Review</span>
+                    <div className="rounded-2xl border-2 border-indigo-200 bg-indigo-50/80 dark:bg-indigo-950/30 p-4 text-left my-4 max-w-lg mx-auto space-y-3 shadow-xs">
+                      <div className="flex items-center justify-between">
+                        <div className="flex items-center gap-2 font-bold text-indigo-950 dark:text-indigo-200 text-sm">
+                          <Landmark className="w-4 h-4 text-indigo-600 shrink-0" />
+                          <span>SchoFee 0% Interest Finance Plan</span>
+                        </div>
+                        <Badge className="bg-emerald-600 text-white text-[10px]">Configured</Badge>
                       </div>
-                      <p className="text-xs text-blue-800 leading-relaxed">
-                        No immediate payment is required. Our admissions counsellor will get in touch with you within 24–48 hours to complete your finance/EMI approval. You may optionally upload any advance voucher or down-payment proof below.
+                      <div className="grid grid-cols-2 gap-2 text-xs pt-1 border-t border-indigo-100 dark:border-indigo-900/60">
+                        <div>
+                          <span className="text-muted-foreground block text-[11px]">Selected Tenure</span>
+                          <span className="font-bold text-foreground">{financeTenure} Months</span>
+                        </div>
+                        <div>
+                          <span className="text-muted-foreground block text-[11px]">Estimated Monthly EMI</span>
+                          <span className="font-bold text-indigo-700 dark:text-indigo-400">
+                            ₹{Math.round(Math.max(0, fullTotal - (financeDownPayment || 0)) / financeTenure).toLocaleString("en-IN")}/mo
+                          </span>
+                        </div>
+                        <div>
+                          <span className="text-muted-foreground block text-[11px]">Down Payment</span>
+                          <span className="font-semibold text-foreground">
+                            {financeDownPayment > 0 ? `₹${financeDownPayment.toLocaleString("en-IN")}` : "₹0 (Zero Down)"}
+                          </span>
+                        </div>
+                        <div>
+                          <span className="text-muted-foreground block text-[11px]">Primary Borrower</span>
+                          <span className="font-semibold capitalize text-foreground">{borrowerType}</span>
+                        </div>
+                      </div>
+                      <p className="text-[11px] text-muted-foreground leading-relaxed pt-1 border-t border-indigo-100 dark:border-indigo-900/60">
+                        No immediate full fee payment is required. If you made an optional upfront down payment, you can attach the receipt below, or click <strong>Next: Documents</strong> to provide KYC documents and receive instant SMS OTP approval.
                       </p>
                     </div>
                   );
@@ -4991,17 +5520,17 @@ interface ModuleOption {
                     {/* Payment Submitted Date & Time */}
                     <div className="space-y-1.5 sm:col-span-2">
                       <Label className="text-xs sm:text-sm font-medium" style={{ color: T.text }}>
-                        Payment Date & Time
+                        Payment Date & Time (IST)
                       </Label>
                       <Input
                         type="datetime-local"
-                        value={paymentSubmittedAt ? paymentSubmittedAt.slice(0, 16) : ""}
+                        value={paymentSubmittedAt ? toISTDateTimeLocal(paymentSubmittedAt) : ""}
                         onChange={(e) => setPaymentSubmittedAt(e.target.value)}
                         disabled={isFieldLocked("payment_submitted_at")}
                         className="h-10 sm:h-11 text-sm"
                       />
                       <p className="text-[11px] text-muted-foreground">
-                        Date and time when payment was executed. Defaults to current timestamp.
+                        Date and time when payment was executed (IST). Defaults to current timestamp.
                       </p>
                     </div>
 
@@ -5079,6 +5608,8 @@ interface ModuleOption {
                   </div>
                 </div>
               </SectionCard>
+                </>
+              )}
             </div>
           )}
           </form>
@@ -5110,6 +5641,21 @@ interface ModuleOption {
             </DialogFooter>
           </DialogContent>
         </Dialog>
+
+        {/* ── Dialog: SchoFee OTP Verification Modal ── */}
+        <FinanceOTPModal
+          isOpen={isFinanceOTPModalOpen}
+          onClose={() => setIsFinanceOTPModalOpen(false)}
+          application={financeApplication}
+          onVerificationComplete={() => {
+            setIsFinanceOTPModalOpen(false);
+            setAdmissionStatus("enrolled");
+            setAdmissionStatusDisplay("Enrolled via SchoFee");
+            toast.success("SchoFee Loan Approved & Student Enrolled! Please upload your admission documents.");
+            setCurrentStep(4);
+            window.scrollTo({ top: 0, behavior: "smooth" });
+          }}
+        />
 
         {/* ── Footer ── */}
         <p className="text-center mt-6 sm:mt-8 text-xs" style={{ color: T.textMuted }}>

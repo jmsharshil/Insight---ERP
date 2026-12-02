@@ -954,7 +954,11 @@ export default function StudentAdmissionDetailedPage() {
                   label="Submitted At"
                   value={
                     admission.payment_submitted_at
-                      ? new Date(admission.payment_submitted_at).toLocaleString()
+                      ? new Date(admission.payment_submitted_at).toLocaleString("en-IN", {
+                          dateStyle: "medium",
+                          timeStyle: "short",
+                          timeZone: "Asia/Kolkata",
+                        })
                       : "—"
                   }
                 />

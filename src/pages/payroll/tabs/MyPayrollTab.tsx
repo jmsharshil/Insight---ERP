@@ -757,7 +757,7 @@ export default function MyPayrollTab({
                             ₹{Number(slip.basic_salary || slip.salary || 0).toLocaleString("en-IN")}
                           </td>
                           <td className="px-4 py-3 font-mono text-xs text-green-600">
-                            {slip.bonus > 0 || Number(slip.extra_shift_allowance || 0) > 0
+                            {Number(slip.bonus || 0) > 0 || Number(slip.extra_shift_allowance || 0) > 0
                               ? `₹${Number(slip.bonus || slip.extra_shift_allowance).toLocaleString("en-IN")}`
                               : "—"}
                           </td>

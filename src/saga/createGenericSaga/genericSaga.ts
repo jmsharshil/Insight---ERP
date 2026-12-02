@@ -26,7 +26,7 @@ export function* genericSaga(action: GenericSagaAction): Generator {
       method,
       url: endPoint,
       data: body,
-      // timeout: 20000, // Prevent indefinite hanging
+      timeout: 60000, // Prevent indefinite 4-minute Azure 499 hanging
     };
 
     if (auth) {
