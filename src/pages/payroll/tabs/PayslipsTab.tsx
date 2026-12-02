@@ -2,7 +2,7 @@ import { useEffect, useState, useMemo } from "react";
 import { useDispatch, useSelector } from "react-redux";
 import { useNavigate } from "react-router-dom";
 import { motion } from "framer-motion";
-import { Sliders, CheckCircle2, Send, Users, Download, ExternalLink } from "lucide-react";
+import { Sliders, CheckCircle2, Send, Users, Download, ExternalLink, RotateCcw } from "lucide-react";
 import {
   Dialog,
   DialogContent,
@@ -668,12 +668,14 @@ export default function PayslipsTab({
   const [userOptions, setUserOptions] = useState<Array<{ id: string; name: string }>>([]);
   const [adjustTarget, setAdjustTarget] = useState<PaySlip | null>(null);
   const [actionLoading, setActionLoading] = useState(false);
+  const [regeneratingSlipId, setRegeneratingSlipId] = useState<string | null>(null);
   const [runStats, setRunStats] = useState<{ total_salary_sum?: string | number; count?: number } | null>(null);
 
   const role = user?.role ?? "";
   const canApprove = ["super_admin", "branch_manager"].includes(role);
   const canDisburse = ["super_admin", "accountant"].includes(role);
   const canAdjust = ["super_admin", "accountant"].includes(role);
+  const canRegenerate = ["super_admin", "accountant", "branch_manager"].includes(role);
 
   useEffect(() => {
     dispatch({
@@ -716,7 +718,7 @@ export default function PayslipsTab({
     });
   };
 
-  useEffect(() => {
+  const fetchPayslips = () => {
     if (!selectedRun) return;
     const params = new URLSearchParams();
     if (roleFilter !== "all") params.set("role", roleFilter);
@@ -743,7 +745,43 @@ export default function PayslipsTab({
       getError: (err: any) =>
         toast.error(err?.response?.data?.message || "Failed to load payslips"),
     });
+  };
+
+  useEffect(() => {
+    fetchPayslips();
   }, [selectedRun, roleFilter, userIdFilter, dispatch]);
+
+  const handleRegenerateSingle = (slip: PaySlip) => {
+    if (!selectedRun) return;
+    const userId = slip.user_id || (slip as any).faculty;
+    if (!userId) {
+      toast.error("Employee user_id is missing for this payslip.");
+      return;
+    }
+    setRegeneratingSlipId(slip.id);
+    dispatch({
+      type: payrollActions.REGENERATE_RUN,
+      method: "POST",
+      endPoint: API.PAYROLL.REGENERATE(selectedRun.id),
+      body: {
+        user_id: userId,
+        force: selectedRun.status === "disbursed" || Boolean(slip.is_disbursed),
+      },
+      auth: true,
+      setLoading: (v: boolean) => {
+        if (!v) setRegeneratingSlipId(null);
+      },
+      getResponse: (res: any) => {
+        setRegeneratingSlipId(null);
+        toast.success(res?.message || `Regenerated payslip for ${slip.faculty_name}.`);
+        fetchPayslips();
+      },
+      getError: (err: any) => {
+        setRegeneratingSlipId(null);
+        toast.error(err?.response?.data?.message || "Failed to regenerate payslip.");
+      },
+    });
+  };
 
   const triggerAction = (type: "approve" | "disburse") => {
     if (!selectedRun) return;
@@ -1195,19 +1233,37 @@ export default function PayslipsTab({
                         </td>
 
                         <td className="px-4 py-3">
-                          {canAdjust && !slip.is_disbursed && (
-                            <Button
-                              variant="ghost"
-                              size="sm"
-                              className="h-7 text-xs gap-1 px-2"
-                              onClick={(e) => {
-                                e.stopPropagation();
-                                setAdjustTarget(slip);
-                              }}
-                            >
-                              <Sliders className="w-3 h-3" /> Adjust
-                            </Button>
-                          )}
+                          <div className="flex items-center gap-1">
+                            {canAdjust && !slip.is_disbursed && (
+                              <Button
+                                variant="ghost"
+                                size="sm"
+                                className="h-7 text-xs gap-1 px-2"
+                                onClick={(e) => {
+                                  e.stopPropagation();
+                                  setAdjustTarget(slip);
+                                }}
+                              >
+                                <Sliders className="w-3 h-3" /> Adjust
+                              </Button>
+                            )}
+                            {canRegenerate && ((!slip.is_disbursed && selectedRun.status !== "disbursed") || role === "super_admin") && (slip.user_id || (slip as any).faculty) && (
+                              <Button
+                                variant="ghost"
+                                size="sm"
+                                disabled={regeneratingSlipId === slip.id}
+                                className="h-7 text-xs gap-1 px-2 text-orange-700 hover:text-orange-800 hover:bg-orange-50"
+                                title="Regenerate this employee's payslip"
+                                onClick={(e) => {
+                                  e.stopPropagation();
+                                  handleRegenerateSingle(slip);
+                                }}
+                              >
+                                <RotateCcw className={`w-3 h-3 ${regeneratingSlipId === slip.id ? "animate-spin" : ""}`} />
+                                {regeneratingSlipId === slip.id ? "Regenerating…" : "Regenerate"}
+                              </Button>
+                            )}
+                          </div>
                         </td>
                       </motion.tr>
                     );
