@@ -1,6 +1,6 @@
 import { useMemo, useEffect, useCallback, useState } from "react";
 import { motion, AnimatePresence } from "framer-motion";
-import { Bell, BellOff, CheckCheck, Loader2, ChevronLeft, ChevronRight, Filter } from "lucide-react";
+import { Bell, BellOff, CheckCheck, Loader2, ChevronLeft, ChevronRight } from "lucide-react";
 import { useNavigate } from "react-router-dom";
 import { useDispatch, useSelector } from "react-redux";
 import { AppDispatch, RootState } from "@/store";
@@ -11,7 +11,7 @@ import EmptyState from "@/components/common/EmptyState";
 import { NotificationsSkeleton } from "@/components/common/Skeletons";
 import { Button } from "@/components/ui/button";
 import { Badge } from "@/components/ui/badge";
-import { Select, SelectContent, SelectItem, SelectTrigger, SelectValue } from "@/components/ui/select";
+import { Tabs, TabsList, TabsTrigger } from "@/components/ui/tabs";
 import { useToast } from "@/hooks/useToast";
 import { useUI } from "@/hooks/useUI";
 
@@ -159,27 +159,34 @@ export default function NotificationsPage() {
 
   return (
     <div className="mx-auto pb-10">
-      <PageHeader title="Notifications" subtitle={loading ? "Loading..." : `${notifications.filter(n => !n.isRead).length} unread`}
-        actions={
-          <div className="flex flex-wrap gap-2 justify-end">
-            <Select value={activeTab} onValueChange={(v: any) => { setActiveTab(v); setPage(1); }}>
-              <SelectTrigger className="w-36 h-9 text-xs">
-                <div className="flex items-center gap-2">
-                  <Filter className="w-3.5 h-3.5 text-muted-foreground" />
-                  <SelectValue placeholder="Type" />
-                </div>
-              </SelectTrigger>
-              <SelectContent>
-                {NOTIFICATION_TYPES.map(t => (
-                  <SelectItem key={t.value} value={t.value}>{t.label}</SelectItem>
-                ))}
-              </SelectContent>
-            </Select>
-          </div>
-        }
+      <PageHeader
+        title="Notifications"
+        subtitle={loading ? "Loading..." : `${notifications.filter(n => !n.isRead).length} unread`}
       />
-      
-      <div className="mt-6"></div>
+
+      <Tabs
+        value={activeTab}
+        onValueChange={(v) => {
+          setActiveTab(v);
+          setPage(1);
+        }}
+        activationMode="manual"
+        className="w-full mt-5 mb-6"
+      >
+        <div className="bg-card rounded-lg border border-border p-1.5">
+          <TabsList className="bg-transparent flex flex-wrap gap-1 justify-start h-auto w-full p-0">
+            {NOTIFICATION_TYPES.map((t) => (
+              <TabsTrigger
+                key={t.value}
+                value={t.value}
+                className="data-[state=active]:bg-primary/10 data-[state=active]:text-primary data-[state=active]:shadow-none rounded-md text-xs font-medium px-3 py-1.5 whitespace-nowrap transition-all"
+              >
+                {t.label}
+              </TabsTrigger>
+            ))}
+          </TabsList>
+        </div>
+      </Tabs>
 
       {loading ? (
         <div className="mt-6">

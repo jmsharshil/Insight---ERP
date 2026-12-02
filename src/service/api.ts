@@ -370,6 +370,7 @@ BATCHES: {
   PAYROLL: {
     RUNS: "/api/v1/payroll/",
     RUN_DETAIL: (id: string) => `/api/v1/payroll/${id}/`,
+    REGENERATE: (id: string) => `/api/v1/payroll/${id}/regenerate/`,
     APPROVE: (id: string) => `/api/v1/payroll/${id}/approve/`,
     DISBURSE: (id: string) => `/api/v1/payroll/${id}/disburse/`,
     PAYSLIPS: (runId: string) => `/api/v1/payroll/${runId}/payslips/`,

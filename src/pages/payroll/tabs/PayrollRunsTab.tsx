@@ -1,7 +1,7 @@
 import { useEffect, useState } from "react";
 import { useDispatch, useSelector } from "react-redux";
 import { motion } from "framer-motion";
-import { Plus, Eye, CheckCircle2, Send, Trash2, RefreshCw } from "lucide-react";
+import { Plus, Eye, CheckCircle2, Send, Trash2, RefreshCw, RotateCcw } from "lucide-react";
 import { payrollActions } from "@/redux/actions";
 import { API } from "@/service/api";
 import {
@@ -16,6 +16,7 @@ import { TableSkeleton } from "@/components/common/Skeletons";
 import { Button } from "@/components/ui/button";
 import { Badge } from "@/components/ui/badge";
 import { Label } from "@/components/ui/label";
+import { Checkbox } from "@/components/ui/checkbox";
 import { Select, SelectContent, SelectItem, SelectTrigger, SelectValue } from "@/components/ui/select";
 import ConfirmDialog from "@/components/common/ConfirmDialog";
 
@@ -60,6 +61,7 @@ export default function PayrollRunsTab({ branches, onViewPayslips }: PayrollRuns
   const canApprove = ["super_admin","branch_manager"].includes(role);
   const canDisburse= ["super_admin","accountant"].includes(role);
   const canGenerate= ["super_admin","accountant"].includes(role);
+  const canRegenerate = ["super_admin","accountant","branch_manager"].includes(role);
   const canSubmit  = ["super_admin","accountant"].includes(role);
   const canDelete  = ["super_admin"].includes(role);
 
@@ -74,10 +76,12 @@ export default function PayrollRunsTab({ branches, onViewPayslips }: PayrollRuns
   const [genMonth,  setGenMonth]  = useState(String(d.getMonth() + 1));
   const [genYear,   setGenYear]   = useState(String(d.getFullYear()));
   const [genBranch, setGenBranch] = useState(branches[0]?.id ?? "");
+  const [genRegenerate, setGenRegenerate] = useState(false);
+  const [genForce, setGenForce] = useState(false);
   const [genLoading, setGenLoading] = useState(false);
 
   // Action state
-  const [actionTarget, setActionTarget] = useState<{ run: PayrollRun; type: "approve"|"disburse"|"delete"|"submit" } | null>(null);
+  const [actionTarget, setActionTarget] = useState<{ run: PayrollRun; type: "approve"|"disburse"|"delete"|"submit"|"regenerate" } | null>(null);
   const [actionLoading, setActionLoading] = useState(false);
 
   const fetchRuns = () => {
@@ -108,14 +112,19 @@ export default function PayrollRunsTab({ branches, onViewPayslips }: PayrollRuns
       type: payrollActions.GENERATE_PAYROLL,
       method: "POST",
       endPoint: API.PAYROLL.RUNS,
-      body: { branch_id: genBranch, month: Number(genMonth), year: Number(genYear) },
+      body: {
+        branch_id: genBranch,
+        month: Number(genMonth),
+        year: Number(genYear),
+        ...(genRegenerate ? { regenerate: true, force: genForce } : {}),
+      },
       auth: true,
       setLoading: (v: boolean) => setGenLoading(v),
       getResponse: (res: any) => {
         if (res?.success) {
-          toast.success(res.message || "Payroll generated.");
+          toast.success(res.message || (genRegenerate ? "Payroll regenerated." : "Payroll generated."));
           fetchRuns();
-        } else toast.error("Failed to generate payroll.");
+        } else toast.error(res?.message || "Failed to generate payroll.");
       },
       getError: (err: any) => toast.error(err?.response?.data?.message || "Failed to generate payroll"),
     });
@@ -126,10 +135,17 @@ export default function PayrollRunsTab({ branches, onViewPayslips }: PayrollRuns
     const { run, type } = actionTarget;
 
     const actionMap = {
-      approve:  { actionType: payrollActions.APPROVE_RUN,  method: "POST" as const,  endPoint: API.PAYROLL.APPROVE(run.id),  successMsg: "Payroll approved." },
-      disburse: { actionType: payrollActions.DISBURSE_RUN, method: "POST" as const,  endPoint: API.PAYROLL.DISBURSE(run.id), successMsg: "Payroll disbursed." },
-      submit:   { actionType: payrollActions.UPDATE_RUN,   method: "PATCH" as const, endPoint: API.PAYROLL.RUN_DETAIL(run.id), successMsg: "Submitted for approval." },
-      delete:   { actionType: payrollActions.DELETE_RUN,   method: "DELETE" as const,endPoint: API.PAYROLL.RUN_DETAIL(run.id), successMsg: "Payroll run deleted." },
+      approve:    { actionType: payrollActions.APPROVE_RUN,    method: "POST" as const,   endPoint: API.PAYROLL.APPROVE(run.id),    body: undefined, successMsg: "Payroll approved." },
+      disburse:   { actionType: payrollActions.DISBURSE_RUN,   method: "POST" as const,   endPoint: API.PAYROLL.DISBURSE(run.id),   body: undefined, successMsg: "Payroll disbursed." },
+      submit:     { actionType: payrollActions.UPDATE_RUN,     method: "PATCH" as const,  endPoint: API.PAYROLL.RUN_DETAIL(run.id), body: { status: "pending_approval" }, successMsg: "Submitted for approval." },
+      delete:     { actionType: payrollActions.DELETE_RUN,     method: "DELETE" as const, endPoint: API.PAYROLL.RUN_DETAIL(run.id), body: undefined, successMsg: "Payroll run deleted." },
+      regenerate: {
+        actionType: payrollActions.REGENERATE_RUN,
+        method: "POST" as const,
+        endPoint: API.PAYROLL.REGENERATE(run.id),
+        body: { force: run.status === "disbursed" },
+        successMsg: "Payroll regenerated successfully.",
+      },
     };
 
     const cfg = actionMap[type];
@@ -138,11 +154,11 @@ export default function PayrollRunsTab({ branches, onViewPayslips }: PayrollRuns
       type: cfg.actionType,
       method: cfg.method,
       endPoint: cfg.endPoint,
-      body: type === "submit" ? { status: "pending_approval" } : undefined,
+      body: cfg.body,
       auth: true,
       setLoading: (v: boolean) => setActionLoading(v),
       getResponse: (res: any) => {
-        toast.success(cfg.successMsg);
+        toast.success(res?.message || cfg.successMsg);
         setActionTarget(null);
         if (type === "delete") dispatch(removeRun(run.id));
         else fetchRuns();
@@ -154,11 +170,28 @@ export default function PayrollRunsTab({ branches, onViewPayslips }: PayrollRuns
     });
   };
 
-  const confirmMessages: Record<string, { title: string; desc: string; label: string; variant?: "danger" }> = {
-    approve:  { title: "Approve Payroll Run?", desc: "This will lock the payroll and notify employees.", label: "Approve" },
-    disburse: { title: "Disburse Payroll?",    desc: "This is final. All employees will receive salary notifications.", label: "Disburse" },
-    submit:   { title: "Submit for Approval?", desc: "The payroll run will be sent to the branch manager for review.", label: "Submit" },
-    delete:   { title: "Delete Payroll Run?",  desc: "This is irreversible. All payslip data will be removed.", label: "Delete", variant: "danger" },
+  const getConfirmConfig = (target: { run: PayrollRun; type: "approve"|"disburse"|"delete"|"submit"|"regenerate" }) => {
+    const isDisbursed = target.run.status === "disbursed";
+    const map: Record<string, { title: string; desc: string; label: string; variant?: "danger" | "warning" | "info" }> = {
+      approve:  { title: "Approve Payroll Run?", desc: "This will lock the payroll and notify employees.", label: "Approve" },
+      disburse: { title: "Disburse Payroll?",    desc: "This is final. All employees will receive salary notifications.", label: "Disburse" },
+      submit:   { title: "Submit for Approval?", desc: "The payroll run will be sent to the branch manager for review.", label: "Submit" },
+      delete:   { title: "Delete Payroll Run?",  desc: "This is irreversible. All payslip data will be removed.", label: "Delete", variant: "danger" },
+      regenerate: isDisbursed
+        ? {
+            title: "Force Regenerate Disbursed Payroll?",
+            desc: `This payroll run (${MONTH_NAMES[String(target.run.month)] ?? target.run.month} ${target.run.year}) is already disbursed and protected by default. Confirming will force recalculate payslips (force: true) while preserving manual bonus and other deduction adjustments.`,
+            label: "Force Regenerate",
+            variant: "danger",
+          }
+        : {
+            title: "Regenerate Payroll Run?",
+            desc: `Recalculate payslips for ${MONTH_NAMES[String(target.run.month)] ?? target.run.month} ${target.run.year} using latest attendance, public holidays, and leave records. Manual bonus and other deduction adjustments are preserved.`,
+            label: "Regenerate",
+            variant: "warning",
+          },
+    };
+    return map[target.type];
   };
 
   return (
@@ -222,9 +255,33 @@ export default function PayrollRunsTab({ branches, onViewPayslips }: PayrollRuns
               disabled={genLoading || !genBranch}
               className="h-9 bg-primary hover:bg-primary/90 text-primary-foreground text-sm gap-1.5"
             >
-              <Plus className="w-4 h-4" />
-              {genLoading ? "Generating…" : "Generate Payroll"}
+              {genRegenerate ? <RotateCcw className="w-4 h-4" /> : <Plus className="w-4 h-4" />}
+              {genLoading
+                ? (genRegenerate ? "Regenerating…" : "Generating…")
+                : (genRegenerate ? "Generate / Regenerate Payroll" : "Generate Payroll")}
             </Button>
+          </div>
+          <div className="mt-3 flex flex-wrap items-center gap-5 pt-2.5 border-t border-border/50">
+            <label className="inline-flex items-center gap-2 text-xs text-muted-foreground cursor-pointer select-none">
+              <Checkbox
+                checked={genRegenerate}
+                onCheckedChange={(checked) => {
+                  const isChecked = Boolean(checked);
+                  setGenRegenerate(isChecked);
+                  if (!isChecked) setGenForce(false);
+                }}
+              />
+              <span>Regenerate if run already exists</span>
+            </label>
+            {genRegenerate && (role === "super_admin") && (
+              <label className="inline-flex items-center gap-2 text-xs text-amber-700 font-medium cursor-pointer select-none">
+                <Checkbox
+                  checked={genForce}
+                  onCheckedChange={(checked) => setGenForce(Boolean(checked))}
+                />
+                <span>Force overwrite if already disbursed</span>
+              </label>
+            )}
           </div>
         </div>
       )}
@@ -412,6 +469,22 @@ export default function PayrollRunsTab({ branches, onViewPayslips }: PayrollRuns
                             </Button>
                           )}
 
+                          {/* Regenerate */}
+                          {canRegenerate && (run.status !== "disbursed" || role === "super_admin") && (
+                            <Button
+                              variant="outline"
+                              size="sm"
+                              className={`h-7 text-xs gap-1 px-2 ${
+                                run.status === "disbursed"
+                                  ? "border-amber-300 text-amber-700 hover:bg-amber-50"
+                                  : "border-orange-200 text-orange-700 hover:bg-orange-50"
+                              }`}
+                              onClick={() => setActionTarget({ run, type: "regenerate" })}
+                            >
+                              <RotateCcw className="w-3 h-3" /> Regenerate
+                            </Button>
+                          )}
+
                           {/* Delete */}
                           {["draft", "pending_approval"].includes(run.status) && canDelete && (
                             <Button
@@ -435,17 +508,20 @@ export default function PayrollRunsTab({ branches, onViewPayslips }: PayrollRuns
       )}
 
       {/* Confirm Dialog */}
-      {actionTarget && (
-        <ConfirmDialog
-          open={!!actionTarget}
-          onOpenChange={(o) => !o && setActionTarget(null)}
-          title={confirmMessages[actionTarget.type].title}
-          description={confirmMessages[actionTarget.type].desc}
-          confirmLabel={actionLoading ? "Processing…" : confirmMessages[actionTarget.type].label}
-          variant={confirmMessages[actionTarget.type].variant}
-          onConfirm={executeAction}
-        />
-      )}
+      {actionTarget && (() => {
+        const cfg = getConfirmConfig(actionTarget);
+        return (
+          <ConfirmDialog
+            open={!!actionTarget}
+            onOpenChange={(o) => !o && setActionTarget(null)}
+            title={cfg.title}
+            description={cfg.desc}
+            confirmLabel={actionLoading ? "Processing…" : cfg.label}
+            variant={cfg.variant}
+            onConfirm={executeAction}
+          />
+        );
+      })()}
     </div>
   );
 }

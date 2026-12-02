@@ -6,6 +6,7 @@ export function* watchPayrollSaga() {
   yield takeLatest(payrollActions.GET_RUNS,             genericSaga);
   yield takeLatest(payrollActions.GET_RUN_DETAIL,       genericSaga);
   yield takeLatest(payrollActions.GENERATE_PAYROLL,     genericSaga);
+  yield takeLatest(payrollActions.REGENERATE_RUN,       genericSaga);
   yield takeLatest(payrollActions.UPDATE_RUN,           genericSaga);
   yield takeLatest(payrollActions.DELETE_RUN,           genericSaga);
   yield takeLatest(payrollActions.APPROVE_RUN,          genericSaga);
