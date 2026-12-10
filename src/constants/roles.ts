@@ -33,7 +33,7 @@ export const ROLES: Record<RoleId, RoleDefinition> = {
   front_desk: {
     id: "front_desk", label: "Front Desk", description: "Reception and inquiry intake",
     color: "bg-teal-100", textColor: "text-teal-800",
-    modules: ["dashboard","crm","attendance","leave","payroll","notifications","settings","support"],
+    modules: ["dashboard","crm","fees","attendance","leave","payroll","notifications","settings","support"],
     canDelete: false, canExport: false,
   },
   counsellor: {

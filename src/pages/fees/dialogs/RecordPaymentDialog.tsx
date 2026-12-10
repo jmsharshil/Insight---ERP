@@ -326,11 +326,19 @@ export function RecordPaymentDialog({
                   <SelectValue placeholder="Select target bank account..." />
                 </SelectTrigger>
                 <SelectContent>
-                  {bankAccounts.map((ac) => (
-                    <SelectItem key={ac.id} value={ac.id}>
-                      {ac.bank_name} - {ac.name} ({ac.account_number})
-                    </SelectItem>
-                  ))}
+                  {bankAccounts.map((ac) => {
+                    const bankLabel =
+                      ac.bank_name &&
+                      ac.name &&
+                      ac.bank_name.trim().toLowerCase() !== ac.name.trim().toLowerCase()
+                        ? `${ac.name} — ${ac.bank_name}`
+                        : ac.name || ac.bank_name;
+                    return (
+                      <SelectItem key={ac.id} value={ac.id}>
+                        {bankLabel} ({ac.account_number})
+                      </SelectItem>
+                    );
+                  })}
                 </SelectContent>
               </Select>
             </div>

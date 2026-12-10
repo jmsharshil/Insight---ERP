@@ -1,4 +1,4 @@
-import { useEffect, useState, useMemo } from "react";
+import { useEffect, useState, useMemo, useRef } from "react";
 import { useSearchParams } from "react-router-dom";
 import { useDispatch, useSelector } from "react-redux";
 import { RootState, AppDispatch } from "@/store";
@@ -51,9 +51,22 @@ export default function StudentsPage() {
   const { admissions, count: rawAdmissionsCount, loading: admissionsLoading } = useSelector((state: RootState) => state.admissions);
   const { students, count: rawStudentsCount, loading: studentsLoading } = useSelector((state: RootState) => state.students);
 
-  // Background fetch for students if not active tab and not loaded yet
+  const attemptedStudentsBgFetchRef = useRef(false);
+  const attemptedAdmissionsBgFetchRef = useRef(false);
+
+  // Background fetch for students if not active tab and not loaded yet (at most once)
   useEffect(() => {
-    if (user?.role !== "counsellor" && activeTab !== "students" && students.length === 0 && !studentsLoading) {
+    if (activeTab === "students") {
+      attemptedStudentsBgFetchRef.current = true;
+      return;
+    }
+    if (
+      user?.role !== "counsellor" &&
+      !attemptedStudentsBgFetchRef.current &&
+      students.length === 0 &&
+      !studentsLoading
+    ) {
+      attemptedStudentsBgFetchRef.current = true;
       const endPoint = user && user.role === "branch_manager" && user.branch
         ? `${API.STUDENTS.LIST}${API.STUDENTS.LIST.includes('?') ? '&' : '?'}branch_id=${user.branch}`
         : API.STUDENTS.LIST;
@@ -72,18 +85,23 @@ export default function StudentsPage() {
         getError: () => {},
       });
     }
-  }, [dispatch, user, activeTab, students.length, studentsLoading]);
+  }, [dispatch, user?.role, user?.branch, activeTab]);
 
-  // Background fetch for admissions if not active tab and not loaded yet
+  // Background fetch for admissions if not active tab and not loaded yet (at most once)
   useEffect(() => {
-    if (activeTab !== "admissions" && admissions.length === 0 && !admissionsLoading) {
-      let url = API.ADMISSIONS.LIST;
+    if (activeTab === "admissions") {
+      attemptedAdmissionsBgFetchRef.current = true;
+      return;
+    }
+    if (!attemptedAdmissionsBgFetchRef.current && admissions.length === 0 && !admissionsLoading) {
+      attemptedAdmissionsBgFetchRef.current = true;
       const qParams = new URLSearchParams();
+      qParams.append("page", "1");
+      qParams.append("page_size", "50");
       if (user && user.role === "branch_manager" && user.branch) {
         qParams.append("branch", user.branch);
       }
-      const qs = qParams.toString();
-      const endPoint = qs ? `${url}?${qs}` : url;
+      const endPoint = `${API.ADMISSIONS.LIST}?${qParams.toString()}`;
 
       dispatch({
         type: admissionActions.GET_ADMISSIONS,
@@ -99,7 +117,7 @@ export default function StudentsPage() {
         getError: () => {},
       });
     }
-  }, [dispatch, user, activeTab, admissions.length, admissionsLoading]);
+  }, [dispatch, user?.role, user?.branch, activeTab]);
 
   // Total admissions count from paginated API response
   const admissionsCount = useMemo(() => {

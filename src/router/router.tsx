@@ -1,5 +1,5 @@
 import { lazy, Suspense, type ReactNode } from "react";
-import { createBrowserRouter, Navigate, useSearchParams } from "react-router-dom";
+import { createBrowserRouter, Navigate, useParams, useSearchParams } from "react-router-dom";
 import AppShell from "@/components/layout/AppShell";
 import ProtectedRoute from "@/components/auth/ProtectedRoute";
 import LoginPage from "@/pages/auth/LoginPage";
@@ -14,6 +14,7 @@ import { useAuth } from "@/hooks/useAuth";
 import LeadsInquiryForm from "@/components/forms/LeadsInquiryForm";
 import StudentAdmissionForm from "@/components/forms/StudentAdmissionForm";
 import StudentPaymentUploadForm from "@/components/forms/StudentPaymentUploadForm";
+const SchoFeeLoanPage = lazy(() => import("@/pages/finance/SchoFeeLoanPage"));
 
 /* ─── Lazy-loaded pages ─────────────────────────────────────── */
 
@@ -59,6 +60,11 @@ function RedirectWithQuery({ to }: { to: string }) {
   const search = searchParams.toString();
   const target = search ? `${to}${to.includes("?") ? "&" : "?"}${search}` : to;
   return <Navigate to={target} replace />;
+}
+
+function RedirectWithParams({ buildTo }: { buildTo: (params: Record<string, string | undefined>) => string }) {
+  const params = useParams();
+  return <Navigate to={buildTo(params)} replace />;
 }
 
 function RootRedirect() {
@@ -110,6 +116,10 @@ const router = createBrowserRouter([
     path: "/insight/student/payment-upload",
     element:<StudentPaymentUploadForm/>
   },
+  {
+    path: "/insight/student/schofee-loan",
+    element: withSuspense(<SchoFeeLoanPage />),
+  },
 
   /* ── Protected routes (auth required, no specific module) ── */
   {
@@ -131,9 +141,11 @@ const router = createBrowserRouter([
    * ────────────────────────────────────────────────────────── */
   ...[
     { module: "crm", path: "/crm", element: withSuspense(<CRMPage />) },
+    { module: "crm", path: "/leads/:id", element: <RedirectWithParams buildTo={({ id }) => `/crm?leadId=${encodeURIComponent(id || "")}`} /> },
     { module: "students", path: "/students", element: withSuspense(<StudentsPage />) },
     { module: "students", path: "/students/:id", element: <StudentDetailPage /> },
     { module: "students", path: "/admissions/:id", element: <StudentAdmissionDetailedPage /> },
+    { module: "students", path: "/insight/admissions/:id", element: <RedirectWithParams buildTo={({ id }) => `/admissions/${id || ""}`} /> },
     { module: "courses_batches", path: "/courses-batches", element: withSuspense(<CoursesBatchesPage />) },
     { module: "courses_batches", path: "/courses-batches/:id", element: <CourseDetailPage /> },
     { module: "courses_batches", path: "/courses-batches/:courseId/level/:levelId", element: <LevelDetailPage /> },
@@ -142,6 +154,7 @@ const router = createBrowserRouter([
 
     { module: "timetable", path: "/timetable", element: withSuspense(<TimetablePage />) },
     { module: "attendance", path: "/attendance", element: withSuspense(<AttendancePage />) },
+    { module: "attendance", path: "/attendance/violations", element: <Navigate to="/attendance?tab=violations" replace /> },
     { module: "attendance", path: "/attendance/student/:id", element: <StudentAttendanceDetailPage /> },
     { module: "attendance", path: "/attendance/faculty/:id", element: <FacultyAttendanceDetailPage /> },
     
@@ -153,7 +166,9 @@ const router = createBrowserRouter([
     { module: "faculty", path: "/faculty/payroll/:id", element: <FacultyPayrollDetailPage /> },
     { module: "leave", path: "/leave", element: withSuspense(<LeavePage />) },
     { module: "chat", path: "/chat", element: withSuspense(<ChatPage />) },
+    { module: "chat", path: "/chat/:roomId", element: withSuspense(<ChatPage />) },
     { module: "inventory", path: "/inventory", element: withSuspense(<InventoryPage />) },
+    { module: "inventory", path: "/inventory/allocations/:id", element: <RedirectWithParams buildTo={({ id }) => `/inventory?tab=allocations&allocationId=${encodeURIComponent(id || "")}`} /> },
     {
       module: "notifications",
       path: "/notifications",
@@ -167,10 +182,13 @@ const router = createBrowserRouter([
     { module: "payroll", path: "/reimbursements/:id", element: withSuspense(<ReimbursementDetailPage />) },
     { module: "payroll", path: "/odometer", element: <RedirectWithQuery to="/payroll?tab=odometer" /> },
     { module: "payroll", path: "/odometer-readings", element: <RedirectWithQuery to="/payroll?tab=odometer" /> },
+    { module: "payroll", path: "/sales/odometer-readings/:id", element: <Navigate to="/payroll?tab=odometer" replace /> },
     { module: "users", path: "/users", element: withSuspense(<UsersPage />) },
     { module: "results", path: "/results", element: withSuspense(<ResultsPage />) },
     { module: "support", path: "/support", element: withSuspense(<SupportPage />) },
     { module: "support", path: "/support/queries/:id", element: withSuspense(<SupportTicketDetailPage />) },
+    { module: "support", path: "/queries", element: <Navigate to="/support" replace /> },
+    { module: "support", path: "/queries/:id", element: <RedirectWithParams buildTo={({ id }) => `/support/queries/${id || ""}`} /> },
   ].map(({ module, path, element }) => ({
     element: <ProtectedRoute module={module as any} />,
     children: [

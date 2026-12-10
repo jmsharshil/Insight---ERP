@@ -20,16 +20,13 @@ import { userActions } from "@/redux/actions";
 import { API } from "@/service/api";
 import { APILead } from "@/types/crm";
 import { AppDispatch } from "@/store";
+import {
+  filterLeadAssignees,
+  getLeadAssigneeRoleBadge,
+  LeadAssigneeUserOption,
+} from "../utils/leadAssigneeFilter";
 
-interface UserOption {
-  id: string;
-  full_name?: string;
-  name?: string;
-  first_name?: string;
-  last_name?: string;
-  email?: string;
-  role?: string;
-}
+type UserOption = LeadAssigneeUserOption;
 
 interface TransferRequestDialogProps {
   lead: APILead | null;
@@ -80,23 +77,8 @@ export default function TransferRequestDialog({
     } as any);
   }, [open, dispatch, toast]);
 
-  /* ─── Allowed CRM Roles ─────────────────────────────────────── */
-  const ALLOWED_ROLES = [
-    "cmo",
-    "associate_bdm",
-    "senior_bdm",
-    "deputy_bdm",
-    "sales_executive",
-    "sales_senior_executive",
-    "counsellor",
-    "tele_caller",
-  ];
-
   /* ─── Filter users ─────────────────────────────────────────── */
-  const filtered = users.filter((u) => {
-    if (!u.role || !ALLOWED_ROLES.includes(u.role)) {
-      return false;
-    }
+  const filtered = filterLeadAssignees(users, search, (u) => {
     // Exclude current assignee of the lead
     if (lead?.assigned_to && String(u.id) === String(lead.assigned_to)) {
       return false;
@@ -105,13 +87,7 @@ export default function TransferRequestDialog({
     if (user?.id && String(u.id) === String(user.id)) {
       return false;
     }
-    const q = search.toLowerCase();
-    const displayName = u.name || u.full_name || u.first_name || "Unknown User";
-    return (
-      displayName.toLowerCase().includes(q) ||
-      u.email?.toLowerCase().includes(q) ||
-      u.role?.toLowerCase().includes(q)
-    );
+    return true;
   });
 
   const handleSubmit = async () => {
@@ -242,11 +218,14 @@ export default function TransferRequestDialog({
                               </p>
                             )}
                           </div>
-                          {u.role && (
-                            <span className="flex-shrink-0 text-[10px] bg-muted px-1.5 py-0.5 rounded text-muted-foreground capitalize">
-                              {u.role.replace(/_/g, " ")}
-                            </span>
-                          )}
+                          {(() => {
+                            const roleBadge = getLeadAssigneeRoleBadge(u);
+                            return roleBadge ? (
+                              <span className="flex-shrink-0 text-[10px] bg-muted px-1.5 py-0.5 rounded text-muted-foreground capitalize">
+                                {roleBadge.replace(/_/g, " ")}
+                              </span>
+                            ) : null;
+                          })()}
                           {isSelected && (
                             <UserCheck className="flex-shrink-0 w-4 h-4 text-primary" />
                           )}

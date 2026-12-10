@@ -1,10 +1,11 @@
 import { useEffect, useState } from "react";
 import { useParams, useNavigate } from "react-router-dom";
 import { useDispatch, useSelector } from "react-redux";
-import { studentActions, inventoryActions } from "@/redux/actions";
+import { studentActions, inventoryActions, admissionActions } from "@/redux/actions";
 import { setStudentDetail, setStudentDetailLoading, setStudentDetailError } from "@/redux/slices/studentSlice";
 import { RootState, AppDispatch } from "@/store";
 import { API } from "@/service/api";
+import { formatCurrency } from "@/lib/utils";
 import { useUI } from "@/hooks/useUI";
 import { useToast } from "@/hooks/useToast";
 
@@ -31,7 +32,8 @@ import {
   ChevronLeft, Calendar, MapPin, Phone, Mail, FileText, User,
   CreditCard, GraduationCap, Shield, Clock, Building2, Heart,
   Globe, Droplets, BookOpen, QrCode, Download, ExternalLink,
-  Users, History, AlertCircle, CheckCircle2, Image, Package, Plus
+  Users, History, AlertCircle, CheckCircle2, Image, Package, Plus,
+  Pencil, Wallet, Award, Receipt
 } from "lucide-react";
 import { Button } from "@/components/ui/button";
 import { Badge } from "@/components/ui/badge";
@@ -128,7 +130,7 @@ function InfoRow({ icon, label, value, mono }: { icon?: React.ReactNode; label: 
   );
 }
 
-function SectionCard({ title, icon, children, index = 0 }: { title: string; icon?: React.ReactNode; children: React.ReactNode; index?: number }) {
+function SectionCard({ title, icon, action, children, index = 0 }: { title: string; icon?: React.ReactNode; action?: React.ReactNode; children: React.ReactNode; index?: number }) {
   return (
     <motion.div
       variants={fadeUp}
@@ -137,9 +139,12 @@ function SectionCard({ title, icon, children, index = 0 }: { title: string; icon
       custom={index}
       className="bg-card border border-border rounded-xl shadow-sm overflow-hidden h-full"
     >
-      <div className="flex items-center gap-2.5 px-5 py-3.5 bg-muted/30 border-b border-border/50">
-        {icon && <span className="text-primary">{icon}</span>}
-        <h3 className="font-heading text-sm font-semibold text-card-foreground uppercase tracking-wide">{title}</h3>
+      <div className="flex items-center justify-between gap-2.5 px-5 py-3.5 bg-muted/30 border-b border-border/50">
+        <div className="flex items-center gap-2.5">
+          {icon && <span className="text-primary">{icon}</span>}
+          <h3 className="font-heading text-sm font-semibold text-card-foreground uppercase tracking-wide">{title}</h3>
+        </div>
+        {action}
       </div>
       <div className="p-5">{children}</div>
     </motion.div>
@@ -218,6 +223,24 @@ function getStatusColor(status: string) {
 
 /* ─── Main Page ──────────────────────────────────────── */
 
+const ICSI_LEVELS = [
+  {
+    title: "CSEET",
+    regKey: "cseet_registration_no",
+    rollKey: "cseet_exam_roll_no",
+  },
+  {
+    title: "CS Executive",
+    regKey: "cs_executive_registration_no",
+    rollKey: "cs_executive_exam_roll_no",
+  },
+  {
+    title: "CS Professional",
+    regKey: "cs_professional_registration_no",
+    rollKey: "cs_professional_exam_roll_no",
+  },
+] as const;
+
 type BulkAllocLine = { item: string; quantity: string; notes: string };
 const blankBulkLine = (): BulkAllocLine => ({ item: "", quantity: "1", notes: "" });
 
@@ -243,6 +266,153 @@ export default function StudentDetailPage() {
   const [returnLoading, setReturnLoading] = useState(false);
   const [returnTarget, setReturnTarget] = useState<any>(null);
   const [returnNotes, setReturnNotes] = useState("");
+
+  const [scoresEditOpen, setScoresEditOpen] = useState(false);
+  const [scoresSaving, setScoresSaving] = useState(false);
+  const [scoresForm, setScoresForm] = useState({
+    tenth_percentage: "",
+    tenth_percentile: "",
+    twelfth_percentage: "",
+    twelfth_percentile: "",
+    cseet_percentage: "",
+    cs_executive_percentage: "",
+    cs_professional_percentage: "",
+  });
+
+  const [icsiEditOpen, setIcsiEditOpen] = useState(false);
+  const [icsiSaving, setIcsiSaving] = useState(false);
+  const [icsiForm, setIcsiForm] = useState({
+    cseet_registration_no: "",
+    cseet_exam_roll_no: "",
+    cs_executive_registration_no: "",
+    cs_executive_exam_roll_no: "",
+    cs_professional_registration_no: "",
+    cs_professional_exam_roll_no: "",
+  });
+
+  const reloadStudentDetail = () => {
+    if (!id) return;
+    dispatch({
+      type: studentActions.GET_STUDENT_DETAIL,
+      method: "GET",
+      endPoint: API.STUDENTS.GET(id),
+      auth: true,
+      getResponse: (r: any) => {
+        if (r?.success && r?.data) {
+          dispatch(setStudentDetail(r.data));
+        }
+      },
+    });
+  };
+
+  const handleOpenEditIcsi = () => {
+    const s = (student || {}) as any;
+    const toStr = (v: any) => (v !== null && v !== undefined ? String(v) : "");
+    setIcsiForm({
+      cseet_registration_no: toStr(s.cseet_registration_no),
+      cseet_exam_roll_no: toStr(s.cseet_exam_roll_no),
+      cs_executive_registration_no: toStr(s.cs_executive_registration_no),
+      cs_executive_exam_roll_no: toStr(s.cs_executive_exam_roll_no),
+      cs_professional_registration_no: toStr(s.cs_professional_registration_no),
+      cs_professional_exam_roll_no: toStr(s.cs_professional_exam_roll_no),
+    });
+    setIcsiEditOpen(true);
+  };
+
+  const handleSaveIcsi = (e: React.FormEvent) => {
+    e.preventDefault();
+    const targetStudentId = student?.id || id;
+    if (!targetStudentId) return;
+
+    const body: Record<string, string> = {};
+    for (const [key, raw] of Object.entries(icsiForm)) {
+      body[key] = raw.trim();
+    }
+
+    dispatch({
+      type: studentActions.UPDATE_STUDENT,
+      method: "PATCH",
+      endPoint: API.STUDENTS.UPDATE(targetStudentId),
+      body,
+      auth: true,
+      setLoading: (v: boolean) => setIcsiSaving(v),
+      getResponse: (r: any) => {
+        if (r?.success && r?.data) {
+          dispatch(setStudentDetail(r.data));
+        } else {
+          reloadStudentDetail();
+        }
+        toast.success("ICSI registration & exam roll numbers updated successfully.");
+        setIcsiEditOpen(false);
+      },
+      getError: (err: any) => {
+        const msg =
+          err?.response?.data?.message ||
+          err?.message ||
+          "Failed to update ICSI registration & exam roll numbers.";
+        toast.error(msg);
+      },
+    });
+  };
+
+  const handleOpenEditScores = () => {
+    const adm = (student?.admission && typeof student.admission === "object" ? student.admission : {}) as any;
+    const toInput = (v: any) => (v !== null && v !== undefined && String(v).trim() !== "" ? String(v) : "");
+    setScoresForm({
+      tenth_percentage: toInput(adm.tenth_percentage),
+      tenth_percentile: toInput(adm.tenth_percentile),
+      twelfth_percentage: toInput(adm.twelfth_percentage),
+      twelfth_percentile: toInput(adm.twelfth_percentile),
+      cseet_percentage: toInput(adm.cseet_percentage),
+      cs_executive_percentage: toInput(adm.cs_executive_percentage),
+      cs_professional_percentage: toInput(adm.cs_professional_percentage),
+    });
+    setScoresEditOpen(true);
+  };
+
+  const handleSaveScores = (e: React.FormEvent) => {
+    e.preventDefault();
+    const adm = student?.admission && typeof student.admission === "object" ? student.admission : null;
+    const admissionTargetId = adm?.id || adm?.admission_code || (typeof student?.admission === "number" || typeof student?.admission === "string" ? student.admission : null);
+    if (!admissionTargetId) {
+      toast.error("Linked admission record not found for this student.");
+      return;
+    }
+
+    const entries = Object.entries(scoresForm) as Array<[keyof typeof scoresForm, string]>;
+    const body: Record<string, number | null> = {};
+    for (const [key, raw] of entries) {
+      const trimmed = raw.trim();
+      if (!trimmed) {
+        body[key] = null;
+        continue;
+      }
+      const num = Number(trimmed);
+      if (!Number.isFinite(num) || num < 0 || num > 100) {
+        toast.error(`Please enter a valid value between 0 and 100 for ${key.replace(/_/g, " ")}.`);
+        return;
+      }
+      body[key] = num;
+    }
+
+    dispatch({
+      type: admissionActions.SUBMIT_ADMISSION,
+      method: "PATCH",
+      endPoint: API.ADMISSIONS.SUBMIT(admissionTargetId),
+      body,
+      auth: true,
+      setLoading: (v: boolean) => setScoresSaving(v),
+      getResponse: () => {
+        toast.success("Academic scores updated successfully.");
+        setScoresEditOpen(false);
+        reloadStudentDetail();
+      },
+      getError: (err: any) => {
+        const msg = err?.response?.data?.message || err?.message || "Failed to update academic scores.";
+        toast.error(msg);
+      },
+    });
+  };
 
   const fetchInventoryItems = () => {
     dispatch({
@@ -287,19 +457,7 @@ export default function StudentDetailPage() {
         toast.success("Item issued successfully.");
         setIssueOpen(false);
         setIssueForm({ item: "", quantity: "1", notes: "" });
-        if (id) {
-          dispatch({
-            type: studentActions.GET_STUDENT_DETAIL,
-            method: "GET",
-            endPoint: API.STUDENTS.GET(id),
-            auth: true,
-            getResponse: (r: any) => {
-              if (r?.success && r?.data) {
-                dispatch(setStudentDetail(r.data));
-              }
-            }
-          });
-        }
+        reloadStudentDetail();
       },
       getError: (err: any) => toast.error(err?.response?.data?.message || "Failed to issue item"),
     });
@@ -334,19 +492,7 @@ export default function StudentDetailPage() {
           toast.success(`${created.length} item(s) issued successfully.`);
           setIssueOpen(false);
           setBulkLines([blankBulkLine()]);
-          if (id) {
-            dispatch({
-              type: studentActions.GET_STUDENT_DETAIL,
-              method: "GET",
-              endPoint: API.STUDENTS.GET(id),
-              auth: true,
-              getResponse: (r: any) => {
-                if (r?.success && r?.data) {
-                  dispatch(setStudentDetail(r.data));
-                }
-              }
-            });
-          }
+          reloadStudentDetail();
         } else toast.error("Failed to issue items.");
       },
       getError: (err: any) => toast.error(err?.response?.data?.message || "Failed to issue items"),
@@ -374,19 +520,7 @@ export default function StudentDetailPage() {
         setReturnTarget(null);
         setReturnNotes("");
         // Reload student details to refresh returned item status
-        if (id) {
-          dispatch({
-            type: studentActions.GET_STUDENT_DETAIL,
-            method: "GET",
-            endPoint: API.STUDENTS.GET(id),
-            auth: true,
-            getResponse: (r: any) => {
-              if (r?.success && r?.data) {
-                dispatch(setStudentDetail(r.data));
-              }
-            }
-          });
-        }
+        reloadStudentDetail();
       },
       getError: (err: any) => toast.error(err?.response?.data?.message || "Failed to return item"),
     });
@@ -435,19 +569,46 @@ export default function StudentDetailPage() {
     </div>
   );
 
+  const admission = (student.admission && typeof student.admission === "object" ? student.admission : null) as any;
+  const feesList = Array.isArray(student.fees) ? student.fees : [];
+  const issuedItemsList = (student.issued_items && student.issued_items.length > 0)
+    ? student.issued_items
+    : (student.inventory_issues || []);
+
   const address = [student.apartment, student.street, student.city, student.state, student.pincode, student.country]
     .filter(Boolean).join(", ");
 
+  const photoHref = student.photo_url || student.photo || admission?.doc_photo;
+  const signatureHref = student.doc_signature || admission?.doc_signature;
+
+  const docSources: Record<string, string | null | undefined> = {
+    doc_id_proof: student.doc_id_proof || admission?.doc_id_card,
+    doc_pan_card: student.doc_pan_card || admission?.doc_pan_card,
+    doc_dob_certificate: student.doc_dob_certificate || admission?.doc_dob_certificate,
+    doc_signature: signatureHref,
+    doc_tenth_marksheet: student.doc_tenth_marksheet || admission?.doc_tenth_marksheet,
+    doc_twelfth_marksheet: student.doc_twelfth_marksheet || admission?.doc_twelfth_marksheet,
+    doc_twelfth_receipt: admission?.doc_twelfth_receipt,
+    doc_graduation_cert: student.doc_graduation_cert,
+    doc_category_cert: student.doc_category_cert || admission?.doc_category_cert,
+  };
+
   const docs = [
-    { key: "doc_id_proof", label: "Aadhar Card", icon: <Shield className="w-4 h-4" /> },
+    { key: "doc_id_proof", label: "Aadhar / ID Card", icon: <Shield className="w-4 h-4" /> },
     { key: "doc_pan_card", label: "PAN Card", icon: <CreditCard className="w-4 h-4" /> },
     { key: "doc_dob_certificate", label: "DOB Certificate", icon: <Calendar className="w-4 h-4" /> },
     { key: "doc_signature", label: "Signature", icon: <FileText className="w-4 h-4" /> },
     { key: "doc_tenth_marksheet", label: "10th Marksheet", icon: <BookOpen className="w-4 h-4" /> },
     { key: "doc_twelfth_marksheet", label: "12th Marksheet", icon: <BookOpen className="w-4 h-4" /> },
+    { key: "doc_twelfth_receipt", label: "12th Fee Receipt", icon: <Receipt className="w-4 h-4" /> },
     { key: "doc_graduation_cert", label: "Graduation Certificate", icon: <GraduationCap className="w-4 h-4" /> },
     { key: "doc_category_cert", label: "Category Certificate", icon: <FileText className="w-4 h-4" /> },
-  ].filter(d => (student as any)[d.key]);
+  ].filter((d) => Boolean(docSources[d.key]));
+
+  const formatScoreValue = (val: any) =>
+    val !== null && val !== undefined && String(val).trim() !== "" ? `${val}%` : "—";
+  const formatPrValue = (val: any) =>
+    val !== null && val !== undefined && String(val).trim() !== "" ? String(val) : "—";
 
   return (
     <div className=" mx-auto space-y-6 pb-12">
@@ -469,9 +630,9 @@ export default function StudentDetailPage() {
         {/* Accent band */}
         <div className="h-1.5 " />
         <div className="p-6 flex flex-col md:flex-row items-start md:items-center gap-6">
-          {student.photo_url ? (
+          {photoHref ? (
             <img
-              src={student.photo_url}
+              src={photoHref}
               alt={student.full_name}
               className="w-24 h-24 rounded-full object-cover border-4 border-background shadow-md ring-2 ring-primary/20"
             />
@@ -493,6 +654,12 @@ export default function StudentDetailPage() {
             </div>
             <div className="flex flex-wrap items-center gap-2 text-sm text-muted-foreground">
               <span className="font-mono text-xs bg-muted px-2 py-0.5 rounded">{student.admission_number}</span>
+              {student.current_batch_name && (
+                <>
+                  <span>•</span>
+                  <span className="font-medium text-foreground">{student.current_batch_name}</span>
+                </>
+              )}
               <span>•</span>
               <span className="capitalize">{student.course?.replace(/_/g, " ")}</span>
               <span>•</span>
@@ -543,6 +710,7 @@ export default function StudentDetailPage() {
           <TabsTrigger value="profile" className="gap-1.5"><User className="w-3.5 h-3.5" /> Profile</TabsTrigger>
           <TabsTrigger value="family" className="gap-1.5"><Users className="w-3.5 h-3.5" /> Family</TabsTrigger>
           <TabsTrigger value="academic" className="gap-1.5"><GraduationCap className="w-3.5 h-3.5" /> Academic</TabsTrigger>
+          <TabsTrigger value="fees" className="gap-1.5"><Wallet className="w-3.5 h-3.5" /> Fees &amp; Payments</TabsTrigger>
           <TabsTrigger value="idcard" className="gap-1.5"><CreditCard className="w-3.5 h-3.5" /> ID Card</TabsTrigger>
           <TabsTrigger value="documents" className="gap-1.5"><FileText className="w-3.5 h-3.5" /> Documents</TabsTrigger>
           <TabsTrigger value="history" className="gap-1.5"><History className="w-3.5 h-3.5" /> History</TabsTrigger>
@@ -556,10 +724,13 @@ export default function StudentDetailPage() {
               <InfoRow icon={<User className="w-4 h-4" />} label="First Name" value={student.first_name} />
               <InfoRow label="Surname" value={student.surname} />
               <InfoRow icon={<Calendar className="w-4 h-4" />} label="Date of Birth" value={formatDate(student.dob)} />
-              <InfoRow label="Gender" value={student.gender_display || "—"} />
+              <InfoRow label="Gender" value={student.gender_display || admission?.gender_display || "—"} />
               <InfoRow icon={<Droplets className="w-4 h-4" />} label="Blood Group" value={student.blood_group_display || "—"} />
-              <InfoRow icon={<Shield className="w-4 h-4" />} label="Category" value={student.category?.toUpperCase() || "—"} />
+              <InfoRow icon={<Shield className="w-4 h-4" />} label="Category" value={admission?.category_display || student.category?.toUpperCase() || "—"} />
               <InfoRow icon={<Globe className="w-4 h-4" />} label="Nationality" value={student.nationality || "—"} />
+              {admission?.admission_code && (
+                <InfoRow label="Admission Code" value={admission.admission_code} mono />
+              )}
             </SectionCard>
 
             <SectionCard title="Contact Details" icon={<Phone className="w-4 h-4" />} index={1}>
@@ -575,9 +746,11 @@ export default function StudentDetailPage() {
           </div>
 
           {/* Administrative Notes */}
-          {student.notes && (
+          {(student.notes || admission?.note) && (
             <SectionCard title="Administrative Notes" icon={<FileText className="w-4 h-4" />} index={2}>
-              <p className="text-sm text-text-primary whitespace-pre-wrap leading-relaxed">{student.notes}</p>
+              <p className="text-sm text-text-primary whitespace-pre-wrap leading-relaxed">
+                {student.notes || admission?.note}
+              </p>
             </SectionCard>
           )}
         </TabsContent>
@@ -593,6 +766,13 @@ export default function StudentDetailPage() {
               )}
               <div className="my-3 border-t border-border/30" />
               <InfoRow label="Mother's Name" value={student.mother_name || "—"} />
+              {(admission?.phone_mother || admission?.mother_phone) && (
+                <InfoRow
+                  icon={<Phone className="w-4 h-4" />}
+                  label="Mother's Phone"
+                  value={admission?.phone_mother || admission?.mother_phone}
+                />
+              )}
               <InfoRow icon={<Mail className="w-4 h-4" />} label="Parent Email" value={student.email_parent || "—"} />
             </SectionCard>
 
@@ -634,12 +814,30 @@ export default function StudentDetailPage() {
         <TabsContent value="academic" className="space-y-6">
           <div className="grid md:grid-cols-2 gap-6">
             <SectionCard title="Course & Enrollment" icon={<GraduationCap className="w-4 h-4" />} index={0}>
-              <InfoRow icon={<BookOpen className="w-4 h-4" />} label="Course" value={<span className="capitalize">{student.course?.replace(/_/g, " ")}</span>} />
-              <InfoRow label="Module / Group" value={<span className="capitalize">{student.group_module?.replace(/_/g, " ")}</span>} />
-              <InfoRow label="Batch Attempt" value={<span className="capitalize">{student.batch_attempt}</span>} />
+              <InfoRow icon={<BookOpen className="w-4 h-4" />} label="Course" value={admission?.course_display || <span className="capitalize">{student.course?.replace(/_/g, " ")}</span>} />
+              <InfoRow label="Module / Group" value={admission?.group_module_display || <span className="capitalize">{student.group_module?.replace(/_/g, " ")}</span>} />
+              <InfoRow
+                label="Batch Attempt"
+                value={[admission?.batch_attempt_display || student.batch_attempt, admission?.attempt_year].filter(Boolean).join(" ") || "—"}
+              />
               <InfoRow label="Current Batch" value={student.current_batch_name || "Not assigned"} />
-              <InfoRow label="Qualification" value={student.qualification?.replace(/_/g, " ") || "—"} />
+              <InfoRow label="Qualification" value={admission?.qualification_display || student.qualification?.replace(/_/g, " ") || "—"} />
               <InfoRow label="Roll Number" value={student.roll_number || "Not assigned"} />
+              {admission?.icsi_fees_payment_display && (
+                <InfoRow label="ICSI Fees Mode" value={admission.icsi_fees_payment_display} />
+              )}
+              {admission?.reference_display && (
+                <InfoRow
+                  label="Reference"
+                  value={[admission.reference_display, admission.reference_name].filter(Boolean).join(" — ")}
+                />
+              )}
+              {admission?.combo_offer && (
+                <InfoRow
+                  label="Combo Offer"
+                  value={`Yes${admission.combo_future_batch_attempt ? ` (${admission.combo_future_batch_attempt} ${admission.combo_future_attempt_year || ""})` : ""}`}
+                />
+              )}
             </SectionCard>
 
             <SectionCard title="Counsellor & Branch" icon={<Building2 className="w-4 h-4" />} index={1}>
@@ -652,20 +850,139 @@ export default function StudentDetailPage() {
                 </>
               )}
               <div className="my-3 border-t border-border/30" />
+              {admission?.submitted_at && (
+                <InfoRow icon={<Clock className="w-4 h-4" />} label="Admission Submitted" value={formatDateTime(admission.submitted_at)} />
+              )}
               <InfoRow icon={<Clock className="w-4 h-4" />} label="Enrolled At" value={formatDateTime(student.enrolled_at)} />
               <InfoRow label="Created At" value={formatDateTime(student.created_at)} />
               <InfoRow label="Last Updated" value={formatDateTime(student.updated_at)} />
             </SectionCard>
           </div>
 
+          {/* ICSI Registration & Exam Roll Numbers (with Edit) */}
+          <SectionCard
+            title="ICSI Registration & Exam Roll Numbers"
+            icon={<BookOpen className="w-4 h-4" />}
+            index={2}
+            action={
+              <Button
+                type="button"
+                variant="outline"
+                size="sm"
+                onClick={handleOpenEditIcsi}
+                className="h-8 gap-1.5 text-xs"
+              >
+                <Pencil className="w-3.5 h-3.5" />
+                Edit ICSI Details
+              </Button>
+            }
+          >
+            <div className="grid md:grid-cols-3 gap-6">
+              {ICSI_LEVELS.map((lvl) => {
+                const regVal = (student as any)?.[lvl.regKey];
+                const rollVal = (student as any)?.[lvl.rollKey];
+                return (
+                  <div key={lvl.title} className="space-y-1">
+                    <h4 className="text-xs font-semibold uppercase tracking-wider text-muted-foreground mb-2">
+                      {lvl.title}
+                    </h4>
+                    <InfoRow
+                      label="ICSI Reg. No."
+                      value={regVal ? <span className="font-mono">{regVal}</span> : "—"}
+                    />
+                    <InfoRow
+                      label="Exam Roll No."
+                      value={rollVal ? <span className="font-mono">{rollVal}</span> : "—"}
+                    />
+                  </div>
+                );
+              })}
+            </div>
+          </SectionCard>
+
+          {/* Past Education & Academic Scores (with Edit) */}
+          <SectionCard
+            title="Education & Exam Scores"
+            icon={<Award className="w-4 h-4" />}
+            index={3}
+            action={
+              admission && (
+                <Button
+                  type="button"
+                  variant="outline"
+                  size="sm"
+                  onClick={handleOpenEditScores}
+                  className="h-8 gap-1.5 text-xs"
+                >
+                  <Pencil className="w-3.5 h-3.5" />
+                  Edit Scores
+                </Button>
+              )
+            }
+          >
+            <div className="grid md:grid-cols-3 gap-6">
+              {/* 10th Standard */}
+              <div className="space-y-1">
+                <h4 className="text-xs font-semibold uppercase tracking-wider text-muted-foreground mb-2">
+                  10th Standard
+                </h4>
+                <InfoRow label="Board" value={admission?.tenth_board_display || admission?.tenth_board || "—"} />
+                <InfoRow label="Medium" value={admission?.tenth_medium_display || admission?.tenth_medium || "—"} />
+                <InfoRow label="School" value={admission?.tenth_school || "—"} />
+                <InfoRow label="Coaching" value={admission?.tenth_coaching || "—"} />
+                <InfoRow label="10th Percentage" value={formatScoreValue(admission?.tenth_percentage)} />
+                <InfoRow label="10th PR" value={formatPrValue(admission?.tenth_percentile)} />
+              </div>
+
+              {/* 12th Standard */}
+              <div className="space-y-1">
+                <h4 className="text-xs font-semibold uppercase tracking-wider text-muted-foreground mb-2">
+                  12th Standard
+                </h4>
+                <InfoRow label="Board" value={admission?.twelfth_board_display || admission?.twelfth_board || "—"} />
+                <InfoRow label="Medium" value={admission?.twelfth_medium_display || admission?.twelfth_medium || "—"} />
+                <InfoRow label="School" value={admission?.twelfth_school || "—"} />
+                <InfoRow label="Coaching" value={admission?.twelfth_coaching || "—"} />
+                <InfoRow label="12th Percentage" value={formatScoreValue(admission?.twelfth_percentage)} />
+                <InfoRow label="12th PR" value={formatPrValue(admission?.twelfth_percentile)} />
+              </div>
+
+              {/* CS Examination & Graduation */}
+              <div className="space-y-1">
+                <h4 className="text-xs font-semibold uppercase tracking-wider text-muted-foreground mb-2">
+                  CS Course Scores
+                </h4>
+                <InfoRow label="CSEET Percentage" value={formatScoreValue(admission?.cseet_percentage)} />
+                <InfoRow label="CS Executive Percentage" value={formatScoreValue(admission?.cs_executive_percentage)} />
+                <InfoRow label="CS Professional Percentage" value={formatScoreValue(admission?.cs_professional_percentage)} />
+                {(admission?.grad_university || admission?.grad_college || admission?.grad_last_sem) && (
+                  <>
+                    <div className="my-2 border-t border-border/30" />
+                    <InfoRow label="University" value={admission.grad_university || "—"} />
+                    <InfoRow label="College" value={admission.grad_college || "—"} />
+                    <InfoRow label="Last Semester" value={admission.grad_last_sem || "—"} />
+                  </>
+                )}
+              </div>
+            </div>
+          </SectionCard>
+
           {/* Batch History */}
-          <SectionCard title="Batch History" icon={<History className="w-4 h-4" />} index={2}>
+          <SectionCard title="Batch History" icon={<History className="w-4 h-4" />} index={3}>
             {student.batch_history?.length > 0 ? (
               <div className="space-y-3">
                 {student.batch_history.map((b: any, i: number) => (
-                  <div key={i} className="p-3 rounded-lg bg-muted/20 border border-border/40 text-sm">
-                    <p className="font-medium">{b.batch_name || b.new_batch}</p>
-                    <p className="text-xs text-muted-foreground">{b.reason || "Batch transfer"}</p>
+                  <div key={b.id || i} className="p-3 rounded-lg bg-muted/20 border border-border/40 text-sm flex flex-wrap items-center justify-between gap-2">
+                    <div>
+                      <p className="font-medium">{b.batch_name || b.new_batch}</p>
+                      <p className="text-xs text-muted-foreground">
+                        {b.reason || "Batch transfer"}
+                        {b.changed_by_name ? ` • By ${b.changed_by_name}` : ""}
+                      </p>
+                    </div>
+                    {b.changed_at && (
+                      <span className="text-xs text-muted-foreground">{formatDateTime(b.changed_at)}</span>
+                    )}
                   </div>
                 ))}
               </div>
@@ -676,6 +993,176 @@ export default function StudentDetailPage() {
               </div>
             )}
           </SectionCard>
+        </TabsContent>
+
+        {/* ── Tab: Fees & Payments ── */}
+        <TabsContent value="fees" className="space-y-6">
+          {admission && (
+            <SectionCard title="Admission Fee Summary" icon={<Wallet className="w-4 h-4" />} index={0}>
+              <div className="grid sm:grid-cols-3 gap-4 mb-4">
+                <div className="p-3.5 rounded-lg bg-muted/20 border border-border/50">
+                  <span className="text-xs text-muted-foreground block">Total Fees</span>
+                  <span className="text-lg font-bold text-foreground font-mono">
+                    {formatCurrency(Number(admission.total_fees || 0))}
+                  </span>
+                </div>
+                <div className="p-3.5 rounded-lg bg-emerald-50/70 dark:bg-emerald-950/20 border border-emerald-200/70">
+                  <span className="text-xs text-emerald-700 dark:text-emerald-300 block">Paid Amount</span>
+                  <span className="text-lg font-bold text-emerald-700 dark:text-emerald-300 font-mono">
+                    {formatCurrency(Number(admission.paid_amount || 0))}
+                  </span>
+                </div>
+                <div className="p-3.5 rounded-lg bg-amber-50/70 dark:bg-amber-950/20 border border-amber-200/70">
+                  <span className="text-xs text-amber-700 dark:text-amber-300 block">Remaining Fees</span>
+                  <span className="text-lg font-bold text-amber-700 dark:text-amber-300 font-mono">
+                    {formatCurrency(Number(admission.remaining_fees || 0))}
+                  </span>
+                </div>
+              </div>
+              <div className="grid md:grid-cols-2 gap-x-6">
+                <div>
+                  <InfoRow label="Payment Plan" value={admission.payment_type_display || admission.payment_type || "—"} />
+                  <InfoRow label="Payment Mode" value={admission.payment_choice_display || admission.payment_choice || "—"} />
+                </div>
+                <div>
+                  <InfoRow label="ICSI Fees Payment" value={admission.icsi_fees_payment_display || "—"} />
+                  <InfoRow label="Admission Status" value={admission.status_display || admission.status || "—"} />
+                </div>
+              </div>
+              {admission.token_payment_terms_note && (
+                <p className="mt-3 text-xs text-amber-800 dark:text-amber-300 bg-amber-50/80 dark:bg-amber-950/30 border border-amber-200 rounded-lg p-3">
+                  {admission.token_payment_terms_note}
+                </p>
+              )}
+            </SectionCard>
+          )}
+
+          {/* Fee Records & Installment Plans */}
+          <SectionCard title="Student Fee Ledger & Installments" icon={<CreditCard className="w-4 h-4" />} index={1}>
+            {feesList.length > 0 ? (
+              <div className="space-y-4">
+                {feesList.map((f: any) => (
+                  <div key={f.id} className="rounded-lg border border-border p-4 space-y-3 bg-muted/10">
+                    <div className="flex flex-wrap items-center justify-between gap-2">
+                      <div>
+                        <p className="font-semibold text-sm text-foreground">{f.fee_name || "Fee Structure"}</p>
+                        <p className="text-xs text-muted-foreground">Created: {formatDateTime(f.created_at)}</p>
+                      </div>
+                      <Badge variant="outline" className="text-xs">
+                        {f.status_display || f.status}
+                      </Badge>
+                    </div>
+                    <div className="grid grid-cols-2 sm:grid-cols-4 gap-3 text-xs pt-2 border-t border-border/50">
+                      <div>
+                        <span className="text-muted-foreground block">Total</span>
+                        <span className="font-semibold font-mono">{formatCurrency(Number(f.total_amount || 0))}</span>
+                      </div>
+                      <div>
+                        <span className="text-muted-foreground block">Discount</span>
+                        <span className="font-semibold font-mono">{formatCurrency(Number(f.discount || 0))}</span>
+                      </div>
+                      <div>
+                        <span className="text-muted-foreground block">Paid</span>
+                        <span className="font-semibold font-mono text-emerald-700">{formatCurrency(Number(f.amount_paid || 0))}</span>
+                      </div>
+                      <div>
+                        <span className="text-muted-foreground block">Due</span>
+                        <span className="font-semibold font-mono text-amber-700">{formatCurrency(Number(f.amount_due || 0))}</span>
+                      </div>
+                    </div>
+
+                    {Array.isArray(f.installment_plans) && f.installment_plans.length > 0 && (
+                      <div className="space-y-2 pt-2 border-t border-border/50">
+                        <p className="text-xs font-semibold text-muted-foreground uppercase tracking-wider">
+                          Installment Plans
+                        </p>
+                        {f.installment_plans.map((plan: any) => (
+                          <div key={plan.id} className="rounded-md border border-border/60 bg-background p-3 space-y-2 text-xs">
+                            <div className="flex items-center justify-between">
+                              <span className="font-medium">Created: {formatDateTime(plan.created_at)}</span>
+                              <Badge variant="secondary" className="text-[10px]">
+                                {plan.status_display || plan.status}
+                              </Badge>
+                            </div>
+                            {Array.isArray(plan.items) && plan.items.length > 0 && (
+                              <div className="divide-y divide-border/40">
+                                {plan.items.map((item: any, idx: number) => (
+                                  <div key={item.id || idx} className="flex items-center justify-between py-1.5">
+                                    <span>
+                                      Installment #{idx + 1} • Due: {formatDate(item.due_date)}
+                                    </span>
+                                    <div className="flex items-center gap-2">
+                                      <span className="font-mono font-semibold">
+                                        {formatCurrency(Number(item.amount || 0))}
+                                      </span>
+                                      <Badge
+                                        variant="outline"
+                                        className={item.is_paid ? "text-emerald-700 border-emerald-300 text-[10px]" : "text-amber-700 border-amber-300 text-[10px]"}
+                                      >
+                                        {item.is_paid ? "Paid" : "Pending"}
+                                      </Badge>
+                                    </div>
+                                  </div>
+                                ))}
+                              </div>
+                            )}
+                          </div>
+                        ))}
+                      </div>
+                    )}
+                  </div>
+                ))}
+              </div>
+            ) : (
+              <p className="text-sm text-muted-foreground text-center py-6">No student fee records found.</p>
+            )}
+          </SectionCard>
+
+          {/* Admission Payment History */}
+          {Array.isArray(admission?.payment_history) && admission.payment_history.length > 0 && (
+            <SectionCard title="Admission Payment History" icon={<Receipt className="w-4 h-4" />} index={2}>
+              <div className="space-y-3">
+                {admission.payment_history.map((ph: any, idx: number) => (
+                  <div key={idx} className="p-3.5 rounded-lg border border-border/60 bg-muted/20 flex flex-wrap items-center justify-between gap-3 text-xs">
+                    <div className="space-y-1">
+                      <div className="flex items-center gap-2">
+                        <span className="font-semibold text-sm text-foreground">
+                          {ph.payment_type_display || ph.payment_type || "Payment"}
+                        </span>
+                        {ph.receipt_number && (
+                          <span className="font-mono bg-muted px-2 py-0.5 rounded">{ph.receipt_number}</span>
+                        )}
+                        <Badge variant="outline" className="capitalize text-[10px]">
+                          {ph.status || "verified"}
+                        </Badge>
+                      </div>
+                      <p className="text-muted-foreground">
+                        Mode: {ph.payment_choice_display || ph.payment_choice || "—"}
+                        {ph.date ? ` • Date: ${formatDate(ph.date)}` : ""}
+                        {ph.verified_by ? ` • Verified by ${ph.verified_by}` : ""}
+                      </p>
+                      {ph.note && <p className="text-muted-foreground italic">Note: {ph.note}</p>}
+                    </div>
+                    <div className="text-right">
+                      <span className="font-mono font-bold text-base text-foreground block">
+                        {formatCurrency(Number(ph.amount || 0))}
+                      </span>
+                      {(ph.payment_proof || ph.payment_screenshot) && (
+                        <a
+                          href={ph.payment_proof || ph.payment_screenshot}
+                          target="_blank"
+                          rel="noreferrer"
+                          className="text-primary hover:underline inline-flex items-center gap-1 mt-0.5"
+                        >
+                          View Proof <ExternalLink className="w-3 h-3" />
+                        </a>
+                      )}
+                    </div>
+                  </div>
+                ))}
+              </div>
+            </SectionCard>
+          )}
         </TabsContent>
 
         {/* ── Tab: ID Card ── */}
@@ -759,9 +1246,9 @@ export default function StudentDetailPage() {
               <div className="grid grid-cols-2 gap-4">
                 <div className="text-center">
                   <p className="text-xs text-muted-foreground uppercase tracking-wider mb-2 font-medium">Photograph</p>
-                  {student.photo_url ? (
-                    <a href={student.photo_url} target="_blank" rel="noreferrer">
-                      <img src={student.photo_url} alt="Photo" className="w-full max-w-[140px] mx-auto rounded-lg border border-border shadow-sm hover:shadow-md transition-shadow" />
+                  {photoHref ? (
+                    <a href={photoHref} target="_blank" rel="noreferrer">
+                      <img src={photoHref} alt="Photo" className="w-full max-w-[140px] mx-auto rounded-lg border border-border shadow-sm hover:shadow-md transition-shadow" />
                     </a>
                   ) : (
                     <div className="w-[140px] h-[180px] mx-auto bg-muted/30 rounded-lg border border-dashed border-border flex items-center justify-center">
@@ -771,9 +1258,9 @@ export default function StudentDetailPage() {
                 </div>
                 <div className="text-center">
                   <p className="text-xs text-muted-foreground uppercase tracking-wider mb-2 font-medium">Signature</p>
-                  {student.doc_signature ? (
-                    <a href={student.doc_signature} target="_blank" rel="noreferrer">
-                      <img src={student.doc_signature} alt="Signature" className="w-full max-w-[140px] mx-auto rounded-lg border border-border shadow-sm hover:shadow-md transition-shadow" />
+                  {signatureHref ? (
+                    <a href={signatureHref} target="_blank" rel="noreferrer">
+                      <img src={signatureHref} alt="Signature" className="w-full max-w-[140px] mx-auto rounded-lg border border-border shadow-sm hover:shadow-md transition-shadow" />
                     </a>
                   ) : (
                     <div className="w-[140px] h-[80px] mx-auto bg-muted/30 rounded-lg border border-dashed border-border flex items-center justify-center">
@@ -788,8 +1275,8 @@ export default function StudentDetailPage() {
             <SectionCard title="Uploaded Documents" icon={<FileText className="w-4 h-4" />} index={1}>
               {docs.length > 0 ? (
                 <div className="space-y-2.5">
-                  {docs.map(d => (
-                    <DocCard key={d.key} href={(student as any)[d.key]} label={d.label} icon={d.icon} />
+                  {docs.map((d) => (
+                    <DocCard key={d.key} href={String(docSources[d.key])} label={d.label} icon={d.icon} />
                   ))}
                 </div>
               ) : (
@@ -811,7 +1298,7 @@ export default function StudentDetailPage() {
                 Allocate Item
               </Button>
             </div>
-            {student.issued_items?.length > 0 ? (
+            {issuedItemsList.length > 0 ? (
               <div className="overflow-x-auto rounded-lg border border-border/50">
                 <table className="w-full text-sm text-left whitespace-nowrap">
                   <thead className="bg-muted/50 text-muted-foreground border-b border-border/50">
@@ -826,7 +1313,7 @@ export default function StudentDetailPage() {
                     </tr>
                   </thead>
                   <tbody className="divide-y divide-border/30">
-                    {student.issued_items.map((item: any, i: number) => (
+                    {issuedItemsList.map((item: any, i: number) => (
                       <tr key={item.allocation_id || i} className="hover:bg-muted/10 transition-colors">
                         <td className="px-4 py-3 font-medium text-text-primary">
                           {item.item_name}
@@ -1117,6 +1604,138 @@ export default function StudentDetailPage() {
               {returnLoading ? "Returning…" : "Confirm Return"}
             </Button>
           </DialogFooter>
+        </DialogContent>
+      </Dialog>
+
+      {/* ── Edit Academic Scores Dialog ── */}
+      <Dialog open={scoresEditOpen} onOpenChange={setScoresEditOpen}>
+        <DialogContent className="max-w-lg">
+          <DialogHeader>
+            <DialogTitle className="flex items-center gap-2">
+              <Award className="w-5 h-5 text-primary" />
+              Edit Academic Percentages &amp; PR
+            </DialogTitle>
+          </DialogHeader>
+          <form onSubmit={handleSaveScores} className="space-y-4 py-2">
+            <div className="grid grid-cols-1 sm:grid-cols-2 gap-4">
+              {[
+                { key: "tenth_percentage", label: "10th Percentage (%)" },
+                { key: "tenth_percentile", label: "10th PR / Percentile" },
+                { key: "twelfth_percentage", label: "12th Percentage (%)" },
+                { key: "twelfth_percentile", label: "12th PR / Percentile" },
+                { key: "cseet_percentage", label: "CSEET Percentage (%)" },
+                { key: "cs_executive_percentage", label: "CS Executive Percentage (%)" },
+                { key: "cs_professional_percentage", label: "CS Professional Percentage (%)" },
+              ].map((field) => (
+                <div key={field.key} className="space-y-1.5">
+                  <Label htmlFor={`score-${field.key}`} className="text-xs font-medium">
+                    {field.label}
+                  </Label>
+                  <Input
+                    id={`score-${field.key}`}
+                    type="number"
+                    step="0.01"
+                    min="0"
+                    max="100"
+                    value={(scoresForm as any)[field.key]}
+                    onChange={(e) =>
+                      setScoresForm((prev) => ({ ...prev, [field.key]: e.target.value }))
+                    }
+                    placeholder="e.g. 85.50"
+                    className="h-10 font-mono text-sm"
+                  />
+                </div>
+              ))}
+            </div>
+            <DialogFooter className="pt-2">
+              <Button
+                type="button"
+                variant="outline"
+                onClick={() => setScoresEditOpen(false)}
+                disabled={scoresSaving}
+              >
+                Cancel
+              </Button>
+              <Button
+                type="submit"
+                disabled={scoresSaving}
+                className="bg-primary hover:bg-primary/90 text-primary-foreground"
+              >
+                {scoresSaving ? "Saving..." : "Save Scores"}
+              </Button>
+            </DialogFooter>
+          </form>
+        </DialogContent>
+      </Dialog>
+
+      {/* ── Edit ICSI Registration & Exam Roll Numbers Dialog ── */}
+      <Dialog open={icsiEditOpen} onOpenChange={setIcsiEditOpen}>
+        <DialogContent className="max-w-lg">
+          <DialogHeader>
+            <DialogTitle className="flex items-center gap-2">
+              <BookOpen className="w-5 h-5 text-primary" />
+              Edit ICSI Registration &amp; Exam Roll Numbers
+            </DialogTitle>
+          </DialogHeader>
+          <form onSubmit={handleSaveIcsi} className="space-y-4 py-2">
+            {ICSI_LEVELS.map((lvl) => (
+              <div
+                key={lvl.title}
+                className="rounded-lg border border-border/60 bg-muted/20 p-3 space-y-3"
+              >
+                <h4 className="text-xs font-semibold uppercase tracking-wider text-muted-foreground">
+                  {lvl.title}
+                </h4>
+                <div className="grid grid-cols-1 sm:grid-cols-2 gap-3">
+                  <div className="space-y-1.5">
+                    <Label htmlFor={`icsi-${lvl.regKey}`} className="text-xs font-medium">
+                      ICSI Registration No.
+                    </Label>
+                    <Input
+                      id={`icsi-${lvl.regKey}`}
+                      value={(icsiForm as any)[lvl.regKey]}
+                      onChange={(e) =>
+                        setIcsiForm((prev) => ({ ...prev, [lvl.regKey]: e.target.value }))
+                      }
+                      placeholder="e.g. 123456789/12/2026"
+                      className="h-9 font-mono text-xs bg-background"
+                    />
+                  </div>
+                  <div className="space-y-1.5">
+                    <Label htmlFor={`icsi-${lvl.rollKey}`} className="text-xs font-medium">
+                      Exam Roll No.
+                    </Label>
+                    <Input
+                      id={`icsi-${lvl.rollKey}`}
+                      value={(icsiForm as any)[lvl.rollKey]}
+                      onChange={(e) =>
+                        setIcsiForm((prev) => ({ ...prev, [lvl.rollKey]: e.target.value }))
+                      }
+                      placeholder="e.g. 543210"
+                      className="h-9 font-mono text-xs bg-background"
+                    />
+                  </div>
+                </div>
+              </div>
+            ))}
+            <DialogFooter className="pt-2">
+              <Button
+                type="button"
+                variant="outline"
+                onClick={() => setIcsiEditOpen(false)}
+                disabled={icsiSaving}
+              >
+                Cancel
+              </Button>
+              <Button
+                type="submit"
+                disabled={icsiSaving}
+                className="bg-primary hover:bg-primary/90 text-primary-foreground"
+              >
+                {icsiSaving ? "Saving..." : "Save ICSI Details"}
+              </Button>
+            </DialogFooter>
+          </form>
         </DialogContent>
       </Dialog>
     </div>

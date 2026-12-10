@@ -91,12 +91,7 @@ export function getAvailableYears(course: string, attempt: string, groupModule?:
     }
   } else {
     if (attempt === "june") {
-      if (groupModule === "both" || groupModule === "full" || !groupModule) {
-        if (currentMonth > 10) firstValidYear = currentYear + 2;
-        else firstValidYear = currentYear + 1;
-      } else {
-        if (currentMonth > 0) firstValidYear = currentYear + 1;
-      }
+      if (currentMonth > 0) firstValidYear = currentYear + 1;
     } else if (attempt === "dec") {
       if (groupModule === "both" || groupModule === "full" || !groupModule) {
         if (currentMonth > 4) firstValidYear = currentYear + 1;

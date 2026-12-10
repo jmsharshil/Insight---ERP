@@ -16,6 +16,7 @@ export function* watchFeesSaga() {
     yield takeLatest(feesActions.CREATE_INSTALLMENT_PLAN, genericSaga);
     yield takeLatest(feesActions.APPROVE_INSTALLMENT_PLAN, genericSaga);
     yield takeLatest(feesActions.GET_PAYMENTS, genericSaga);
+    yield takeLatest(feesActions.GET_PAYMENT_DETAIL, genericSaga);
     yield takeLatest(feesActions.RECORD_PAYMENT, genericSaga);
     yield takeLatest(feesActions.VERIFY_PAYMENT, genericSaga);
     yield takeLatest(feesActions.GET_BANK_ACCOUNTS, genericSaga);

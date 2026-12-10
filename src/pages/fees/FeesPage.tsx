@@ -31,7 +31,6 @@ import {
   MoreVertical,
   Eye,
   FileText,
-  ShieldAlert,
   ShieldCheck,
   CreditCard,
   Building2,
@@ -149,6 +148,18 @@ export default function FeesPage() {
   const [payStudentName, setPayStudentName] = useState("");
   const [debouncedPayStudentName, setDebouncedPayStudentName] = useState("");
   const [payStatus, setPayStatus] = useState("all");
+  const [payMode, setPayMode] = useState("all");
+  const [payDateFrom, setPayDateFrom] = useState("");
+  const [payDateTo, setPayDateTo] = useState("");
+  const [payOrdering, setPayOrdering] = useState("-latest_payment_date");
+  const [payPage, setPayPage] = useState(1);
+  const [paymentsMeta, setPaymentsMeta] = useState<{
+    count: number;
+    next: string | null;
+    previous: string | null;
+    page_size: number;
+  }>({ count: 0, next: null, previous: null, page_size: 50 });
+  const [paymentsRefreshKey, setPaymentsRefreshKey] = useState(0);
 
   const [instStudentName, setInstStudentName] = useState("");
   const [debouncedInstStudentName, setDebouncedInstStudentName] = useState("");
@@ -313,26 +324,39 @@ export default function FeesPage() {
   const [payments, setPayments] = useState<any[]>([]);
   const [paymentsLoading, setPaymentsLoading] = useState(false);
   const [verifyingPayment, setVerifyingPayment] = useState<any | null>(null);
+  const [verifyingInitialAction, setVerifyingInitialAction] = useState<string | undefined>(undefined);
   const [verifyPaymentLoading, setVerifyPaymentLoading] = useState(false);
   const [recordPaymentLoading, setRecordPaymentLoading] = useState(false);
   const [adminRecordPaymentOpen, setAdminRecordPaymentOpen] = useState(false);
   const [bankAccounts, setBankAccounts] = useState<any[]>([]);
+  const [availableCreditBankAccounts, setAvailableCreditBankAccounts] = useState<any[]>([]);
   const [bankAccountsLoading, setBankAccountsLoading] = useState(false);
   const [bankAccountDialogOpen, setBankAccountDialogOpen] = useState(false);
   const [editingBankAccount, setEditingBankAccount] = useState<any | null>(null);
+  const [bankAccountDetailLoading, setBankAccountDetailLoading] = useState(false);
+  const [bankAccountFieldErrors, setBankAccountFieldErrors] = useState<Record<string, string[] | string>>({});
   const [deleteBankAccountOpen, setDeleteBankAccountOpen] = useState<any | null>(null);
   const [deleteBankAccountLoading, setDeleteBankAccountLoading] = useState(false);
   const [bankAccountFormLoading, setBankAccountFormLoading] = useState(false);
+  const [bankSearch, setBankSearch] = useState("");
+  const [debouncedBankSearch, setDebouncedBankSearch] = useState("");
+  const [bankAvailableFilter, setBankAvailableFilter] = useState("all");
+  const [bankLimitFilter, setBankLimitFilter] = useState("all");
+  const [bankActiveFilter, setBankActiveFilter] = useState("all");
+  const [bankOrdering, setBankOrdering] = useState("default");
 
   const [createOpen, setCreateOpen] = useState(false);
   const [editingStructure, setEditingStructure] = useState<FeesStructure | null>(null);
   const [deleteOpen, setDeleteOpen] = useState<FeesStructure | null>(null);
   const [deleteLoading, setDeleteLoading] = useState(false);
   const [fsLoading, setFsLoading] = useState(false);
+  const [fsFieldErrors, setFsFieldErrors] = useState<Record<string, string[]>>({});
   const [feeStructuresLoading, setFeeStructuresLoading] = useState(false);
   const [feeStructuresFetched, setFeeStructuresFetched] = useState(false);
   const [studentFeesLoading, setStudentFeesLoading] = useState(false);
-  const [activeTab, setActiveTab] = useState("reports");
+  const [activeTab, setActiveTab] = useState(() =>
+    ["accountant", "super_admin", "branch_manager"].includes(role as string) ? "reports" : "payments"
+  );
   const [reportData, setReportData] = useState<any>(null);
   const [reportLoading, setReportLoading] = useState(false);
   const [reportMonth, setReportMonth] = useState<number>(new Date().getMonth() + 1); // 1-12
@@ -401,11 +425,24 @@ export default function FeesPage() {
   );
 
   const fetchPayments = useCallback(
-    (studentName?: string, status?: string) => {
+    (
+      studentName?: string,
+      status?: string,
+      mode?: string,
+      dateFrom?: string,
+      dateTo?: string,
+      ordering?: string,
+      pageNum?: number,
+    ) => {
       let url: string = API.PAYMENTS.LIST;
       const params = new URLSearchParams();
       if (studentName?.trim()) params.append("search", studentName.trim());
       if (status && status !== "all") params.append("status", status);
+      if (mode && mode !== "all") params.append("payment_mode", mode);
+      if (dateFrom) params.append("date_from", dateFrom);
+      if (dateTo) params.append("date_to", dateTo);
+      if (ordering) params.append("ordering", ordering);
+      if (pageNum && pageNum > 1) params.append("page", String(pageNum));
 
       const queryString = params.toString();
       if (queryString) {
@@ -419,7 +456,14 @@ export default function FeesPage() {
         auth: true,
         setLoading: setPaymentsLoading,
         getResponse: (res: any) => {
-          setPayments(res?.data || res || []);
+          const list = Array.isArray(res?.data) ? res.data : Array.isArray(res) ? res : [];
+          setPayments(list);
+          setPaymentsMeta({
+            count: res?.count ?? list.length,
+            next: res?.next ?? null,
+            previous: res?.previous ?? null,
+            page_size: res?.page_size ?? 50,
+          });
         },
         getError: (err: any) => {
           console.error("Failed to load payments", err);
@@ -444,9 +488,9 @@ export default function FeesPage() {
 
   useEffect(() => {
     if (activeTab === "payments" && !isStudentLike) {
-      fetchPayments(debouncedPayStudentName, payStatus);
+      fetchPayments(debouncedPayStudentName, payStatus, payMode, payDateFrom, payDateTo, payOrdering, payPage);
     }
-  }, [activeTab, isStudentLike, fetchPayments, debouncedPayStudentName, payStatus]);
+  }, [activeTab, isStudentLike, fetchPayments, debouncedPayStudentName, payStatus, payMode, payDateFrom, payDateTo, payOrdering, payPage]);
 
   useEffect(() => {
     if (createRefundOpen) {
@@ -576,32 +620,80 @@ export default function FeesPage() {
     });
   }
 
+  useEffect(() => {
+    const timer = setTimeout(() => setDebouncedBankSearch(bankSearch), 350);
+    return () => clearTimeout(timer);
+  }, [bankSearch]);
+
   const fetchBankAccounts = useCallback(() => {
+    const params = new URLSearchParams();
+    if (debouncedBankSearch.trim()) params.append("search", debouncedBankSearch.trim());
+    if (bankAvailableFilter !== "all") params.append("available_for_credit", bankAvailableFilter);
+    if (bankLimitFilter !== "all") params.append("has_limit", bankLimitFilter);
+    if (bankActiveFilter !== "all") params.append("is_active", bankActiveFilter);
+    if (bankOrdering !== "default") params.append("ordering", bankOrdering);
+    const qs = params.toString();
+
     dispatch({
       type: feesActions.GET_BANK_ACCOUNTS,
       method: "GET",
-      endPoint: API.BANK_ACCOUNTS.LIST,
+      endPoint: qs ? `${API.BANK_ACCOUNTS.LIST}?${qs}` : API.BANK_ACCOUNTS.LIST,
       auth: true,
       setLoading: setBankAccountsLoading,
       getResponse: (res: any) => {
-        setBankAccounts(res?.data || res || []);
+        const rows = Array.isArray(res?.data)
+          ? res.data
+          : Array.isArray(res?.data?.results)
+            ? res.data.results
+            : Array.isArray(res)
+              ? res
+              : [];
+        setBankAccounts(rows);
       },
       getError: (err: any) => {
         console.error("Failed to load bank accounts", err);
       },
     });
+  }, [dispatch, debouncedBankSearch, bankAvailableFilter, bankLimitFilter, bankActiveFilter, bankOrdering]);
+
+  const fetchAvailableBankAccounts = useCallback(() => {
+    dispatch({
+      type: feesActions.GET_BANK_ACCOUNTS,
+      method: "GET",
+      endPoint: `${API.BANK_ACCOUNTS.LIST}?available_for_credit=true`,
+      auth: true,
+      getResponse: (res: any) => {
+        const rows = Array.isArray(res?.data)
+          ? res.data
+          : Array.isArray(res?.data?.results)
+            ? res.data.results
+            : Array.isArray(res)
+              ? res
+              : [];
+        setAvailableCreditBankAccounts(rows);
+      },
+      getError: (err: any) => {
+        console.error("Failed to load available bank accounts", err);
+      },
+    });
   }, [dispatch]);
 
   useEffect(() => {
+    if (activeTab === "bank-accounts") {
+      fetchBankAccounts();
+    }
+  }, [activeTab, fetchBankAccounts]);
+
+  useEffect(() => {
     if (
-      activeTab === "bank-accounts" ||
       activeTab === "payments" ||
+      !!verifyingPayment ||
       adminRecordPaymentOpen ||
       uploadOpen
     ) {
-      fetchBankAccounts();
+      fetchAvailableBankAccounts();
     }
-  }, [activeTab, adminRecordPaymentOpen, uploadOpen, fetchBankAccounts]);
+  }, [activeTab, verifyingPayment, adminRecordPaymentOpen, uploadOpen, fetchAvailableBankAccounts]);
 
   const fetchReportData = useCallback(() => {
     dispatch({
@@ -777,7 +869,20 @@ export default function FeesPage() {
     });
   }
 
+  function handleFeeStructureApiError(err: any, fallbackMsg: string) {
+    const errData = err?.response?.data;
+    if (errData?.errors && typeof errData.errors === "object") {
+      setFsFieldErrors(errData.errors);
+      const firstErr = Object.values(errData.errors).flat().find(Boolean) as string | undefined;
+      toast.error(firstErr || errData?.message || fallbackMsg);
+      return;
+    }
+    const msg = errData?.message || err?.message || fallbackMsg;
+    toast.error(msg);
+  }
+
   function handleSaveFeeStructure(payload: any) {
+    setFsFieldErrors({});
     if (editingStructure) {
       dispatch({
         type: feesActions.UPDATE_FEE_STRUCTURES,
@@ -791,12 +896,9 @@ export default function FeesPage() {
           dispatch(updateFeeStructure(updated));
           toast.success("Fee structure updated successfully.");
           setEditingStructure(null);
+          setFsFieldErrors({});
         },
-        getError: (err: any) => {
-          const msg =
-            err?.response?.data?.message || err?.message || "Failed to update fee structure";
-          toast.error(msg);
-        },
+        getError: (err: any) => handleFeeStructureApiError(err, "Failed to update fee structure"),
       });
     } else {
       dispatch({
@@ -811,17 +913,50 @@ export default function FeesPage() {
           dispatch(addFeeStructure(created));
           toast.success("Fee structure created successfully.");
           setCreateOpen(false);
+          setFsFieldErrors({});
         },
-        getError: (err: any) => {
-          const msg =
-            err?.response?.data?.message || err?.message || "Failed to create fee structure";
-          toast.error(msg);
-        },
+        getError: (err: any) => handleFeeStructureApiError(err, "Failed to create fee structure"),
       });
     }
   }
 
+  function handleBankAccountApiError(err: any, fallbackMsg: string) {
+    const errData = err?.response?.data;
+    if (errData?.errors && typeof errData.errors === "object") {
+      setBankAccountFieldErrors(errData.errors);
+      const firstErr = Object.values(errData.errors).flat().find(Boolean) as string | undefined;
+      toast.error(firstErr || errData?.message || fallbackMsg);
+      return;
+    }
+    const msg = errData?.message || err?.message || fallbackMsg;
+    toast.error(msg);
+  }
+
+  function handleOpenEditBankAccount(account: any) {
+    setBankAccountFieldErrors({});
+    setEditingBankAccount(account);
+    setBankAccountDialogOpen(true);
+
+    dispatch({
+      type: feesActions.GET_BANK_ACCOUNTS,
+      method: "GET",
+      endPoint: API.BANK_ACCOUNTS.DETAIL(account.id),
+      auth: true,
+      setLoading: setBankAccountDetailLoading,
+      getResponse: (res: any) => {
+        const detail = res?.data ?? res;
+        if (detail?.id) {
+          setEditingBankAccount(detail);
+        }
+      },
+      getError: (err: any) => {
+        console.error("Failed to refresh bank account details", err);
+      },
+    });
+  }
+
   function handleSaveBankAccount(payload: any) {
+    setBankAccountFieldErrors({});
     if (editingBankAccount) {
       dispatch({
         type: feesActions.UPDATE_BANK_ACCOUNT,
@@ -831,16 +966,21 @@ export default function FeesPage() {
         auth: true,
         setLoading: setBankAccountFormLoading,
         getResponse: (res: any) => {
-          toast.success("Bank account updated successfully.");
+          if (res?.bank_cycle_reset) {
+            toast.success(
+              res?.message ||
+                "Bank account updated. Automatic capacity cycle reset triggered across active limited accounts."
+            );
+          } else {
+            toast.success(res?.message || "Bank account updated successfully.");
+          }
           setBankAccountDialogOpen(false);
           setEditingBankAccount(null);
+          setBankAccountFieldErrors({});
           fetchBankAccounts();
+          fetchAvailableBankAccounts();
         },
-        getError: (err: any) => {
-          const msg =
-            err?.response?.data?.message || err?.message || "Failed to update bank account";
-          toast.error(msg);
-        },
+        getError: (err: any) => handleBankAccountApiError(err, "Failed to update bank account"),
       });
     } else {
       dispatch({
@@ -851,15 +991,13 @@ export default function FeesPage() {
         auth: true,
         setLoading: setBankAccountFormLoading,
         getResponse: (res: any) => {
-          toast.success("Bank account created successfully.");
+          toast.success(res?.message || "Bank account created successfully.");
           setBankAccountDialogOpen(false);
+          setBankAccountFieldErrors({});
           fetchBankAccounts();
+          fetchAvailableBankAccounts();
         },
-        getError: (err: any) => {
-          const msg =
-            err?.response?.data?.message || err?.message || "Failed to create bank account";
-          toast.error(msg);
-        },
+        getError: (err: any) => handleBankAccountApiError(err, "Failed to create bank account"),
       });
     }
   }
@@ -876,6 +1014,7 @@ export default function FeesPage() {
         toast.success("Bank account deleted successfully.");
         setDeleteBankAccountOpen(null);
         fetchBankAccounts();
+        fetchAvailableBankAccounts();
       },
       getError: (err: any) => {
         const msg = err?.response?.data?.message || err?.message || "Failed to delete bank account";
@@ -1003,10 +1142,6 @@ export default function FeesPage() {
     return myFeeRoot?.summary ?? null;
   }, [myFeeRoot]);
 
-  const myFinanceNotice = useMemo(() => {
-    return myFeeRoot?.finance_notice ?? null;
-  }, [myFeeRoot]);
-
   const myRemainingFeeOptions = useMemo(() => {
     return myFeeRoot?.remaining_fee_options ?? null;
   }, [myFeeRoot]);
@@ -1035,7 +1170,8 @@ export default function FeesPage() {
         toast.success(res?.message || "Payment recorded successfully.");
         setUploadOpen(false);
         setAdminRecordPaymentOpen(false);
-        fetchPayments();
+        setPaymentsRefreshKey((k) => k + 1);
+        fetchPayments(debouncedPayStudentName, payStatus, payMode, payDateFrom, payDateTo, payOrdering, payPage);
         dispatch({
           type: feesActions.GET_STUDENT_FEES,
           method: "GET",
@@ -1056,7 +1192,7 @@ export default function FeesPage() {
     });
   }
 
-  function handleVerifyPayment(payload: { status: string; note: string }) {
+  function handleVerifyPayment(payload: Record<string, any> | FormData) {
     if (!verifyingPayment) return;
     dispatch({
       type: feesActions.VERIFY_PAYMENT,
@@ -1068,7 +1204,11 @@ export default function FeesPage() {
       getResponse: (res: any) => {
         toast.success(res?.message || `Payment status updated successfully.`);
         setVerifyingPayment(null);
-        fetchPayments();
+        setVerifyingInitialAction(undefined);
+        setPaymentsRefreshKey((k) => k + 1);
+        fetchPayments(debouncedPayStudentName, payStatus, payMode, payDateFrom, payDateTo, payOrdering, payPage);
+        fetchBankAccounts();
+        fetchAvailableBankAccounts();
         if (activeTab === "reports") {
           fetchReportData();
         }
@@ -1086,7 +1226,18 @@ export default function FeesPage() {
         });
       },
       getError: (err: any) => {
-        const msg = err?.response?.data?.message || err?.message || "Failed to verify payment";
+        const errorsObj = err?.response?.data?.errors;
+        let fieldErr = "";
+        if (errorsObj && typeof errorsObj === "object") {
+          const firstVal = Object.values(errorsObj)[0];
+          fieldErr = Array.isArray(firstVal) ? String(firstVal[0]) : String(firstVal);
+        }
+        const msg =
+          fieldErr ||
+          err?.response?.data?.message ||
+          err?.response?.data?.detail ||
+          err?.message ||
+          "Failed to update payment status";
         toast.error(msg);
       },
     });
@@ -1107,14 +1258,13 @@ export default function FeesPage() {
         onSubmitPayment={handleRecordPayment}
         paymentHistory={myPayments}
         paymentHistoryLoading={myFeesLoading}
-        bankAccounts={bankAccounts}
+        bankAccounts={availableCreditBankAccounts}
         selectedLinkedStudentId={selectedLinkedStudentId}
         setSelectedLinkedStudentId={setSelectedLinkedStudentId}
         linkedStudents={user?.linked_students || []}
         students={students}
         refunds={myRefunds}
         summary={myFeesSummary}
-        financeNotice={myFinanceNotice}
         remainingFeeOptions={myRemainingFeeOptions}
         isFullyPaid={myIsFullyPaid}
         admissionNumber={myAdmissionNumber}
@@ -1243,6 +1393,7 @@ export default function FeesPage() {
           ) : activeTab === "bank-accounts" && (isAccountant || isAdmin) ? (
             <Button
               onClick={() => {
+                setBankAccountFieldErrors({});
                 setEditingBankAccount(null);
                 setBankAccountDialogOpen(true);
               }}
@@ -1363,13 +1514,47 @@ export default function FeesPage() {
           <PaymentsTab
             payments={payments}
             paymentsLoading={paymentsLoading}
-            setVerifyingPayment={setVerifyingPayment}
+            setVerifyingPayment={(p, action) => {
+              setVerifyingInitialAction(action);
+              setVerifyingPayment(p);
+            }}
+            userRole={role}
             students={students}
             studentFees={studentFees}
             payStudentName={payStudentName}
-            setPayStudentName={setPayStudentName}
+            setPayStudentName={(val) => {
+              setPayStudentName(val);
+              setPayPage(1);
+            }}
             payStatus={payStatus}
-            setPayStatus={setPayStatus}
+            setPayStatus={(val) => {
+              setPayStatus(val);
+              setPayPage(1);
+            }}
+            payMode={payMode}
+            setPayMode={(val) => {
+              setPayMode(val);
+              setPayPage(1);
+            }}
+            payDateFrom={payDateFrom}
+            setPayDateFrom={(val) => {
+              setPayDateFrom(val);
+              setPayPage(1);
+            }}
+            payDateTo={payDateTo}
+            setPayDateTo={(val) => {
+              setPayDateTo(val);
+              setPayPage(1);
+            }}
+            payOrdering={payOrdering}
+            setPayOrdering={(val) => {
+              setPayOrdering(val);
+              setPayPage(1);
+            }}
+            payPage={payPage}
+            setPayPage={setPayPage}
+            paymentsMeta={paymentsMeta}
+            paymentsRefreshKey={paymentsRefreshKey}
           />
         </TabsContent>
 
@@ -1377,14 +1562,29 @@ export default function FeesPage() {
           <TabsContent value="bank-accounts">
             <BankAccountsTab
               data={bankAccounts}
-              onEdit={(account) => {
-                setEditingBankAccount(account);
-                setBankAccountDialogOpen(true);
-              }}
+              onEdit={handleOpenEditBankAccount}
               onDelete={(account) => {
                 setDeleteBankAccountOpen(account);
               }}
               loading={bankAccountsLoading}
+              search={bankSearch}
+              onSearchChange={setBankSearch}
+              availableFilter={bankAvailableFilter}
+              onAvailableFilterChange={setBankAvailableFilter}
+              limitFilter={bankLimitFilter}
+              onLimitFilterChange={setBankLimitFilter}
+              activeFilter={bankActiveFilter}
+              onActiveFilterChange={setBankActiveFilter}
+              ordering={bankOrdering}
+              onOrderingChange={setBankOrdering}
+              onResetFilters={() => {
+                setBankSearch("");
+                setDebouncedBankSearch("");
+                setBankAvailableFilter("all");
+                setBankLimitFilter("all");
+                setBankActiveFilter("all");
+                setBankOrdering("default");
+              }}
             />
           </TabsContent>
         )}
@@ -1410,10 +1610,16 @@ export default function FeesPage() {
 
       <VerifyPaymentDialog
         open={!!verifyingPayment}
-        onClose={() => setVerifyingPayment(null)}
+        onClose={() => {
+          setVerifyingPayment(null);
+          setVerifyingInitialAction(undefined);
+        }}
         payment={verifyingPayment}
         onSubmit={handleVerifyPayment}
         loading={verifyPaymentLoading}
+        userRole={role}
+        bankAccounts={availableCreditBankAccounts}
+        initialAction={verifyingInitialAction}
       />
 
       {/* Screenshot modal */}
@@ -1475,11 +1681,21 @@ export default function FeesPage() {
         onClose={() => {
           setCreateOpen(false);
           setEditingStructure(null);
+          setFsFieldErrors({});
         }}
         onSubmit={handleSaveFeeStructure}
         structure={editingStructure}
         courses={courses}
         loading={fsLoading}
+        serverErrors={fsFieldErrors}
+        onClearServerError={(field) =>
+          setFsFieldErrors((prev) => {
+            if (!prev[field]) return prev;
+            const next = { ...prev };
+            delete next[field];
+            return next;
+          })
+        }
       />
 
       <ConfirmDialog
@@ -1545,7 +1761,7 @@ export default function FeesPage() {
         studentFees={studentFees}
         installments={installments}
         students={students}
-        bankAccounts={bankAccounts}
+        bankAccounts={availableCreditBankAccounts}
         loading={recordPaymentLoading}
       />
 
@@ -1554,10 +1770,13 @@ export default function FeesPage() {
         onClose={() => {
           setBankAccountDialogOpen(false);
           setEditingBankAccount(null);
+          setBankAccountFieldErrors({});
         }}
         onSubmit={handleSaveBankAccount}
         account={editingBankAccount}
         loading={bankAccountFormLoading}
+        detailLoading={bankAccountDetailLoading}
+        fieldErrors={bankAccountFieldErrors}
       />
 
       <ConfirmDialog
@@ -1566,7 +1785,14 @@ export default function FeesPage() {
         title="Delete Bank Account?"
         description={
           deleteBankAccountOpen
-            ? `Are you sure you want to delete the bank account "${deleteBankAccountOpen.bank_name} - ${deleteBankAccountOpen.name}"? This action cannot be undone.`
+            ? `Are you sure you want to delete the bank account "${
+                deleteBankAccountOpen.name &&
+                deleteBankAccountOpen.bank_name &&
+                deleteBankAccountOpen.name.trim().toLowerCase() !==
+                  deleteBankAccountOpen.bank_name.trim().toLowerCase()
+                  ? `${deleteBankAccountOpen.bank_name} - ${deleteBankAccountOpen.name}`
+                  : deleteBankAccountOpen.name || deleteBankAccountOpen.bank_name
+              }"? This action cannot be undone.`
             : ""
         }
         confirmLabel={deleteBankAccountLoading ? "Deleting..." : "Delete"}
@@ -1620,7 +1846,6 @@ function StudentFeesView({
   students,
   refunds = [],
   summary = null,
-  financeNotice = null,
   remainingFeeOptions = null,
   isFullyPaid = false,
   admissionNumber = null,
@@ -1644,7 +1869,6 @@ function StudentFeesView({
   students: any[];
   refunds?: any[];
   summary?: any;
-  financeNotice?: any;
   remainingFeeOptions?: any;
   isFullyPaid?: boolean;
   admissionNumber?: string | null;
@@ -1712,101 +1936,6 @@ function StudentFeesView({
           </div>
         }
       />
-
-      {/* ─── 15-Day Finance Policy Notice Banner ───────────────────── */}
-      {!isSettled && financeNotice && (
-        <motion.div
-          initial={{ opacity: 0, y: -6 }}
-          animate={{ opacity: 1, y: 0 }}
-          className={`rounded-xl border p-4 mb-4 shadow-xs ${
-            financeNotice.is_moved_to_finance || financeNotice.days_left < 0
-              ? "border-purple-200/90 bg-gradient-to-r from-purple-50 via-indigo-50/40 to-purple-50/70"
-              : "border-amber-200/90 bg-gradient-to-r from-amber-50 via-orange-50/50 to-amber-50/70"
-          }`}
-        >
-          <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-3">
-            <div className="flex items-start gap-3">
-              <div
-                className={`w-10 h-10 rounded-xl border flex items-center justify-center shrink-0 mt-0.5 ${
-                  financeNotice.is_moved_to_finance || financeNotice.days_left < 0
-                    ? "bg-purple-100 border-purple-300 text-purple-700"
-                    : "bg-amber-100 border-amber-300 text-amber-700"
-                }`}
-              >
-                {financeNotice.is_moved_to_finance || financeNotice.days_left < 0 ? (
-                  <ShieldAlert className="w-5 h-5 text-purple-700" />
-                ) : (
-                  <Clock className="w-5 h-5 text-amber-700 animate-pulse" />
-                )}
-              </div>
-              <div className="space-y-1">
-                <div className="flex items-center gap-2 flex-wrap">
-                  <h4
-                    className={`font-heading font-bold text-sm ${
-                      financeNotice.is_moved_to_finance || financeNotice.days_left < 0
-                        ? "text-purple-950"
-                        : "text-amber-950"
-                    }`}
-                  >
-                    {financeNotice.is_moved_to_finance || financeNotice.days_left < 0
-                      ? "Balance Moved to Finance Process"
-                      : "15-Day Balance Settlement Window"}
-                  </h4>
-                  {financeNotice.is_moved_to_finance || financeNotice.days_left < 0 ? (
-                    <Badge className="bg-purple-600 text-white border-0 text-[11px] font-semibold">
-                      Finance Process Active
-                    </Badge>
-                  ) : (
-                    <Badge className="bg-amber-500 text-white border-0 text-[11px] font-bold px-2 py-0.5 font-mono shadow-xs">
-                      {financeNotice.days_left} {financeNotice.days_left === 1 ? "Day" : "Days"} Left
-                    </Badge>
-                  )}
-                  {financeNotice.deadline_date_display && (
-                    <span
-                      className={`text-xs font-medium ${
-                        financeNotice.is_moved_to_finance || financeNotice.days_left < 0
-                          ? "text-purple-900/80"
-                          : "text-amber-900/80"
-                      }`}
-                    >
-                      • Deadline: {financeNotice.deadline_date_display}
-                    </span>
-                  )}
-                </div>
-                <p
-                  className={`text-xs leading-relaxed max-w-3xl ${
-                    financeNotice.is_moved_to_finance || financeNotice.days_left < 0
-                      ? "text-purple-900/90"
-                      : "text-amber-900/90"
-                  }`}
-                >
-                  {financeNotice.note ||
-                    (financeNotice.is_moved_to_finance || financeNotice.days_left < 0
-                      ? "The 15-day balance payment window has ended. Your fee balance is now in the finance process. Our finance team will assist you with loan/EMI procedures."
-                      : `Please pay your remaining balance of ${formatCurrency(outstanding)} within 15 days of receiving your login credentials (deadline: ${financeNotice.deadline_date_display || formatDate(financeNotice.deadline_date)}).`)}
-                </p>
-              </div>
-            </div>
-
-            {/* Button 2: Clear Balance Directly / Pay Remaining Balance */}
-            {/* <div className="flex items-center gap-2 shrink-0 self-end sm:self-center">
-              <Button
-                onClick={() => setPayRemainingOpen(true)}
-                className={`font-semibold text-xs h-9 px-4 gap-1.5 shadow-xs ${
-                  financeNotice.is_moved_to_finance || financeNotice.days_left < 0
-                    ? "bg-purple-600 hover:bg-purple-700 text-white"
-                    : "bg-amber-600 hover:bg-amber-700 text-white"
-                }`}
-              >
-                <Wallet className="w-3.5 h-3.5" />
-                {financeNotice.is_moved_to_finance || financeNotice.days_left < 0
-                  ? "Clear Balance Directly"
-                  : "Pay Remaining Balance"}
-              </Button>
-            </div> */}
-          </div>
-        </motion.div>
-      )}
 
       {/* ─── Celebratory Fully Paid Banner ─────────────────────────── */}
       {isSettled && (
@@ -2100,8 +2229,7 @@ function StudentFeesView({
         onClose={() => setPayRemainingOpen(false)}
         amountDue={outstanding}
         remainingFeeOptions={remainingFeeOptions}
-        financeNotice={financeNotice}
-        bankAccounts={bankAccounts}
+        bankAccounts={availableCreditBankAccounts}
         onSuccess={() => onRefreshFees && onRefreshFees()}
       />
 
@@ -2113,7 +2241,7 @@ function StudentFeesView({
         studentFees={studentFees}
         installments={installments}
         studentId={studentId}
-        bankAccounts={bankAccounts}
+        bankAccounts={availableCreditBankAccounts}
         loading={false}
       />
     </div>

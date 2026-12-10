@@ -1,4 +1,5 @@
 import { useEffect, useMemo, useState } from "react";
+import { useSearchParams } from "react-router-dom";
 import { useUI } from "@/hooks/useUI";
 import { useAuth } from "@/hooks/useAuth";
 import { Tabs, TabsList, TabsTrigger, TabsContent } from "@/components/ui/tabs";
@@ -21,6 +22,8 @@ const ADMIN_ROLES = ["super_admin", "branch_manager", "admin_senior_executive", 
 export default function InventoryPage() {
   const { setPageTitle } = useUI();
   const { user } = useAuth();
+  const [searchParams] = useSearchParams();
+  const urlTab = searchParams.get("tab");
 
   useEffect(() => {
     setPageTitle("Inventory Management");
@@ -47,13 +50,19 @@ export default function InventoryPage() {
     return ALL_TABS;
   }, [isSalesOnly]);
 
-  const [activeTab, setActiveTab] = useState(isSalesOnly ? "allocations" : "categories");
+  const [activeTab, setActiveTab] = useState(() => {
+    if (isSalesOnly) return "allocations";
+    if (urlTab && ALL_TABS.some((t) => t.value === urlTab)) return urlTab;
+    return "categories";
+  });
 
   useEffect(() => {
     if (isSalesOnly) {
       setActiveTab("allocations");
+    } else if (urlTab && visibleTabs.some((t) => t.value === urlTab)) {
+      setActiveTab(urlTab);
     }
-  }, [isSalesOnly]);
+  }, [isSalesOnly, urlTab, visibleTabs]);
 
   return (
     <div className="space-y-5">

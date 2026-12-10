@@ -33,6 +33,8 @@ interface FeeStructureDialogProps {
   structure: FeesStructure | null;
   courses: any[];
   loading: boolean;
+  serverErrors?: Record<string, string[]>;
+  onClearServerError?: (field: string) => void;
 }
 
 export function FeeStructureDialog({
@@ -42,6 +44,8 @@ export function FeeStructureDialog({
   structure,
   courses,
   loading,
+  serverErrors,
+  onClearServerError,
 }: FeeStructureDialogProps) {
   const dispatch = useDispatch<AppDispatch>();
   const [name, setName] = useState("");
@@ -62,6 +66,12 @@ export function FeeStructureDialog({
   const levelsLoading = course ? (fetchingLevels[course] && !levelsByCourse[course]) : false;
   const [totalAmount, setTotalAmount] = useState("");
   const [tokenAmount, setTokenAmount] = useState("");
+  const [after24HoursTill15DaysAmount, setAfter24HoursTill15DaysAmount] = useState("");
+  const [installment1Amount, setInstallment1Amount] = useState("");
+  const [installment2Amount, setInstallment2Amount] = useState("");
+  const [installment3Amount, setInstallment3Amount] = useState("");
+  const [installment4Amount, setInstallment4Amount] = useState("");
+  const [localErrors, setLocalErrors] = useState<Record<string, string>>({});
   const [instituteFeesModule1, setInstituteFeesModule1] = useState("");
   const [instituteFeesModule2, setInstituteFeesModule2] = useState("");
   const [instituteFeesModule3, setInstituteFeesModule3] = useState("");
@@ -266,6 +276,10 @@ export function FeeStructureDialog({
   }, [syllabus, syllabuses, dispatch]);
 
   useEffect(() => {
+    const toOptionalInput = (val: string | number | null | undefined) =>
+      val !== undefined && val !== null && String(val).trim() !== "" ? String(val) : "";
+
+    setLocalErrors({});
     if (structure) {
       setName(structure.name || "");
       setCourse(structure.course || "");
@@ -316,6 +330,11 @@ export function FeeStructureDialog({
           ? String(structure.token_amount)
           : ""
       );
+      setAfter24HoursTill15DaysAmount(toOptionalInput(structure.after_24_hours_till_15_days_amount));
+      setInstallment1Amount(toOptionalInput(structure.installment_1_amount));
+      setInstallment2Amount(toOptionalInput(structure.installment_2_amount));
+      setInstallment3Amount(toOptionalInput(structure.installment_3_amount));
+      setInstallment4Amount(toOptionalInput(structure.installment_4_amount));
       setAttempt(structure.attempt || "june");
       setYear(structure.year ? String(structure.year) : getAvailableYears("other", "june")[0]);
       setDescription(structure.description || "");
@@ -335,6 +354,11 @@ export function FeeStructureDialog({
       setInstituteFeesModule5("");
       setManualModuleCount(2);
       setTokenAmount("");
+      setAfter24HoursTill15DaysAmount("");
+      setInstallment1Amount("");
+      setInstallment2Amount("");
+      setInstallment3Amount("");
+      setInstallment4Amount("");
       setIcsiRegistrationFees("");
       setIcsiExamFees("");
       setIcsiRegistrationFeesViaCseet("");
@@ -393,6 +417,29 @@ export function FeeStructureDialog({
 
   const isEdit = !!structure;
 
+  const getFieldError = (field: string): string | undefined => {
+    if (localErrors[field]) return localErrors[field];
+    const srv = serverErrors?.[field];
+    return Array.isArray(srv) && srv.length > 0 ? srv[0] : undefined;
+  };
+
+  const clearFieldError = (field: string) => {
+    setLocalErrors((prev) => {
+      if (!prev[field]) return prev;
+      const next = { ...prev };
+      delete next[field];
+      return next;
+    });
+    onClearServerError?.(field);
+  };
+
+  const parseOptionalAmount = (val: string): number | null => {
+    const trimmed = val.trim();
+    if (!trimmed) return null;
+    const num = Number(trimmed);
+    return Number.isFinite(num) ? num : null;
+  };
+
   const handleSave = () => {
     const mod1 = parseFloat(instituteFeesModule1 || "0");
     const mod2 = parseFloat(instituteFeesModule2 || "0");
@@ -402,12 +449,41 @@ export function FeeStructureDialog({
     const enteredTotal = parseFloat(totalAmount || "0");
     const finalTotalAmount = enteredTotal;
 
+    const after24Val = parseOptionalAmount(after24HoursTill15DaysAmount);
+    const inst1Val = parseOptionalAmount(installment1Amount);
+    const inst2Val = parseOptionalAmount(installment2Amount);
+    const inst3Val = parseOptionalAmount(installment3Amount);
+    const inst4Val = parseOptionalAmount(installment4Amount);
+
+    const validationErrors: Record<string, string> = {};
+    if (after24Val !== null && after24Val < 0) {
+      validationErrors.after_24_hours_till_15_days_amount =
+        "After 24 hours till 15 days amount cannot be negative.";
+    }
+    if (inst1Val !== null && inst1Val < 0) {
+      validationErrors.installment_1_amount = "1st installment amount cannot be negative.";
+    }
+    if (inst2Val !== null && inst2Val < 0) {
+      validationErrors.installment_2_amount = "2nd installment amount cannot be negative.";
+    }
+    if (inst3Val !== null && inst3Val < 0) {
+      validationErrors.installment_3_amount = "3rd installment amount cannot be negative.";
+    }
+    if (inst4Val !== null && inst4Val < 0) {
+      validationErrors.installment_4_amount = "4th installment amount cannot be negative.";
+    }
+    if (Object.keys(validationErrors).length > 0) {
+      setLocalErrors(validationErrors);
+      return;
+    }
+    setLocalErrors({});
+
     if (!course || finalTotalAmount <= 0) {
       return;
     }
 
     const payload: any = {
-      name,
+      ...(name.trim() ? { name: name.trim() } : {}),
       course,
       level: level || null,
       syllabus: syllabus || null,
@@ -424,6 +500,11 @@ export function FeeStructureDialog({
       institute_fees_module_3: mod3,
       institute_fees_module_4: mod4,
       institute_fees_module_5: mod5,
+      after_24_hours_till_15_days_amount: after24Val,
+      installment_1_amount: inst1Val,
+      installment_2_amount: inst2Val,
+      installment_3_amount: inst3Val,
+      installment_4_amount: inst4Val,
       group_module: null,
       attempt,
       year,
@@ -781,6 +862,86 @@ export function FeeStructureDialog({
             <p className="text-[11px] text-muted-foreground mt-1">
               Token amount collected during online admission. Students choosing Token Payment receive a Razorpay link for this amount, with the remaining balance due within 15 days.
             </p>
+          </div>
+
+          <div>
+            <Label htmlFor="fs-after-24h">After 24 Hours Till 15 Days Amount (Optional)</Label>
+            <Input
+              id="fs-after-24h"
+              type="number"
+              min="0"
+              value={after24HoursTill15DaysAmount}
+              onChange={(e) => {
+                setAfter24HoursTill15DaysAmount(e.target.value);
+                clearFieldError("after_24_hours_till_15_days_amount");
+              }}
+              placeholder="Leave blank if not applicable"
+              className="mt-1"
+            />
+            {getFieldError("after_24_hours_till_15_days_amount") && (
+              <p className="text-xs text-destructive mt-1">
+                {getFieldError("after_24_hours_till_15_days_amount")}
+              </p>
+            )}
+          </div>
+
+          <div className="space-y-3 p-3 bg-muted/20 rounded-lg border border-border/60">
+            <div>
+              <h4 className="text-xs font-semibold uppercase tracking-wider text-muted-foreground">
+                Installment Amounts (Optional)
+              </h4>
+              <p className="text-[11px] text-muted-foreground">
+                Optional installment schedule amounts. Leave blank if not applicable.
+              </p>
+            </div>
+            <div className="grid grid-cols-2 gap-3">
+              {[
+                {
+                  key: "installment_1_amount",
+                  label: "1st Installment",
+                  value: installment1Amount,
+                  setter: setInstallment1Amount,
+                },
+                {
+                  key: "installment_2_amount",
+                  label: "2nd Installment",
+                  value: installment2Amount,
+                  setter: setInstallment2Amount,
+                },
+                {
+                  key: "installment_3_amount",
+                  label: "3rd Installment",
+                  value: installment3Amount,
+                  setter: setInstallment3Amount,
+                },
+                {
+                  key: "installment_4_amount",
+                  label: "4th Installment",
+                  value: installment4Amount,
+                  setter: setInstallment4Amount,
+                },
+              ].map((inst) => {
+                const errMsg = getFieldError(inst.key);
+                return (
+                  <div key={inst.key}>
+                    <Label htmlFor={`fs-${inst.key}`}>{inst.label}</Label>
+                    <Input
+                      id={`fs-${inst.key}`}
+                      type="number"
+                      min="0"
+                      value={inst.value}
+                      onChange={(e) => {
+                        inst.setter(e.target.value);
+                        clearFieldError(inst.key);
+                      }}
+                      placeholder="0.00"
+                      className="mt-1"
+                    />
+                    {errMsg && <p className="text-xs text-destructive mt-1">{errMsg}</p>}
+                  </div>
+                );
+              })}
+            </div>
           </div>
 
           <div className="flex items-center gap-2 mt-2">

@@ -1,6 +1,6 @@
 import { useEffect, useState } from "react";
 import { useDispatch } from "react-redux";
-import { useLocation } from "react-router-dom";
+import { useLocation, useSearchParams } from "react-router-dom";
 import { batchAction, dropdownActions } from "@/redux/actions";
 import { Tabs, TabsList, TabsTrigger, TabsContent } from "@/components/ui/tabs";
 import PageHeader from "@/components/layout/PageHeader";
@@ -27,6 +27,8 @@ export default function AttendancePage() {
   const { user } = useAuth();
   const toast = useToast();
   const location = useLocation();
+  const [searchParams] = useSearchParams();
+  const urlTab = searchParams.get("tab");
   
   const [scanLoading, setScanLoading] = useState<"check_in" | "check_out" | null>(null);
   const [dropdowns, setDropdowns] = useState<any>({
@@ -129,13 +131,15 @@ export default function AttendancePage() {
   const isEmployeeHistoryRole = user && !["super_admin", "student", "parents", "paper_checker"].includes(user.role);
   const defaultTab = isParentOrStudent ? "students" : hideMainTabs ? "my_history" : "dashboard";
   
-  const [activeTab, setActiveTab] = useState<string>(location.state?.tab || defaultTab);
+  const [activeTab, setActiveTab] = useState<string>(urlTab || location.state?.tab || defaultTab);
 
   useEffect(() => {
-    if (!location.state?.tab) {
+    if (urlTab) {
+      setActiveTab(urlTab);
+    } else if (!location.state?.tab) {
       setActiveTab(defaultTab);
     }
-  }, [defaultTab, location.state?.tab]);
+  }, [defaultTab, location.state?.tab, urlTab]);
 
   const handleScan = (type: "check_in" | "check_out") => {
     setScanLoading(type);
@@ -196,7 +200,7 @@ export default function AttendancePage() {
           {!hideMainTabs && <TabsTrigger value="students">Students</TabsTrigger>}
           {!isParentOrStudent && !hideMainTabs && <TabsTrigger value="analytics">Analytics</TabsTrigger>}
           {/* {!isParentOrStudent && !hideMainTabs && <TabsTrigger value="defaulters">Defaulters</TabsTrigger>} */}
-          {/* {showViolations && <TabsTrigger value="violations">Violations</TabsTrigger>} */}
+          <TabsTrigger value="violations">Violations</TabsTrigger>
         </TabsList>
 
         {!isParentOrStudent && !hideMainTabs && (
@@ -256,10 +260,11 @@ export default function AttendancePage() {
             <DefaultersTab dropdowns={dropdowns} />
           </TabsContent>
         )} */}
+      
+          <TabsContent value="violations" className="mt-4">
+            <ViolationsTab dropdowns={dropdowns} />
+          </TabsContent>
 
-        {/* <TabsContent value="violations" className="mt-4">
-          <ViolationsTab dropdowns={dropdowns} />
-        </TabsContent> */}
       </Tabs>
     </div>
   );

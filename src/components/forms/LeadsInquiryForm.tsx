@@ -1008,30 +1008,6 @@ export default function LeadsInquiryForm() {
               {/* Academic Background */}
               <SectionCard icon={Building2} title="Past Academic Background">
                 <div className="space-y-6 sm:space-y-8">
-                  {/* Qualification */}
-                  <div className="pb-5 sm:pb-6" style={{ borderBottom: `1px solid ${T.border}` }}>
-                    <div className="max-w-xs">
-                      <Label className="text-xs sm:text-sm font-medium" style={{ color: T.text }}>
-                        Current Qualification <span style={{ color: T.error }}>*</span>
-                      </Label>
-                      <Select
-                        value={inquiryData.qualification}
-                        onValueChange={(val) => handleInquiryChange("qualification", val)}
-                      >
-                        <SelectTrigger className="h-10 sm:h-11 text-sm mt-1.5">
-                          <SelectValue />
-                        </SelectTrigger>
-                        <SelectContent>
-                          <SelectItem value="appearing_12">Appearing 12th</SelectItem>
-                          <SelectItem value="pass_12">Passed 12th</SelectItem>
-                          <SelectItem value="cseet_pass">CSEET Pass</SelectItem>
-                          <SelectItem value="graduate">Graduate</SelectItem>
-                          <SelectItem value="post_graduate">Post Graduate</SelectItem>
-                        </SelectContent>
-                      </Select>
-                    </div>
-                  </div>
-
                   {/* 10th */}
                   <div>
                     <SubSection icon={School} title="10th Standard Details" />

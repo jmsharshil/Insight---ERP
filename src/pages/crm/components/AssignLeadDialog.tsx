@@ -18,19 +18,15 @@ import { APILead } from "@/types/crm";
 import { useToast } from "@/hooks/useToast";
 import { leadActions, userActions } from "@/redux/actions";
 import { useAuth } from "@/hooks/useAuth";
+import {
+  filterLeadAssignees,
+  getLeadAssigneeRoleBadge,
+  LeadAssigneeUserOption,
+} from "../utils/leadAssigneeFilter";
 
 /* ─── Types ──────────────────────────────────────────────────── */
 
-interface UserOption {
-  id: string;
-  full_name?: string;
-  name?: string;
-  first_name?: string;
-  last_name?: string;
-  email?: string;
-  role?: string;
-  branch?: any;
-}
+type UserOption = LeadAssigneeUserOption;
 
 interface AssignLeadDialogProps {
   lead: APILead | null;
@@ -84,30 +80,8 @@ export default function AssignLeadDialog({
     } as any);
   }, [open, dispatch, toast]);
 
-  /* ─── Allowed CRM Roles ───────────────────────────────────── */
-  const ALLOWED_ROLES = ["cmo", "associate_bdm", "senior_bdm", "deputy_bdm", "sales_executive", "sales_senior_executive", "counsellor", "tele_caller"];
-
   /* ─── Filtered users ──────────────────────────────────────── */
-  const filtered = users.filter((u) => {
-    // Only show users who have one of the allowed roles
-    if (!u.role || !ALLOWED_ROLES.includes(u.role)) {
-      return false;
-    }
-    
-    // // Filter by branch
-    // if (user && user.role !== "super_admin" && user.branch) {
-    //   const branchId = typeof u.branch === "object" && u.branch !== null ? u.branch.id : u.branch;
-    //   if (branchId !== user.branch) return false;
-    // }
-
-    const q = search.toLowerCase();
-    const displayName = u.name || u.full_name || u.first_name || "Unknown User";
-    return (
-      displayName.toLowerCase().includes(q) ||
-      u.email?.toLowerCase().includes(q) ||
-      u.role?.toLowerCase().includes(q)
-    );
-  });
+  const filtered = filterLeadAssignees(users, search);
 
   /* ─── Assign handler ──────────────────────────────────────── */
   const isReassign = !!lead?.assigned_to_name || !!lead?.assigned_to;
@@ -224,11 +198,14 @@ export default function AssignLeadDialog({
                             </p>
                           )}
                         </div>
-                        {u.role && (
-                          <span className="flex-shrink-0 text-[10px] bg-muted px-1.5 py-0.5 rounded text-muted-foreground">
-                            {u.role}
-                          </span>
-                        )}
+                        {(() => {
+                          const roleBadge = getLeadAssigneeRoleBadge(u);
+                          return roleBadge ? (
+                            <span className="flex-shrink-0 text-[10px] bg-muted px-1.5 py-0.5 rounded text-muted-foreground capitalize">
+                              {roleBadge.replace(/_/g, " ")}
+                            </span>
+                          ) : null;
+                        })()}
                         {isSelected && (
                           <UserCheck className="flex-shrink-0 w-4 h-4 text-primary" />
                         )}

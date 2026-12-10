@@ -16,16 +16,13 @@ import { AppDispatch } from "@/store";
 import { useToast } from "@/hooks/useToast";
 import { userActions } from "@/redux/actions";
 import { LeadTransferRequest } from "@/types/crm";
+import {
+  filterLeadAssignees,
+  getLeadAssigneeRoleBadge,
+  LeadAssigneeUserOption,
+} from "../utils/leadAssigneeFilter";
 
-interface UserOption {
-  id: string;
-  full_name?: string;
-  name?: string;
-  first_name?: string;
-  last_name?: string;
-  email?: string;
-  role?: string;
-}
+type UserOption = LeadAssigneeUserOption;
 
 interface ReviewTransferDialogProps {
   request: LeadTransferRequest | null;
@@ -76,20 +73,7 @@ export default function ReviewTransferDialog({
     } as any);
   }, [open, dispatch, toast, request]);
 
-  const ALLOWED_ROLES = ["cmo", "associate_bdm", "senior_bdm", "deputy_bdm", "sales_executive", "sales_senior_executive", "counsellor", "tele_caller"];
-
-  const filtered = users.filter((u) => {
-    if (!u.role || !ALLOWED_ROLES.includes(u.role)) {
-      return false;
-    }
-    const q = search.toLowerCase();
-    const displayName = u.name || u.full_name || u.first_name || "Unknown User";
-    return (
-      displayName.toLowerCase().includes(q) ||
-      u.email?.toLowerCase().includes(q) ||
-      u.role?.toLowerCase().includes(q)
-    );
-  });
+  const filtered = filterLeadAssignees(users, search);
 
   const handleReview = useCallback(
     async (status: "approved" | "rejected") => {
@@ -226,6 +210,14 @@ export default function ReviewTransferDialog({
                              </p>
                            )}
                          </div>
+                         {(() => {
+                           const roleBadge = getLeadAssigneeRoleBadge(u);
+                           return roleBadge ? (
+                             <span className="flex-shrink-0 text-[10px] bg-muted px-1.5 py-0.5 rounded text-muted-foreground capitalize">
+                               {roleBadge.replace(/_/g, " ")}
+                             </span>
+                           ) : null;
+                         })()}
                          {isSelected && (
                            <UserCheck className="flex-shrink-0 w-4 h-4 text-primary" />
                          )}
