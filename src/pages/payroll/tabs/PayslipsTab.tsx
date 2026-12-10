@@ -1006,11 +1006,11 @@ export default function PayslipsTab({
         </div>
 
         <span className="text-xs text-muted-foreground">{payslips.length} payslip(s)</span>
-        {role === "super_admin" && (
+        {/* {role === "super_admin" && (
           <Button variant="outline" size="sm" onClick={exportCsv} className="h-8 text-xs gap-1.5 ml-auto">
             <Download className="w-3.5 h-3.5" /> Export CSV
           </Button>
-        )}
+        )} */}
       </div>
 
       {payslipsLoading ? (

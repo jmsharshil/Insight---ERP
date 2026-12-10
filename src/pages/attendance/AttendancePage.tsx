@@ -20,6 +20,7 @@ import RegisterTab from "./tabs/RegisterTab";
 import EmployeeRegisterTab from "./tabs/EmployeeRegisterTab";
 import EmployeePersonalHistoryTab from "./tabs/EmployeePersonalHistoryTab";
 import StudentPersonalHistoryTab from "./tabs/StudentPersonalHistoryTab";
+import SelfieAttendanceRequestsTab from "./tabs/SelfieAttendanceRequestsTab";
 
 export default function AttendancePage() {
   const dispatch = useDispatch();
@@ -130,6 +131,7 @@ export default function AttendancePage() {
   const defaultTab = isParentOrStudent ? "students" : hideMainTabs ? "my_history" : "dashboard";
   
   const [activeTab, setActiveTab] = useState<string>(location.state?.tab || defaultTab);
+  const [staffSubTab, setStaffSubTab] = useState<string>("attendance");
 
   useEffect(() => {
     if (!location.state?.tab) {
@@ -241,7 +243,18 @@ export default function AttendancePage() {
 
         {!isParentOrStudent && !hideMainTabs && (
           <TabsContent value="faculty" className="mt-4">
-            <FacultyTab dropdowns={dropdowns} />
+            <Tabs value={staffSubTab} onValueChange={setStaffSubTab}>
+              <TabsList>
+                <TabsTrigger value="attendance">Attendance</TabsTrigger>
+                <TabsTrigger value="selfie_requests">Selfie Attendance Requests</TabsTrigger>
+              </TabsList>
+              <TabsContent value="attendance" className="mt-4">
+                <FacultyTab dropdowns={dropdowns} />
+              </TabsContent>
+              <TabsContent value="selfie_requests" className="mt-4">
+                <SelfieAttendanceRequestsTab />
+              </TabsContent>
+            </Tabs>
           </TabsContent>
         )}
 

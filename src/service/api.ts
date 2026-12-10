@@ -428,6 +428,9 @@ BATCHES: {
     ODOMETER_READING_REJECT: (id: string | number) => `/api/v1/sales/odometer-readings/${id}/reject/`,
     ODOMETER_MONTHLY_APPROVE: "/api/v1/sales/odometer/monthly/approve/",
     ODOMETER_MONTHLY_REJECT: "/api/v1/sales/odometer/monthly/reject/",
+    ATTENDANCE_APPROVALS: "/api/v1/sales/attendance-approvals/",
+    ATTENDANCE_APPROVAL_APPROVE: (id: string | number) => `/api/v1/sales/attendance-approvals/${id}/approve/`,
+    ATTENDANCE_APPROVAL_REJECT: (id: string | number) => `/api/v1/sales/attendance-approvals/${id}/reject/`,
   },
 
   /** SchoFee Finance endpoints */
