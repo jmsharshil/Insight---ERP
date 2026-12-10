@@ -2130,7 +2130,6 @@ interface ModuleOption {
         { key: "category", label: "Category" },
         { key: "phone_student", label: "Student Phone" },
         { key: "phone_father", label: "Father's Phone" },
-        { key: "phone_student_2", label: "Mother's Phone" },
         { key: "email", label: "Student Email" },
         { key: "email_parent", label: "Parent Email" },
         { key: "street", label: "Street Address" },
@@ -2149,8 +2148,6 @@ interface ModuleOption {
         { key: "twelfth_medium", label: "12th Medium" },
         { key: "twelfth_school", label: "12th School Name" },
         { key: "twelfth_coaching", label: "12th Coaching Institute" },
-        { key: "twelfth_percentage", label: "12th Percentage" },
-        { key: "twelfth_percentile", label: "12th Percentile" },
         { key: "reference", label: "How did you hear about us?" },
         { key: "inquiry_date", label: "Inquiry Date" },
         // { key: "location", label: "Location" },
@@ -3635,10 +3632,9 @@ interface ModuleOption {
                 </div>
                 <div className="space-y-1.5">
                   <Label className="text-xs sm:text-sm font-medium" style={{ color: T.text }}>
-                    Mother's Phone <span style={{ color: T.error }}>*</span>
+                    Mother's Phone
                   </Label>
                   <Input
-                    required
                     type="tel"
                     value={formData.phone_student_2}
                     onChange={(e) => handleChange("phone_student_2", e.target.value)}
@@ -3943,10 +3939,9 @@ interface ModuleOption {
                   </div>
                   <div className="space-y-1.5">
                     <Label className="text-xs sm:text-sm font-medium" style={{ color: T.text }}>
-                      Percentage (%) <span style={{ color: T.error }}>*</span>
+                      Percentage (%)
                     </Label>
                     <Input
-                      required
                       type="number" min="0" max="100"
                       step="0.01"
                       value={formData.twelfth_percentage}
@@ -3958,10 +3953,9 @@ interface ModuleOption {
                   </div>
                   <div className="space-y-1.5">
                     <Label className="text-xs sm:text-sm font-medium" style={{ color: T.text }}>
-                      Percentile <span style={{ color: T.error }}>*</span>
+                      Percentile
                     </Label>
                     <Input
-                      required
                       type="number" min="0" max="100"
                       step="0.01"
                       value={formData.twelfth_percentile}
