@@ -473,4 +473,21 @@ BATCHES: {
     SUBMISSION_STATUS: (pk: string | number, submissionId: string) =>
       `/api/v1/finance/applications/${pk}/submissions/${submissionId}/`,
   },
+
+  /** SchoFee Finance endpoints */
+  FINANCE: {
+    COURSES: "/api/v1/finance/courses/",
+    APPLICATIONS: "/api/v1/finance/applications/",
+    APPLICATION_DETAIL: (id: string | number) => `/api/v1/finance/applications/${id}/`,
+    SEND_OTP: (id: string | number, participantId: string | number) =>
+      `/api/v1/finance/applications/${id}/participants/${participantId}/otp/send/`,
+    VERIFY_OTP: (id: string | number, participantId: string | number) =>
+      `/api/v1/finance/applications/${id}/participants/${participantId}/otp/verify/`,
+    CREDIT_REPORT_REQUEST: (id: string | number, participantId: string | number) =>
+      `/api/v1/finance/applications/${id}/participants/${participantId}/credit-report/request/`,
+    CREDIT_REPORT_RESEND: (id: string | number, participantId: string | number) =>
+      `/api/v1/finance/applications/${id}/participants/${participantId}/credit-report/resend/`,
+    CREDIT_REPORT_VERIFY: (id: string | number, participantId: string | number) =>
+      `/api/v1/finance/applications/${id}/participants/${participantId}/credit-report/verify/`,
+  },
 } as const;

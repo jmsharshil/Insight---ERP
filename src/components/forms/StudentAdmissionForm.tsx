@@ -74,6 +74,7 @@ import {
   Check,
   FileText,
   Download,
+  Landmark,
 } from "lucide-react";
 
 import { financeService } from "@/service/financeService";
@@ -2569,6 +2570,212 @@ interface ModuleOption {
     });
   };
 
+  /* ── Validate SchoFee KYC Fields ── */
+  const validateFinanceKYC = (): boolean => {
+    if (!financeKYC.studentPan || !/^[A-Z]{5}[0-9]{4}[A-Z]{1}$/.test(financeKYC.studentPan)) {
+      toast.error("Please enter a valid 10-character Student PAN number (e.g. ABCDE1234F).");
+      return false;
+    }
+    if (!financeKYC.studentAadhaar || financeKYC.studentAadhaar.length !== 12) {
+      toast.error("Please enter a valid 12-digit Student Aadhaar number.");
+      return false;
+    }
+    if (borrowerType === "student") {
+      if (!financeKYC.studentPanFile && !docPanCard && !existingDocs.doc_pan_card) {
+        toast.error("Please upload the Student PAN card document.");
+        return false;
+      }
+      if (!financeKYC.studentAadhaarFile && !docIdCard && !existingDocs.doc_id_card) {
+        toast.error("Please upload the Student Aadhaar card document.");
+        return false;
+      }
+    } else {
+      if (!financeKYC.parentName.trim()) {
+        toast.error("Please enter Parent / Guardian full name.");
+        return false;
+      }
+      if (!financeKYC.parentPhone || financeKYC.parentPhone.length !== 10) {
+        toast.error("Please enter a valid 10-digit Parent mobile number.");
+        return false;
+      }
+      if (!financeKYC.parentPan || !/^[A-Z]{5}[0-9]{4}[A-Z]{1}$/.test(financeKYC.parentPan)) {
+        toast.error("Please enter a valid 10-character Parent PAN number (e.g. ABCDE1234F).");
+        return false;
+      }
+      if (!financeKYC.parentAadhaar || financeKYC.parentAadhaar.length !== 12) {
+        toast.error("Please enter a valid 12-digit Parent Aadhaar number.");
+        return false;
+      }
+      if (!financeKYC.parentPanFile) {
+        toast.error("Please upload the Parent PAN card document.");
+        return false;
+      }
+      if (!financeKYC.parentAadhaarFile) {
+        toast.error("Please upload the Parent Aadhaar document.");
+        return false;
+      }
+    }
+    if (hasCoApplicant) {
+      if (!financeKYC.coApplicantName.trim()) {
+        toast.error("Please enter Co-Applicant full name.");
+        return false;
+      }
+      if (!financeKYC.coApplicantPhone || financeKYC.coApplicantPhone.length !== 10) {
+        toast.error("Please enter a valid 10-digit Co-Applicant mobile number.");
+        return false;
+      }
+      if (!financeKYC.coApplicantPan || !/^[A-Z]{5}[0-9]{4}[A-Z]{1}$/.test(financeKYC.coApplicantPan)) {
+        toast.error("Please enter a valid 10-character Co-Applicant PAN number (e.g. ABCDE1234F).");
+        return false;
+      }
+      if (!financeKYC.coApplicantAadhaar || financeKYC.coApplicantAadhaar.length !== 12) {
+        toast.error("Please enter a valid 12-digit Co-Applicant Aadhaar number.");
+        return false;
+      }
+      if (!financeKYC.coApplicantPanFile) {
+        toast.error("Please upload the Co-Applicant PAN card document.");
+        return false;
+      }
+      if (!financeKYC.coApplicantAadhaarFile) {
+        toast.error("Please upload the Co-Applicant Aadhaar document.");
+        return false;
+      }
+    }
+    return true;
+  };
+
+  /* ── Submit SchoFee Finance Application ── */
+  const handleCreateFinanceApplication = async (targetAdmissionId: string) => {
+    try {
+      setLoading(true);
+      const financeFormData = new FormData();
+      financeFormData.append("admission_id", String(targetAdmissionId));
+      financeFormData.append("force_recreate", "true");
+
+      if (matchedFinanceCourse?.schofee_course_id) {
+        financeFormData.append("loan_terms[course_id]", matchedFinanceCourse.schofee_course_id);
+      }
+      financeFormData.append("loan_terms[number_of_emis]", String(financeTenure || 12));
+      financeFormData.append("loan_terms[number_of_advance_emi]", "0");
+      financeFormData.append("loan_terms[downpayment_amount]", String(financeDownPayment || 0));
+
+      // Student Info
+      const sFullName = `${formData.first_name || ""} ${formData.surname || ""}`.trim();
+      financeFormData.append("student_info[fullName]", sFullName);
+      financeFormData.append("student_info[email]", formData.email || "");
+      financeFormData.append("student_info[mobileNumber]", formData.phone_student || "");
+      financeFormData.append("student_info[pan]", financeKYC.studentPan.toUpperCase());
+      financeFormData.append("student_info[aadhaar]", financeKYC.studentAadhaar);
+      if (formData.dob) financeFormData.append("student_info[dateOfBirth]", formData.dob);
+      financeFormData.append("student_info[gender]", financeKYC.studentGender || "M");
+      financeFormData.append("student_info[address]", formData.street || "");
+      financeFormData.append("student_info[city]", formData.city || "");
+      financeFormData.append("student_info[state]", formData.state || "");
+      financeFormData.append("student_info[zipCode]", formData.pincode || "");
+
+      // Applicant Info (Primary Borrower)
+      if (borrowerType === "student") {
+        financeFormData.append("applicant_info[fullName]", sFullName);
+        financeFormData.append("applicant_info[email]", formData.email || "");
+        financeFormData.append("applicant_info[mobileNumber]", formData.phone_student || "");
+        financeFormData.append("applicant_info[pan]", financeKYC.studentPan.toUpperCase());
+        financeFormData.append("applicant_info[aadhaar]", financeKYC.studentAadhaar);
+        if (formData.dob) financeFormData.append("applicant_info[dateOfBirth]", formData.dob);
+        financeFormData.append("applicant_info[gender]", financeKYC.studentGender || "M");
+        financeFormData.append("applicant_info[address]", formData.street || "");
+        financeFormData.append("applicant_info[city]", formData.city || "");
+        financeFormData.append("applicant_info[state]", formData.state || "");
+        financeFormData.append("applicant_info[zipCode]", formData.pincode || "");
+      } else {
+        const pFullName =
+          financeKYC.parentName || `${formData.father_name || ""} ${formData.surname || ""}`.trim();
+        financeFormData.append("applicant_info[fullName]", pFullName);
+        financeFormData.append(
+          "applicant_info[email]",
+          financeKYC.parentEmail || formData.email_parent || formData.email || ""
+        );
+        financeFormData.append(
+          "applicant_info[mobileNumber]",
+          financeKYC.parentPhone || formData.phone_father || ""
+        );
+        financeFormData.append("applicant_info[pan]", (financeKYC.parentPan || "").toUpperCase());
+        financeFormData.append("applicant_info[aadhaar]", financeKYC.parentAadhaar || "");
+        if (financeKYC.parentDob) financeFormData.append("applicant_info[dateOfBirth]", financeKYC.parentDob);
+        financeFormData.append("applicant_info[gender]", financeKYC.parentGender || "M");
+        financeFormData.append("applicant_info[address]", formData.street || "");
+        financeFormData.append("applicant_info[city]", formData.city || "");
+        financeFormData.append("applicant_info[state]", formData.state || "");
+        financeFormData.append("applicant_info[zipCode]", formData.pincode || "");
+      }
+
+      // Co-Applicant Info
+      if (hasCoApplicant) {
+        financeFormData.append("co_applicant_info[fullName]", financeKYC.coApplicantName);
+        financeFormData.append("co_applicant_info[email]", financeKYC.coApplicantEmail);
+        financeFormData.append("co_applicant_info[mobileNumber]", financeKYC.coApplicantPhone);
+        financeFormData.append("co_applicant_info[pan]", (financeKYC.coApplicantPan || "").toUpperCase());
+        financeFormData.append("co_applicant_info[aadhaar]", financeKYC.coApplicantAadhaar);
+        if (financeKYC.coApplicantDob) financeFormData.append("co_applicant_info[dateOfBirth]", financeKYC.coApplicantDob);
+        financeFormData.append("co_applicant_info[gender]", financeKYC.coApplicantGender || "M");
+        financeFormData.append("co_applicant_info[address]", formData.street || "");
+        financeFormData.append("co_applicant_info[city]", formData.city || "");
+        financeFormData.append("co_applicant_info[state]", formData.state || "");
+        financeFormData.append("co_applicant_info[zipCode]", formData.pincode || "");
+      }
+
+      // Files
+      const sAadhaar = financeKYC.studentAadhaarFile || docIdCard;
+      const sPan = financeKYC.studentPanFile || docPanCard;
+      if (sAadhaar) financeFormData.append("file_student_aadhaar", sAadhaar);
+      if (docPhoto) financeFormData.append("file_student_photo", docPhoto);
+
+      if (borrowerType === "student") {
+        if (sPan) financeFormData.append("file_applicant_pan", sPan);
+        if (sAadhaar) financeFormData.append("file_applicant_aadhaar", sAadhaar);
+      } else {
+        if (financeKYC.parentPanFile) financeFormData.append("file_applicant_pan", financeKYC.parentPanFile);
+        if (financeKYC.parentAadhaarFile) financeFormData.append("file_applicant_aadhaar", financeKYC.parentAadhaarFile);
+      }
+
+      if (hasCoApplicant) {
+        if (financeKYC.coApplicantPanFile) financeFormData.append("file_co_applicant_pan", financeKYC.coApplicantPanFile);
+        if (financeKYC.coApplicantAadhaarFile) financeFormData.append("file_co_applicant_aadhaar", financeKYC.coApplicantAadhaarFile);
+      }
+
+      const application = await financeService.createApplication(financeFormData);
+      setFinanceApplication(application);
+      setLoading(false);
+
+      if (
+        application?.status === "OTP_PENDING" ||
+        application?.status === "CREDIT_OTP_PENDING" ||
+        (Array.isArray(application?.participants) && application.participants.some((p) => !p.is_verified || !p.credit_verified))
+      ) {
+        setIsFinanceOTPModalOpen(true);
+        toast.info("Please enter the OTP sent to complete your SchoFee finance approval.");
+      } else if (application?.status === "VERIFIED") {
+        setAdmissionStatus("enrolled");
+        setAdmissionStatusDisplay("Enrolled via SchoFee");
+        toast.success("SchoFee education loan verified and admission enrolled! Please upload admission documents.");
+        setCurrentStep(4);
+        window.scrollTo({ top: 0, behavior: "smooth" });
+      } else {
+        toast.success("Finance application submitted! Please complete document uploads.");
+        setCurrentStep(4);
+        window.scrollTo({ top: 0, behavior: "smooth" });
+      }
+    } catch (err: any) {
+      setLoading(false);
+      const errData = err?.response?.data;
+      let msg = errData?.message || errData?.error || err?.message;
+      if (errData?.error_code === "MISSING_DOCUMENTS" && Array.isArray(errData?.required_files)) {
+        msg = `Missing required KYC documents: ${errData.required_files.join(", ")}`;
+      }
+      if (!msg) msg = "Failed to initiate SchoFee finance application. Please verify your details.";
+      toast.error(msg);
+    }
+  };
+
   /* ── Submit Payment Proof (Step 4 PATCH Request) ── */
   const handlePatchPaymentProof = (e?: React.FormEvent) => { if (e) e.preventDefault(); submitData(3); }; const _unusedPatch = (e?: React.FormEvent) => {
     if (e) e.preventDefault();
@@ -3396,7 +3603,7 @@ interface ModuleOption {
                     </div>
                   )}
 
-                  {razorpayPaymentLink && (
+                  {razorpayPaymentLink && formData.payment_type !== "finance" && (
                     <div className="pt-2 no-print">
                       <a
                         href={razorpayPaymentLink}
@@ -5365,6 +5572,21 @@ interface ModuleOption {
             </DialogFooter>
           </DialogContent>
         </Dialog>
+
+        {/* ── Dialog: SchoFee OTP Verification Modal ── */}
+        <FinanceOTPModal
+          isOpen={isFinanceOTPModalOpen}
+          onClose={() => setIsFinanceOTPModalOpen(false)}
+          application={financeApplication}
+          onVerificationComplete={() => {
+            setIsFinanceOTPModalOpen(false);
+            setAdmissionStatus("enrolled");
+            setAdmissionStatusDisplay("Enrolled via SchoFee");
+            toast.success("SchoFee Loan Approved & Student Enrolled! Please upload your admission documents.");
+            setCurrentStep(4);
+            window.scrollTo({ top: 0, behavior: "smooth" });
+          }}
+        />
 
         {/* ── Footer ── */}
         <p className="text-center mt-6 sm:mt-8 text-xs" style={{ color: T.textMuted }}>
