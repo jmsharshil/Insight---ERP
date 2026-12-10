@@ -67,6 +67,21 @@ import StatCard from "@/components/common/StatCard";
 import DataTable, { type DataTableColumn } from "@/components/common/DataTable";
 import { StudentDetailSkeleton, FeeTableSkeleton } from "@/components/common/Skeletons";
 import ConfirmDialog from "@/components/common/ConfirmDialog";
+import { FieldError, errorInputClass } from "@/components/common/FieldError";
+import {
+  type FieldErrors,
+  sanitizeDecimal,
+  sanitizePhone,
+  sanitizeIfsc,
+  validateRequired,
+  validateEmail,
+  validatePhone,
+  validatePositiveNumber,
+  validateIfsc,
+  cleanErrors,
+  hasErrors,
+  firstError,
+} from "@/utils/formValidation";
 import { Button } from "@/components/ui/button";
 import { Badge } from "@/components/ui/badge";
 import { Tabs, TabsList, TabsTrigger, TabsContent } from "@/components/ui/tabs";
@@ -2463,6 +2478,17 @@ function PaymentsHistoryTable({ data, studentFees }: { data: any[]; studentFees:
   return <DataTable columns={cols} data={data} />;
 }
 
+type RazorpayLinkField =
+  | "amount"
+  | "reference_id"
+  | "customer_name"
+  | "customer_email"
+  | "customer_contact"
+  | "description"
+  | "bank_name"
+  | "account_number"
+  | "ifsc";
+
 function RazorpayLinkDialog({
   open,
   onClose,
@@ -2474,21 +2500,78 @@ function RazorpayLinkDialog({
   const toast = useToast();
   const [loading, setLoading] = useState(false);
   const [generatedLink, setGeneratedLink] = useState<string | null>(null);
+  const [amount, setAmount] = useState("");
+  const [referenceId, setReferenceId] = useState("");
+  const [customerName, setCustomerName] = useState("");
+  const [customerEmail, setCustomerEmail] = useState("");
+  const [customerContact, setCustomerContact] = useState("");
+  const [description, setDescription] = useState("");
+  const [bankName, setBankName] = useState("");
+  const [accountNumber, setAccountNumber] = useState("");
+  const [ifsc, setIfsc] = useState("");
+  const [fieldErrors, setFieldErrors] = useState<FieldErrors<RazorpayLinkField>>({});
+
+  const clearError = (field: RazorpayLinkField) => {
+    setFieldErrors((prev) => (prev[field] ? { ...prev, [field]: undefined } : prev));
+  };
+
+  useEffect(() => {
+    if (open) {
+      setGeneratedLink(null);
+      setAmount("");
+      setReferenceId("");
+      setCustomerName("");
+      setCustomerEmail("");
+      setCustomerContact("");
+      setDescription("");
+      setBankName("");
+      setAccountNumber("");
+      setIfsc("");
+      setFieldErrors({});
+    }
+  }, [open]);
 
   const handleSubmit = (e: React.FormEvent<HTMLFormElement>) => {
     e.preventDefault();
-    const formData = new FormData(e.currentTarget);
+
+    const trimmedAcc = accountNumber.trim();
+    const accErr =
+      trimmedAcc &&
+      trimmedAcc.toUpperCase() !== "NA" &&
+      trimmedAcc.toUpperCase() !== "N/A" &&
+      trimmedAcc.length < 6
+        ? "Account number must be at least 6 characters."
+        : undefined;
+
+    const errors = cleanErrors<RazorpayLinkField>({
+      amount: validatePositiveNumber(amount, true, "Amount"),
+      reference_id: validateRequired(referenceId, "Reference ID"),
+      customer_name: validateRequired(customerName, "Customer name"),
+      customer_email: validateEmail(customerEmail, true, "Customer email"),
+      customer_contact: validatePhone(customerContact, true, "Customer contact"),
+      description: validateRequired(description, "Description"),
+      account_number: accErr,
+      ifsc: validateIfsc(ifsc, false, true),
+    });
+
+    if (hasErrors(errors)) {
+      setFieldErrors(errors);
+      toast.error(firstError(errors) || "Please fix the errors before submitting.");
+      return;
+    }
+
+    setFieldErrors({});
     const payload = {
-      amount: Number(formData.get("amount")),
-      reference_id: formData.get("reference_id"),
-      customer_name: formData.get("customer_name"),
-      customer_email: formData.get("customer_email"),
-      customer_contact: formData.get("customer_contact"),
-      description: formData.get("description"),
+      amount: Number(amount),
+      reference_id: referenceId.trim(),
+      customer_name: customerName.trim(),
+      customer_email: customerEmail.trim(),
+      customer_contact: customerContact.trim(),
+      description: description.trim(),
       bank_account_data: {
-        account_number: formData.get("account_number"),
-        name: formData.get("bank_name"),
-        ifsc: formData.get("ifsc"),
+        account_number: trimmedAcc,
+        name: bankName.trim(),
+        ifsc: ifsc.trim().toUpperCase(),
       },
     };
 
@@ -2518,7 +2601,7 @@ function RazorpayLinkDialog({
   };
 
   return (
-    <Dialog open={open} onOpenChange={(o) => !o && onClose()}>
+    <Dialog open={open} onOpenChange={(o) => !o && !loading && onClose()}>
       <DialogContent className="max-w-xl">
         <DialogHeader>
           <DialogTitle>Generate Razorpay Payment Link</DialogTitle>
@@ -2540,54 +2623,157 @@ function RazorpayLinkDialog({
             </DialogFooter>
           </div>
         ) : (
-          <form onSubmit={handleSubmit} className="space-y-4">
+          <form onSubmit={handleSubmit} noValidate className="space-y-4">
             <div className="grid grid-cols-2 gap-4">
-              <div className="space-y-2">
-                <Label>Amount</Label>
-                <Input name="amount" type="number" required placeholder="e.g. 5000" />
+              <div className="space-y-1.5">
+                <Label>Amount *</Label>
+                <Input
+                  name="amount"
+                  type="text"
+                  inputMode="decimal"
+                  value={amount}
+                  onChange={(e) => {
+                    setAmount(sanitizeDecimal(e.target.value));
+                    clearError("amount");
+                  }}
+                  placeholder="e.g. 5000"
+                  className={errorInputClass(Boolean(fieldErrors.amount))}
+                />
+                <FieldError message={fieldErrors.amount} />
               </div>
-              <div className="space-y-2">
-                <Label>Reference ID</Label>
-                <Input name="reference_id" required placeholder="YOUR_CUSTOM_ID_123" />
+              <div className="space-y-1.5">
+                <Label>Reference ID *</Label>
+                <Input
+                  name="reference_id"
+                  value={referenceId}
+                  maxLength={100}
+                  onChange={(e) => {
+                    setReferenceId(e.target.value);
+                    clearError("reference_id");
+                  }}
+                  placeholder="YOUR_CUSTOM_ID_123"
+                  className={errorInputClass(Boolean(fieldErrors.reference_id))}
+                />
+                <FieldError message={fieldErrors.reference_id} />
               </div>
-              <div className="space-y-2">
-                <Label>Customer Name</Label>
-                <Input name="customer_name" required placeholder="John Doe" />
+              <div className="space-y-1.5">
+                <Label>Customer Name *</Label>
+                <Input
+                  name="customer_name"
+                  value={customerName}
+                  maxLength={120}
+                  onChange={(e) => {
+                    setCustomerName(e.target.value);
+                    clearError("customer_name");
+                  }}
+                  placeholder="John Doe"
+                  className={errorInputClass(Boolean(fieldErrors.customer_name))}
+                />
+                <FieldError message={fieldErrors.customer_name} />
               </div>
-              <div className="space-y-2">
-                <Label>Customer Email</Label>
-                <Input name="customer_email" type="email" required placeholder="john@example.com" />
+              <div className="space-y-1.5">
+                <Label>Customer Email *</Label>
+                <Input
+                  name="customer_email"
+                  type="email"
+                  value={customerEmail}
+                  maxLength={150}
+                  onChange={(e) => {
+                    setCustomerEmail(e.target.value);
+                    clearError("customer_email");
+                  }}
+                  placeholder="john@example.com"
+                  className={errorInputClass(Boolean(fieldErrors.customer_email))}
+                />
+                <FieldError message={fieldErrors.customer_email} />
               </div>
-              <div className="space-y-2">
-                <Label>Customer Contact</Label>
-                <Input name="customer_contact" required placeholder="9876543210" />
+              <div className="space-y-1.5">
+                <Label>Customer Contact *</Label>
+                <Input
+                  name="customer_contact"
+                  type="tel"
+                  inputMode="numeric"
+                  maxLength={10}
+                  value={customerContact}
+                  onChange={(e) => {
+                    setCustomerContact(sanitizePhone(e.target.value));
+                    clearError("customer_contact");
+                  }}
+                  placeholder="9876543210"
+                  className={errorInputClass(Boolean(fieldErrors.customer_contact))}
+                />
+                <FieldError message={fieldErrors.customer_contact} />
               </div>
-              <div className="space-y-2">
-                <Label>Description</Label>
-                <Input name="description" required placeholder="Custom Fee Payment" />
+              <div className="space-y-1.5">
+                <Label>Description *</Label>
+                <Input
+                  name="description"
+                  value={description}
+                  maxLength={250}
+                  onChange={(e) => {
+                    setDescription(e.target.value);
+                    clearError("description");
+                  }}
+                  placeholder="Custom Fee Payment"
+                  className={errorInputClass(Boolean(fieldErrors.description))}
+                />
+                <FieldError message={fieldErrors.description} />
               </div>
             </div>
 
             <div className="border-t pt-4 mt-2">
               <h4 className="font-medium text-sm mb-3">Bank Account Data</h4>
               <div className="grid grid-cols-2 gap-4">
-                <div className="space-y-2">
+                <div className="space-y-1.5">
                   <Label>Bank Name</Label>
-                  <Input name="bank_name" placeholder="John's Bank" />
+                  <Input
+                    name="bank_name"
+                    value={bankName}
+                    maxLength={120}
+                    onChange={(e) => {
+                      setBankName(e.target.value);
+                      clearError("bank_name");
+                    }}
+                    placeholder="John's Bank"
+                    className={errorInputClass(Boolean(fieldErrors.bank_name))}
+                  />
+                  <FieldError message={fieldErrors.bank_name} />
                 </div>
-                <div className="space-y-2">
+                <div className="space-y-1.5">
                   <Label>Account Number</Label>
-                  <Input name="account_number" placeholder="1234567890" />
+                  <Input
+                    name="account_number"
+                    value={accountNumber}
+                    maxLength={30}
+                    onChange={(e) => {
+                      setAccountNumber(e.target.value.replace(/[^a-zA-Z0-9]/g, "").slice(0, 30));
+                      clearError("account_number");
+                    }}
+                    placeholder="1234567890"
+                    className={errorInputClass(Boolean(fieldErrors.account_number), "font-mono")}
+                  />
+                  <FieldError message={fieldErrors.account_number} />
                 </div>
-                <div className="space-y-2">
+                <div className="space-y-1.5">
                   <Label>IFSC Code</Label>
-                  <Input name="ifsc" placeholder="HDFC0001234" />
+                  <Input
+                    name="ifsc"
+                    value={ifsc}
+                    maxLength={11}
+                    onChange={(e) => {
+                      setIfsc(sanitizeIfsc(e.target.value));
+                      clearError("ifsc");
+                    }}
+                    placeholder="HDFC0001234"
+                    className={errorInputClass(Boolean(fieldErrors.ifsc), "uppercase font-mono")}
+                  />
+                  <FieldError message={fieldErrors.ifsc} />
                 </div>
               </div>
             </div>
 
             <DialogFooter className="mt-6">
-              <Button type="button" variant="outline" onClick={onClose}>
+              <Button type="button" variant="outline" onClick={onClose} disabled={loading}>
                 Cancel
               </Button>
               <Button type="submit" disabled={loading}>

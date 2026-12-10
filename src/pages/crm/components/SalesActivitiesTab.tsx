@@ -62,6 +62,19 @@ import {
   getPhotoDisplayLabel,
 } from "@/types/salesActivity";
 import { TableSkeleton } from "@/components/common/Skeletons";
+import { FieldError, errorInputClass } from "@/components/common/FieldError";
+import {
+  FieldErrors,
+  cleanErrors,
+  firstError,
+  hasErrors,
+  sanitizeDecimal,
+  validateDateRange,
+  validateNonNegativeNumber,
+  validateNumberRange,
+  validatePositiveNumber,
+  validateRequired,
+} from "@/utils/formValidation";
 
 const PHOTO_TYPES: { value: SalesPhotoType; label: string; isMeter?: boolean }[] = [
   { value: "start_selfie", label: "Start of Day Selfie" },
@@ -167,6 +180,20 @@ export default function SalesActivitiesTab() {
   } | null>(null);
   const [customSettlementAmount, setCustomSettlementAmount] = useState<string>("");
 
+  // Validation error states
+  const [dateFilterError, setDateFilterError] = useState<string | undefined>(undefined);
+  const [createErrors, setCreateErrors] = useState<FieldErrors<"planDate">>({});
+  const [photoErrors, setPhotoErrors] = useState<
+    FieldErrors<"photoFile" | "odometerKms" | "latitude" | "longitude">
+  >({});
+  const [approveErrors, setApproveErrors] = useState<FieldErrors<"expensePerKm">>({});
+  const [rejectErrors, setRejectErrors] = useState<FieldErrors<"rejectionReason">>({});
+  const [bulkErrors, setBulkErrors] = useState<
+    FieldErrors<
+      "bulkUserId" | "bulkExpensePerKm2W" | "bulkExpensePerKm4W" | "customSettlementAmount" | "bulkRejectionReason"
+    >
+  >({});
+
   useEffect(() => {
     setCustomSettlementAmount("");
   }, [bulkOdoSummary, bulkExpensePerKm2W, bulkExpensePerKm4W]);
@@ -226,6 +253,13 @@ export default function SalesActivitiesTab() {
   const canApproveOdoAccess = user?.role === "super_admin" || user?.role === "accountant";
 
   const fetchPlans = useCallback(() => {
+    const rangeErr = validateDateRange(fromDate, toDate, "From date", "To date");
+    if (rangeErr) {
+      setDateFilterError(rangeErr);
+      return;
+    }
+    setDateFilterError(undefined);
+
     const params = new URLSearchParams();
     if (dateFilter && dateFilter !== 'all' && !fromDate && !toDate) params.append("date", dateFilter);
     if (search) params.append("search", search);
@@ -270,6 +304,16 @@ export default function SalesActivitiesTab() {
 
   const handleApproveOdo = () => {
     if (!approveOdoReading) return;
+    const errors = cleanErrors({
+      expensePerKm: validatePositiveNumber(expensePerKm, true, "Expense per KM"),
+    });
+    if (hasErrors(errors)) {
+      setApproveErrors(errors);
+      toast.error(firstError(errors) || "Please enter a valid expense per KM.");
+      return;
+    }
+    setApproveErrors({});
+
     dispatch({
       type: salesActions.APPROVE_ODOMETER,
       method: "POST",
@@ -289,12 +333,22 @@ export default function SalesActivitiesTab() {
 
   const handleRejectOdo = () => {
     if (!rejectOdoReading) return;
+    const errors = cleanErrors({
+      rejectionReason: validateRequired(rejectionReason, "Rejection reason"),
+    });
+    if (hasErrors(errors)) {
+      setRejectErrors(errors);
+      toast.error(firstError(errors) || "Please provide a rejection reason.");
+      return;
+    }
+    setRejectErrors({});
+
     dispatch({
       type: salesActions.REJECT_ODOMETER,
       method: "POST",
       endPoint: API.SALES.ODOMETER_READING_REJECT(rejectOdoReading.id),
       auth: true,
-      body: { rejection_reason: rejectionReason },
+      body: { rejection_reason: rejectionReason.trim() },
       getResponse: () => {
         toast.success("Odometer reading rejected successfully");
         setRejectOdoReading(null);
@@ -308,10 +362,23 @@ export default function SalesActivitiesTab() {
   };
 
   const handleBulkApprove = () => {
-    if (!bulkUserId || !bulkMonth || !bulkYear) {
-      toast.error("Please select User, Month, and Year");
+    const errors = cleanErrors({
+      bulkUserId: !bulkUserId || !bulkMonth || !bulkYear ? "Please select User, Month, and Year." : undefined,
+      bulkExpensePerKm2W: validatePositiveNumber(bulkExpensePerKm2W, true, "2W Expense/KM"),
+      bulkExpensePerKm4W: validatePositiveNumber(bulkExpensePerKm4W, true, "4W Expense/KM"),
+      customSettlementAmount: validateNonNegativeNumber(
+        customSettlementAmount,
+        false,
+        "Estimated settlement amount"
+      ),
+    });
+    if (hasErrors(errors)) {
+      setBulkErrors(errors);
+      toast.error(firstError(errors) || "Please fix the highlighted fields.");
       return;
     }
+    setBulkErrors({});
+
     dispatch({
       type: salesActions.BULK_APPROVE_ODOMETER,
       method: "POST",
@@ -340,14 +407,17 @@ export default function SalesActivitiesTab() {
   };
 
   const handleBulkReject = () => {
-    if (!bulkUserId || !bulkMonth || !bulkYear) {
-      toast.error("Please select User, Month, and Year");
+    const errors = cleanErrors({
+      bulkUserId: !bulkUserId || !bulkMonth || !bulkYear ? "Please select User, Month, and Year." : undefined,
+      bulkRejectionReason: validateRequired(bulkRejectionReason, "Rejection reason"),
+    });
+    if (hasErrors(errors)) {
+      setBulkErrors(errors);
+      toast.error(firstError(errors) || "Please fix the highlighted fields.");
       return;
     }
-    if (!bulkRejectionReason) {
-      toast.error("Please provide a rejection reason");
-      return;
-    }
+    setBulkErrors({});
+
     dispatch({
       type: salesActions.BULK_REJECT_ODOMETER,
       method: "POST",
@@ -358,7 +428,7 @@ export default function SalesActivitiesTab() {
         user_id: bulkUserId,
         month: bulkMonth,
         year: bulkYear,
-        rejection_reason: bulkRejectionReason,
+        rejection_reason: bulkRejectionReason.trim(),
       },
       getResponse: (data: any) => {
         toast.success(data?.message || "Bulk rejection successful");
@@ -398,6 +468,16 @@ export default function SalesActivitiesTab() {
   };
 
   const handleCreatePlan = () => {
+    const errors = cleanErrors({
+      planDate: validateRequired(planDate, "Activity date"),
+    });
+    if (hasErrors(errors)) {
+      setCreateErrors(errors);
+      toast.error(firstError(errors) || "Please select an activity date.");
+      return;
+    }
+    setCreateErrors({});
+
     dispatch({
       type: salesActions.CREATE_PLAN,
       method: "POST",
@@ -406,7 +486,7 @@ export default function SalesActivitiesTab() {
       setLoading: (val: boolean) => setCreateLoading(val),
       body: {
         plan_date: planDate,
-        description: planDescription,
+        description: planDescription.trim(),
       },
       getResponse: () => {
         toast.success("Daily plan initialized successfully.");
@@ -423,6 +503,7 @@ export default function SalesActivitiesTab() {
   const handleOpenGeneralPhoto = (type: SalesPhotoType) => {
     setSelectedActivity(null);
     setPhotoType(type);
+    setPhotoErrors({});
     setPhotoOpen(true);
   };
 
@@ -431,20 +512,32 @@ export default function SalesActivitiesTab() {
       toast.error("Please select an activity to upload this photo type.");
       return;
     }
-    if (!photoFile) {
-      toast.error("Please select a photo to upload");
-      return;
-    }
-    if (!latitude || !longitude) {
-      toast.error("GPS Coordinates (Latitude & Longitude) are required");
-      return;
-    }
 
     const isMeterType = photoType === "start_odometer" || photoType === "end_odometer";
-    if (isMeterType && (!odometerKms || isNaN(Number(odometerKms)))) {
-      toast.error("Valid odometer reading in kilometers is required for meter photos");
+    let odoErr: string | undefined;
+    if (isMeterType) {
+      odoErr = validateNonNegativeNumber(odometerKms, true, "Odometer reading");
+      if (!odoErr && photoType === "end_odometer" && selectedActivity) {
+        const startOdoVal = selectedActivity.photos?.find((p) => p.photo_type === "start_odometer")?.odometer_kms;
+        if (startOdoVal !== undefined && startOdoVal !== null && Number(odometerKms) < Number(startOdoVal)) {
+          odoErr = `End odometer reading (${odometerKms}) cannot be less than start odometer (${startOdoVal}).`;
+        }
+      }
+    }
+
+    const errors = cleanErrors({
+      photoFile: !photoFile ? "Please select an image to upload." : undefined,
+      odometerKms: odoErr,
+      latitude: validateNumberRange(latitude, -90, 90, true, "Latitude"),
+      longitude: validateNumberRange(longitude, -180, 180, true, "Longitude"),
+    });
+
+    if (hasErrors(errors) || !photoFile) {
+      setPhotoErrors(errors);
+      toast.error(firstError(errors) || "Please fix the highlighted fields.");
       return;
     }
+    setPhotoErrors({});
 
     // Check exhibition photo count
     if (photoType === "exhibition" && selectedActivity) {
@@ -563,9 +656,15 @@ export default function SalesActivitiesTab() {
             <Input
               type="date"
               title="From Date"
-              className="h-9 w-40 text-sm"
+              className={errorInputClass(Boolean(dateFilterError), "h-9 w-40 text-sm")}
               value={fromDate}
-              onChange={(e) => setFromDate(e.target.value)}
+              onChange={(e) => {
+                const nextFrom = e.target.value;
+                setFromDate(nextFrom);
+                const err = validateDateRange(nextFrom, toDate, "From date", "To date");
+                setDateFilterError(err);
+                if (err) toast.error(err);
+              }}
             />
           </div>
           <div className="flex items-center gap-2">
@@ -573,11 +672,19 @@ export default function SalesActivitiesTab() {
             <Input
               type="date"
               title="To Date"
-              className="h-9 w-40 text-sm"
+              min={fromDate || undefined}
+              className={errorInputClass(Boolean(dateFilterError), "h-9 w-40 text-sm")}
               value={toDate}
-              onChange={(e) => setToDate(e.target.value)}
+              onChange={(e) => {
+                const nextTo = e.target.value;
+                setToDate(nextTo);
+                const err = validateDateRange(fromDate, nextTo, "From date", "To date");
+                setDateFilterError(err);
+                if (err) toast.error(err);
+              }}
             />
           </div>
+          <FieldError message={dateFilterError} className="w-full" />
           <Select value={userIdFilter} onValueChange={setUserIdFilter}>
             <SelectTrigger className="h-9 w-40 text-sm">
               <SelectValue placeholder="Team Member" />
@@ -1555,7 +1662,13 @@ export default function SalesActivitiesTab() {
       )}
 
       {/* ─── Initialize Daily Activity Dialog ─── */}
-      <Dialog open={createOpen} onOpenChange={setCreateOpen}>
+      <Dialog
+        open={createOpen}
+        onOpenChange={(o) => {
+          setCreateOpen(o);
+          if (!o) setCreateErrors({});
+        }}
+      >
         <DialogContent className="max-w-md">
           <DialogHeader>
             <DialogTitle>Start Daily Field Activity</DialogTitle>
@@ -1566,14 +1679,19 @@ export default function SalesActivitiesTab() {
               <Input
                 type="date"
                 value={planDate}
-                onChange={(e) => setPlanDate(e.target.value)}
-                className="h-9 text-sm"
+                onChange={(e) => {
+                  setPlanDate(e.target.value);
+                  if (createErrors.planDate) setCreateErrors({});
+                }}
+                className={errorInputClass(Boolean(createErrors.planDate), "h-9 text-sm")}
               />
+              <FieldError message={createErrors.planDate} />
             </div>
             <div>
               <Label className="text-xs mb-1 block">Day's Target / Remarks</Label>
               <Textarea
                 value={planDescription}
+                maxLength={500}
                 onChange={(e) => setPlanDescription(e.target.value)}
                 rows={3}
                 placeholder="e.g. Visiting St. Xavier's and Ryan International for CS course seminar."
@@ -1585,7 +1703,7 @@ export default function SalesActivitiesTab() {
             <Button variant="outline" onClick={() => setCreateOpen(false)} disabled={createLoading}>
               Cancel
             </Button>
-            <Button onClick={handleCreatePlan} disabled={createLoading || !planDate} className="bg-primary text-primary-foreground">
+            <Button onClick={handleCreatePlan} disabled={createLoading} className="bg-primary text-primary-foreground">
               {createLoading ? "Saving…" : "Initialize Activity"}
             </Button>
           </DialogFooter>
@@ -1593,7 +1711,13 @@ export default function SalesActivitiesTab() {
       </Dialog>
 
       {/* ─── Upload Photo Evidence Dialog ─── */}
-      <Dialog open={photoOpen} onOpenChange={setPhotoOpen}>
+      <Dialog
+        open={photoOpen}
+        onOpenChange={(o) => {
+          setPhotoOpen(o);
+          if (!o) setPhotoErrors({});
+        }}
+      >
         <DialogContent className="max-w-lg">
           <DialogHeader>
             <DialogTitle>Upload Field Photo Evidence</DialogTitle>
@@ -1603,7 +1727,10 @@ export default function SalesActivitiesTab() {
               <Label className="text-xs mb-1 block">Photo Type *</Label>
               <Select
                 value={photoType}
-                onValueChange={(v: SalesPhotoType) => setPhotoType(v)}
+                onValueChange={(v: SalesPhotoType) => {
+                  setPhotoType(v);
+                  setPhotoErrors((prev) => ({ ...prev, odometerKms: undefined }));
+                }}
               >
                 <SelectTrigger className="h-9 text-sm">
                   <SelectValue />
@@ -1652,9 +1779,35 @@ export default function SalesActivitiesTab() {
               <Input
                 type="file"
                 accept="image/*"
-                onChange={(e) => setPhotoFile(e.target.files?.[0] || null)}
-                className="text-sm file:mr-3 file:py-1 file:px-2 file:rounded file:border-0 file:text-xs file:bg-primary/10 file:text-primary"
+                onChange={(e) => {
+                  const f = e.target.files?.[0] || null;
+                  if (f) {
+                    if (!f.type.startsWith("image/") && !/\.(jpe?g|png|webp|heic)$/i.test(f.name)) {
+                      const msg = "Please select a valid image file (JPG, PNG, WEBP).";
+                      setPhotoErrors((prev) => ({ ...prev, photoFile: msg }));
+                      toast.error(msg);
+                      e.target.value = "";
+                      setPhotoFile(null);
+                      return;
+                    }
+                    if (f.size > 10 * 1024 * 1024) {
+                      const msg = "Image size must not exceed 10MB.";
+                      setPhotoErrors((prev) => ({ ...prev, photoFile: msg }));
+                      toast.error(msg);
+                      e.target.value = "";
+                      setPhotoFile(null);
+                      return;
+                    }
+                  }
+                  setPhotoFile(f);
+                  if (photoErrors.photoFile) setPhotoErrors((prev) => ({ ...prev, photoFile: undefined }));
+                }}
+                className={errorInputClass(
+                  Boolean(photoErrors.photoFile),
+                  "text-sm file:mr-3 file:py-1 file:px-2 file:rounded file:border-0 file:text-xs file:bg-primary/10 file:text-primary"
+                )}
               />
+              <FieldError message={photoErrors.photoFile} />
             </div>
 
             {/* Conditional Odometer Field */}
@@ -1664,13 +1817,18 @@ export default function SalesActivitiesTab() {
                   Odometer Reading (KMs) *
                 </Label>
                 <Input
-                  type="number"
-                  step="0.1"
+                  type="text"
+                  inputMode="decimal"
+                  maxLength={10}
                   placeholder="e.g. 14250.50"
                   value={odometerKms}
-                  onChange={(e) => setOdometerKms(e.target.value)}
-                  className="h-9 text-sm"
+                  onChange={(e) => {
+                    setOdometerKms(sanitizeDecimal(e.target.value, 2));
+                    if (photoErrors.odometerKms) setPhotoErrors((prev) => ({ ...prev, odometerKms: undefined }));
+                  }}
+                  className={errorInputClass(Boolean(photoErrors.odometerKms), "h-9 text-sm")}
                 />
+                <FieldError message={photoErrors.odometerKms} />
               </div>
             )}
 
@@ -1696,19 +1854,31 @@ export default function SalesActivitiesTab() {
                   <Label className="text-[11px] text-muted-foreground block">Latitude</Label>
                   <Input
                     value={latitude}
-                    onChange={(e) => setLatitude(e.target.value)}
+                    maxLength={15}
+                    onChange={(e) => {
+                      const val = e.target.value.replace(/[^0-9.-]/g, "");
+                      setLatitude(val);
+                      if (photoErrors.latitude) setPhotoErrors((prev) => ({ ...prev, latitude: undefined }));
+                    }}
                     placeholder="19.113650"
-                    className="h-8 text-xs font-mono"
+                    className={errorInputClass(Boolean(photoErrors.latitude), "h-8 text-xs font-mono")}
                   />
+                  <FieldError message={photoErrors.latitude} />
                 </div>
                 <div>
                   <Label className="text-[11px] text-muted-foreground block">Longitude</Label>
                   <Input
                     value={longitude}
-                    onChange={(e) => setLongitude(e.target.value)}
+                    maxLength={15}
+                    onChange={(e) => {
+                      const val = e.target.value.replace(/[^0-9.-]/g, "");
+                      setLongitude(val);
+                      if (photoErrors.longitude) setPhotoErrors((prev) => ({ ...prev, longitude: undefined }));
+                    }}
                     placeholder="72.869740"
-                    className="h-8 text-xs font-mono"
+                    className={errorInputClass(Boolean(photoErrors.longitude), "h-8 text-xs font-mono")}
                   />
+                  <FieldError message={photoErrors.longitude} />
                 </div>
               </div>
             </div>
@@ -1717,7 +1887,7 @@ export default function SalesActivitiesTab() {
             <Button variant="outline" onClick={() => setPhotoOpen(false)} disabled={photoLoading}>
               Cancel
             </Button>
-            <Button onClick={handleUploadPhoto} disabled={photoLoading || !photoFile || !latitude || !longitude} className="bg-primary text-primary-foreground">
+            <Button onClick={handleUploadPhoto} disabled={photoLoading} className="bg-primary text-primary-foreground">
               {photoLoading ? "Uploading…" : "Upload Evidence"}
             </Button>
           </DialogFooter>
@@ -1835,7 +2005,15 @@ export default function SalesActivitiesTab() {
       </Dialog>
 
       {/* ─── Approve Odometer Reading Dialog ─── */}
-      <Dialog open={!!approveOdoReading} onOpenChange={(o) => !o && setApproveOdoReading(null)}>
+      <Dialog
+        open={!!approveOdoReading}
+        onOpenChange={(o) => {
+          if (!o) {
+            setApproveOdoReading(null);
+            setApproveErrors({});
+          }
+        }}
+      >
         <DialogContent className="max-w-md">
           <DialogHeader>
             <DialogTitle>Approve Odometer Reading</DialogTitle>
@@ -1847,12 +2025,17 @@ export default function SalesActivitiesTab() {
             <div>
               <Label className="text-xs mb-1 block">Expense per KM (₹) *</Label>
               <Input
-                type="number"
-                step="0.01"
+                type="text"
+                inputMode="decimal"
+                maxLength={8}
                 value={expensePerKm}
-                onChange={(e) => setExpensePerKm(e.target.value)}
-                className="h-9 text-sm"
+                onChange={(e) => {
+                  setExpensePerKm(sanitizeDecimal(e.target.value, 2));
+                  if (approveErrors.expensePerKm) setApproveErrors({});
+                }}
+                className={errorInputClass(Boolean(approveErrors.expensePerKm), "h-9 text-sm")}
               />
+              <FieldError message={approveErrors.expensePerKm} />
             </div>
             {approveOdoReading && expensePerKm && (
               <div className="bg-primary/10 p-3 rounded-lg border border-primary/20 text-sm font-medium text-primary flex justify-between">
@@ -1873,21 +2056,34 @@ export default function SalesActivitiesTab() {
       </Dialog>
 
       {/* ─── Reject Odometer Reading Dialog ─── */}
-      <Dialog open={!!rejectOdoReading} onOpenChange={(o) => !o && setRejectOdoReading(null)}>
+      <Dialog
+        open={!!rejectOdoReading}
+        onOpenChange={(o) => {
+          if (!o) {
+            setRejectOdoReading(null);
+            setRejectErrors({});
+          }
+        }}
+      >
         <DialogContent className="max-w-md">
           <DialogHeader>
             <DialogTitle>Reject Odometer Reading</DialogTitle>
           </DialogHeader>
           <div className="space-y-4 py-2">
             <div>
-              <Label className="text-xs mb-1 block">Rejection Reason</Label>
+              <Label className="text-xs mb-1 block">Rejection Reason *</Label>
               <Textarea
                 value={rejectionReason}
-                onChange={(e) => setRejectionReason(e.target.value)}
+                maxLength={500}
+                onChange={(e) => {
+                  setRejectionReason(e.target.value);
+                  if (rejectErrors.rejectionReason) setRejectErrors({});
+                }}
                 rows={3}
                 placeholder="Please provide a reason for rejecting this claim..."
-                className="text-sm resize-none"
+                className={errorInputClass(Boolean(rejectErrors.rejectionReason), "text-sm resize-none")}
               />
+              <FieldError message={rejectErrors.rejectionReason} />
             </div>
           </div>
           <DialogFooter>
@@ -1902,7 +2098,13 @@ export default function SalesActivitiesTab() {
       </Dialog>
 
       {/* ─── Bulk Monthly Settlement Dialog ─── */}
-      <Dialog open={bulkSettlementOpen} onOpenChange={setBulkSettlementOpen}>
+      <Dialog
+        open={bulkSettlementOpen}
+        onOpenChange={(o) => {
+          setBulkSettlementOpen(o);
+          if (!o) setBulkErrors({});
+        }}
+      >
         <DialogContent className="max-w-md max-h-[90vh] overflow-y-auto">
           <DialogHeader>
             <DialogTitle>Bulk Monthly Settlement</DialogTitle>
@@ -1946,8 +2148,14 @@ export default function SalesActivitiesTab() {
             
             <div>
               <Label className="text-xs mb-1 block">User *</Label>
-              <Select value={bulkUserId} onValueChange={setBulkUserId}>
-                <SelectTrigger className="h-9 text-sm">
+              <Select
+                value={bulkUserId}
+                onValueChange={(v) => {
+                  setBulkUserId(v);
+                  if (bulkErrors.bulkUserId) setBulkErrors((prev) => ({ ...prev, bulkUserId: undefined }));
+                }}
+              >
+                <SelectTrigger className={errorInputClass(Boolean(bulkErrors.bulkUserId), "h-9 text-sm")}>
                   <SelectValue placeholder="Select Team Member" />
                 </SelectTrigger>
                 <SelectContent>
@@ -1958,6 +2166,7 @@ export default function SalesActivitiesTab() {
                   ))}
                 </SelectContent>
               </Select>
+              <FieldError message={bulkErrors.bulkUserId} />
             </div>
 
             {bulkOdoSummary && (
@@ -2016,15 +2225,27 @@ export default function SalesActivitiesTab() {
 
                 <div className="flex justify-between text-sm pt-2 mt-2 border-t border-primary/10 items-center">
                   <span className="font-semibold text-primary">Estimated Settlement:</span>
-                  <div className="flex items-center gap-1">
-                    <span className="font-bold text-primary">₹</span>
-                    <Input 
-                      type="number"
-                      step="0.01"
-                      className="h-7 w-28 text-right font-bold text-primary bg-primary/10 border-primary/20 px-2"
-                      value={customSettlementAmount !== "" ? customSettlementAmount : (((bulkOdoSummary.pending2W + bulkOdoSummary.approved2W) * parseFloat(bulkExpensePerKm2W || "0")) + ((bulkOdoSummary.pending4W + bulkOdoSummary.approved4W) * parseFloat(bulkExpensePerKm4W || "0"))).toFixed(2)}
-                      onChange={(e) => setCustomSettlementAmount(e.target.value)}
-                    />
+                  <div className="flex flex-col items-end">
+                    <div className="flex items-center gap-1">
+                      <span className="font-bold text-primary">₹</span>
+                      <Input 
+                        type="text"
+                        inputMode="decimal"
+                        maxLength={12}
+                        className={errorInputClass(
+                          Boolean(bulkErrors.customSettlementAmount),
+                          "h-7 w-28 text-right font-bold text-primary bg-primary/10 border-primary/20 px-2"
+                        )}
+                        value={customSettlementAmount !== "" ? customSettlementAmount : (((bulkOdoSummary.pending2W + bulkOdoSummary.approved2W) * parseFloat(bulkExpensePerKm2W || "0")) + ((bulkOdoSummary.pending4W + bulkOdoSummary.approved4W) * parseFloat(bulkExpensePerKm4W || "0"))).toFixed(2)}
+                        onChange={(e) => {
+                          setCustomSettlementAmount(sanitizeDecimal(e.target.value, 2));
+                          if (bulkErrors.customSettlementAmount) {
+                            setBulkErrors((prev) => ({ ...prev, customSettlementAmount: undefined }));
+                          }
+                        }}
+                      />
+                    </div>
+                    <FieldError message={bulkErrors.customSettlementAmount} />
                   </div>
                 </div>
               </div>
@@ -2036,25 +2257,39 @@ export default function SalesActivitiesTab() {
                 <div>
                   <Label className="text-xs mb-1 block">2W Expense/KM (₹) *</Label>
                   <Input
-                    type="number"
-                    step="0.01"
+                    type="text"
+                    inputMode="decimal"
+                    maxLength={8}
                     value={bulkExpensePerKm2W}
-                    onChange={(e) => setBulkExpensePerKm2W(e.target.value)}
-                    className="h-9 text-sm bg-background"
+                    onChange={(e) => {
+                      setBulkExpensePerKm2W(sanitizeDecimal(e.target.value, 2));
+                      if (bulkErrors.bulkExpensePerKm2W) {
+                        setBulkErrors((prev) => ({ ...prev, bulkExpensePerKm2W: undefined }));
+                      }
+                    }}
+                    className={errorInputClass(Boolean(bulkErrors.bulkExpensePerKm2W), "h-9 text-sm bg-background")}
                   />
+                  <FieldError message={bulkErrors.bulkExpensePerKm2W} />
                 </div>
                 <div>
                   <Label className="text-xs mb-1 block">4W Expense/KM (₹) *</Label>
                   <Input
-                    type="number"
-                    step="0.01"
+                    type="text"
+                    inputMode="decimal"
+                    maxLength={8}
                     value={bulkExpensePerKm4W}
-                    onChange={(e) => setBulkExpensePerKm4W(e.target.value)}
-                    className="h-9 text-sm bg-background"
+                    onChange={(e) => {
+                      setBulkExpensePerKm4W(sanitizeDecimal(e.target.value, 2));
+                      if (bulkErrors.bulkExpensePerKm4W) {
+                        setBulkErrors((prev) => ({ ...prev, bulkExpensePerKm4W: undefined }));
+                      }
+                    }}
+                    className={errorInputClass(Boolean(bulkErrors.bulkExpensePerKm4W), "h-9 text-sm bg-background")}
                   />
+                  <FieldError message={bulkErrors.bulkExpensePerKm4W} />
                 </div>
               </div>
-              <Button onClick={handleBulkApprove} disabled={bulkLoading || !bulkUserId} className="w-full bg-green-600 hover:bg-green-700 text-white h-9 mt-1">
+              <Button onClick={handleBulkApprove} disabled={bulkLoading} className="w-full bg-green-600 hover:bg-green-700 text-white h-9 mt-1">
                 {bulkLoading ? "Processing..." : "Approve Pending Records"}
               </Button>
             </div>
@@ -2065,13 +2300,20 @@ export default function SalesActivitiesTab() {
                 <Label className="text-xs mb-1 block text-red-900/70 dark:text-red-200">Rejection Reason *</Label>
                 <Textarea
                   value={bulkRejectionReason}
-                  onChange={(e) => setBulkRejectionReason(e.target.value)}
+                  maxLength={500}
+                  onChange={(e) => {
+                    setBulkRejectionReason(e.target.value);
+                    if (bulkErrors.bulkRejectionReason) {
+                      setBulkErrors((prev) => ({ ...prev, bulkRejectionReason: undefined }));
+                    }
+                  }}
                   rows={2}
                   placeholder="Reason for rejecting all..."
-                  className="text-sm resize-none bg-background border-red-200"
+                  className={errorInputClass(Boolean(bulkErrors.bulkRejectionReason), "text-sm resize-none bg-background border-red-200")}
                 />
+                <FieldError message={bulkErrors.bulkRejectionReason} />
               </div>
-              <Button onClick={handleBulkReject} disabled={bulkLoading || !bulkUserId || !bulkRejectionReason} variant="destructive" className="w-full h-9">
+              <Button onClick={handleBulkReject} disabled={bulkLoading} variant="destructive" className="w-full h-9">
                 {bulkLoading ? "Processing..." : "Reject Pending Records"}
               </Button>
             </div>

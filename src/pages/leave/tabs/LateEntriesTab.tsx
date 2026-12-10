@@ -20,6 +20,16 @@ import { Dialog, DialogContent, DialogHeader, DialogTitle, DialogFooter } from "
 import { Sheet, SheetContent, SheetHeader, SheetTitle } from "@/components/ui/sheet";
 import { dropdownActions } from "@/redux/actions";
 import ConfirmDialog from "@/components/common/ConfirmDialog";
+import {
+  type FieldErrors,
+  validateRequired,
+  validateDateRange,
+  validateTimeRange,
+  cleanErrors,
+  hasErrors,
+  firstError,
+} from "@/utils/formValidation";
+import { FieldError, errorInputClass } from "@/components/common/FieldError";
 
 const PENALTY_OPTS = [
   { value: "half_day_deduction", label: "Half Day Deduction" },
@@ -96,6 +106,9 @@ export default function LateEntriesTab() {
   const [editTarget, setEditTarget]   = useState<LateEntry | null>(null);
   const [editLoading, setEditLoading] = useState(false);
   const [deleteTarget, setDeleteTarget] = useState<LateEntry | null>(null);
+  const [createErrors, setCreateErrors] = useState<FieldErrors>({});
+  const [editErrors, setEditErrors]     = useState<FieldErrors>({});
+  const [filterDateError, setFilterDateError] = useState<string | undefined>(undefined);
 
   const isSuperAdmin = user?.role === "super_admin";
   const [branches,  setBranches]  = useState<{ id: string; name: string; city: string }[]>([]);
@@ -164,6 +177,13 @@ export default function LateEntriesTab() {
   });
 
   const fetchLateEntries = () => {
+    const rangeErr = validateDateRange(fromDate, toDate, "From date", "To date");
+    if (rangeErr) {
+      setFilterDateError(rangeErr);
+      toast.error(rangeErr);
+      return;
+    }
+    setFilterDateError(undefined);
     const params = new URLSearchParams();
     if (search)        params.append("search", search);
     if (penaltyFilter) params.append("penalty_type", penaltyFilter);
@@ -189,6 +209,26 @@ export default function LateEntriesTab() {
   useEffect(() => { fetchLateEntries(); }, [penaltyFilter]);
 
   const handleCreate = () => {
+    const expectedHHMM = (form.expected_time || "").slice(0, 5);
+    const actualHHMM = (form.actual_time || "").slice(0, 5);
+    const errors = cleanErrors({
+      branch_id: isSuperAdmin && !selectedBranch ? "Please select a branch above." : undefined,
+      user_id: validateRequired(form.user_id, "Staff member"),
+      date: validateRequired(form.date, "Date"),
+      expected_time: validateRequired(form.expected_time, "Expected time"),
+      actual_time:
+        validateRequired(form.actual_time, "Actual time") ||
+        (expectedHHMM && actualHHMM && validateTimeRange(expectedHHMM, actualHHMM)
+          ? "Actual time must be after expected time."
+          : undefined),
+      penalty_type: validateRequired(form.penalty_type, "Penalty type"),
+    });
+    if (hasErrors(errors)) {
+      setCreateErrors(errors);
+      toast.error(firstError(errors) || "Please fix the highlighted errors.");
+      return;
+    }
+    setCreateErrors({});
     dispatch({
       type: leaveActions.CREATE_LATE_ENTRY,
       method: "POST",
@@ -216,6 +256,15 @@ export default function LateEntriesTab() {
 
   const handleUpdate = () => {
     if (!editTarget) return;
+    const errors = cleanErrors({
+      penalty_type: editTarget.is_penalized ? validateRequired(editTarget.penalty_type, "Penalty type") : undefined,
+    });
+    if (hasErrors(errors)) {
+      setEditErrors(errors);
+      toast.error(firstError(errors) || "Please fix the highlighted errors.");
+      return;
+    }
+    setEditErrors({});
     dispatch({
       type: leaveActions.UPDATE_LATE_ENTRY,
       method: "PATCH",
@@ -286,20 +335,32 @@ export default function LateEntriesTab() {
           </div>
           <div className="space-y-1">
             <Label className="text-xs text-muted-foreground font-medium">From Date</Label>
-            <Input type="date" className="h-9 text-sm w-36" value={fromDate} onChange={e => setFromDate(e.target.value)} />
+            <Input
+              type="date"
+              className={errorInputClass(Boolean(filterDateError), "h-9 text-sm w-36")}
+              value={fromDate}
+              onChange={e => { setFromDate(e.target.value); setFilterDateError(undefined); }}
+            />
           </div>
           <div className="space-y-1">
             <Label className="text-xs text-muted-foreground font-medium">To Date</Label>
-            <Input type="date" className="h-9 text-sm w-36" value={toDate} onChange={e => setToDate(e.target.value)} />
+            <Input
+              type="date"
+              min={fromDate || undefined}
+              className={errorInputClass(Boolean(filterDateError), "h-9 text-sm w-36")}
+              value={toDate}
+              onChange={e => { setToDate(e.target.value); setFilterDateError(undefined); }}
+            />
+            <FieldError message={filterDateError} />
           </div>
           <Button variant="outline" className="h-9 text-sm"
-            onClick={() => { setSearch(""); setPenaltyFilter(""); setFromDate(""); setToDate(""); fetchLateEntries(); }}>
+            onClick={() => { setSearch(""); setPenaltyFilter(""); setFromDate(""); setToDate(""); setFilterDateError(undefined); fetchLateEntries(); }}>
             Clear
           </Button>
           <Button variant="outline" className="h-9 text-sm" onClick={fetchLateEntries}>Search</Button>
         </div>
         {canManage && (
-          <Button onClick={() => setCreateOpen(true)} className="h-9 bg-primary hover:bg-primary/90 text-primary-foreground text-sm gap-1.5">
+          <Button onClick={() => { setCreateErrors({}); setCreateOpen(true); }} className="h-9 bg-primary hover:bg-primary/90 text-primary-foreground text-sm gap-1.5">
             <Plus className="w-4 h-4" /> Record Late Entry
           </Button>
         )}
@@ -351,7 +412,7 @@ export default function LateEntriesTab() {
                   <td className="px-4 py-3" onClick={e => e.stopPropagation()}>
                     {canManage && (
                       <div className="flex items-center gap-1">
-                        <Button variant="ghost" size="icon" className="w-7 h-7" onClick={() => { setEditTarget(e); setEditOpen(true); }}>
+                        <Button variant="ghost" size="icon" className="w-7 h-7" onClick={() => { setEditTarget(e); setEditErrors({}); setEditOpen(true); }}>
                           <Pencil className="w-3.5 h-3.5" />
                         </Button>
                         <Button variant="ghost" size="icon" className="w-7 h-7" onClick={() => setDeleteTarget(e)}>
@@ -368,52 +429,109 @@ export default function LateEntriesTab() {
       )}
 
       {/* Create Dialog */}
-      <Dialog open={createOpen} onOpenChange={o => setCreateOpen(o)}>
+      <Dialog open={createOpen} onOpenChange={o => { setCreateOpen(o); if (!o) setCreateErrors({}); }}>
         <DialogContent className="max-w-md">
           <DialogHeader><DialogTitle>Record Late Entry</DialogTitle></DialogHeader>
           <div className="space-y-3 py-2">
-{staffList.length > 0 ? (
+            {createErrors.branch_id && <FieldError message={createErrors.branch_id} />}
+            {staffList.length > 0 ? (
               <div>
                 <Label className="text-xs mb-1 block">Staff Member *</Label>
-                <Select value={form.user_id} onValueChange={v => setForm(f => ({ ...f, user_id: v }))}>
-                  <SelectTrigger className="h-9 text-sm"><SelectValue placeholder="Select staff member" /></SelectTrigger>
+                <Select
+                  value={form.user_id}
+                  onValueChange={v => {
+                    setForm(f => ({ ...f, user_id: v }));
+                    setCreateErrors(err => ({ ...err, user_id: undefined }));
+                  }}
+                >
+                  <SelectTrigger className={errorInputClass(Boolean(createErrors.user_id), "h-9 text-sm")}><SelectValue placeholder="Select staff member" /></SelectTrigger>
                   <SelectContent>
                     {staffList.map(s => <SelectItem key={s.id} value={s.id}>{s.name}</SelectItem>)}
                   </SelectContent>
                 </Select>
+                <FieldError message={createErrors.user_id} />
               </div>
             ) : (
               <div>
                 <Label className="text-xs mb-1 block">Staff User UUID *</Label>
-                <Input value={form.user_id} onChange={e => setForm(f => ({ ...f, user_id: e.target.value }))}
-                  placeholder="user-uuid" className="h-9 text-sm font-mono" />
+                <Input
+                  value={form.user_id}
+                  maxLength={64}
+                  onChange={e => {
+                    setForm(f => ({ ...f, user_id: e.target.value }));
+                    setCreateErrors(err => ({ ...err, user_id: undefined }));
+                  }}
+                  placeholder="user-uuid"
+                  className={errorInputClass(Boolean(createErrors.user_id), "h-9 text-sm font-mono")}
+                />
+                <FieldError message={createErrors.user_id} />
               </div>
             )}
             <div>
               <Label className="text-xs mb-1 block">Date *</Label>
-              <Input type="date" value={form.date} onChange={e => setForm(f => ({ ...f, date: e.target.value }))} className="h-9 text-sm" />
+              <Input
+                type="date"
+                value={form.date}
+                onChange={e => {
+                  setForm(f => ({ ...f, date: e.target.value }));
+                  setCreateErrors(err => ({ ...err, date: undefined }));
+                }}
+                className={errorInputClass(Boolean(createErrors.date), "h-9 text-sm")}
+              />
+              <FieldError message={createErrors.date} />
             </div>
             <div className="grid grid-cols-2 gap-3">
               <div>
                 <Label className="text-xs mb-1 block">Expected Time *</Label>
-                <Input type="time" value={form.expected_time} onChange={e => setForm(f => ({ ...f, expected_time: e.target.value }))} className="h-9 text-sm" />
+                <Input
+                  type="time"
+                  value={form.expected_time}
+                  onChange={e => {
+                    setForm(f => ({ ...f, expected_time: e.target.value }));
+                    setCreateErrors(err => ({ ...err, expected_time: undefined, actual_time: undefined }));
+                  }}
+                  className={errorInputClass(Boolean(createErrors.expected_time), "h-9 text-sm")}
+                />
+                <FieldError message={createErrors.expected_time} />
               </div>
               <div>
                 <Label className="text-xs mb-1 block">Actual Time *</Label>
-                <Input type="time" value={form.actual_time} onChange={e => setForm(f => ({ ...f, actual_time: e.target.value }))} className="h-9 text-sm" />
+                <Input
+                  type="time"
+                  value={form.actual_time}
+                  onChange={e => {
+                    setForm(f => ({ ...f, actual_time: e.target.value }));
+                    setCreateErrors(err => ({ ...err, actual_time: undefined }));
+                  }}
+                  className={errorInputClass(Boolean(createErrors.actual_time), "h-9 text-sm")}
+                />
+                <FieldError message={createErrors.actual_time} />
               </div>
             </div>
             <div>
               <Label className="text-xs mb-1 block">Penalty Type *</Label>
-              <Select value={form.penalty_type} onValueChange={v => setForm(f => ({ ...f, penalty_type: v }))}>
-                <SelectTrigger className="h-9 text-sm"><SelectValue /></SelectTrigger>
+              <Select
+                value={form.penalty_type}
+                onValueChange={v => {
+                  setForm(f => ({ ...f, penalty_type: v }));
+                  setCreateErrors(err => ({ ...err, penalty_type: undefined }));
+                }}
+              >
+                <SelectTrigger className={errorInputClass(Boolean(createErrors.penalty_type), "h-9 text-sm")}><SelectValue /></SelectTrigger>
                 <SelectContent>{PENALTY_OPTS.map(o => <SelectItem key={o.value} value={o.value}>{o.label}</SelectItem>)}</SelectContent>
               </Select>
+              <FieldError message={createErrors.penalty_type} />
             </div>
             <div>
               <Label className="text-xs mb-1 block">Notes</Label>
-              <Textarea value={form.notes} onChange={e => setForm(f => ({ ...f, notes: e.target.value }))}
-                rows={2} placeholder="Optional context..." className="text-sm resize-none" />
+              <Textarea
+                maxLength={500}
+                value={form.notes}
+                onChange={e => setForm(f => ({ ...f, notes: e.target.value }))}
+                rows={2}
+                placeholder="Optional context..."
+                className="text-sm resize-none"
+              />
             </div>
             <p className="text-xs text-muted-foreground bg-orange-50 border border-orange-200 rounded p-2">
               ⚠ If this staff member has exceeded the monthly late threshold, a half-day deduction may be auto-triggered.
@@ -422,7 +540,7 @@ export default function LateEntriesTab() {
           <DialogFooter>
             <Button variant="outline" onClick={() => setCreateOpen(false)} disabled={createLoading}>Cancel</Button>
             <Button onClick={handleCreate}
-              disabled={createLoading || !form.user_id.trim() || !form.date || !form.actual_time || (isSuperAdmin && !selectedBranch)}
+              disabled={createLoading}
               className="bg-primary hover:bg-primary/90 text-primary-foreground">
               {createLoading ? "Recording…" : "Record Entry"}
             </Button>
@@ -431,30 +549,45 @@ export default function LateEntriesTab() {
       </Dialog>
 
       {/* Edit Dialog */}
-      <Dialog open={editOpen} onOpenChange={o => { setEditOpen(o); if (!o) setEditTarget(null); }}>
+      <Dialog open={editOpen} onOpenChange={o => { setEditOpen(o); if (!o) { setEditTarget(null); setEditErrors({}); } }}>
         <DialogContent className="max-w-md">
           <DialogHeader><DialogTitle>Edit Late Entry — {editTarget?.user_name}</DialogTitle></DialogHeader>
           {editTarget && (
             <div className="space-y-3 py-2">
               <div className="flex items-center gap-3">
                 <input type="checkbox" id="edit_penalized" checked={editTarget.is_penalized}
-                  onChange={e => setEditTarget(p => p ? { ...p, is_penalized: e.target.checked } : null)}
+                  onChange={e => {
+                    setEditTarget(p => p ? { ...p, is_penalized: e.target.checked } : null);
+                    setEditErrors(err => ({ ...err, penalty_type: undefined }));
+                  }}
                   className="w-4 h-4 accent-primary" />
                 <Label htmlFor="edit_penalized" className="text-sm cursor-pointer">Is Penalized</Label>
               </div>
               {editTarget.is_penalized && (
                 <div>
-                  <Label className="text-xs mb-1 block">Penalty Type</Label>
-                  <Select value={editTarget.penalty_type} onValueChange={v => setEditTarget(p => p ? { ...p, penalty_type: v } : null)}>
-                    <SelectTrigger className="h-9 text-sm"><SelectValue /></SelectTrigger>
+                  <Label className="text-xs mb-1 block">Penalty Type *</Label>
+                  <Select
+                    value={editTarget.penalty_type}
+                    onValueChange={v => {
+                      setEditTarget(p => p ? { ...p, penalty_type: v } : null);
+                      setEditErrors(err => ({ ...err, penalty_type: undefined }));
+                    }}
+                  >
+                    <SelectTrigger className={errorInputClass(Boolean(editErrors.penalty_type), "h-9 text-sm")}><SelectValue /></SelectTrigger>
                     <SelectContent>{PENALTY_OPTS.map(o => <SelectItem key={o.value} value={o.value}>{o.label}</SelectItem>)}</SelectContent>
                   </Select>
+                  <FieldError message={editErrors.penalty_type} />
                 </div>
               )}
               <div>
                 <Label className="text-xs mb-1 block">Notes</Label>
-                <Textarea value={editTarget.notes} onChange={e => setEditTarget(p => p ? { ...p, notes: e.target.value } : null)}
-                  rows={2} className="text-sm resize-none" />
+                <Textarea
+                  maxLength={500}
+                  value={editTarget.notes}
+                  onChange={e => setEditTarget(p => p ? { ...p, notes: e.target.value } : null)}
+                  rows={2}
+                  className="text-sm resize-none"
+                />
               </div>
             </div>
           )}

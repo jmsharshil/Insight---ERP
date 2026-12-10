@@ -20,6 +20,17 @@ import { Select, SelectContent, SelectItem, SelectTrigger, SelectValue } from "@
 import { Dialog, DialogContent, DialogHeader, DialogTitle, DialogFooter } from "@/components/ui/dialog";
 import ConfirmDialog from "@/components/common/ConfirmDialog";
 import PageHeader from "@/components/layout/PageHeader";
+import { FieldError, errorInputClass } from "@/components/common/FieldError";
+import {
+  FieldErrors,
+  sanitizeDigits,
+  sanitizeDecimal,
+  validateRequired,
+  validatePositiveNumber,
+  validateNumberRange,
+  hasErrors,
+  firstError,
+} from "@/utils/formValidation";
 
 const blankSubQuestion = () => ({
   question_text: "",
@@ -67,6 +78,8 @@ export default function SubjectQuestionBankPage() {
   const [editTarget, setEditTarget]     = useState<Question | null>(null);
   const [editLoading, setEditLoading]   = useState(false);
   const [deleteTarget, setDeleteTarget] = useState<Question | null>(null);
+  const [addErrors, setAddErrors]       = useState<Record<string, string>>({});
+  const [editErrors, setEditErrors]     = useState<FieldErrors<"question_text" | "paragraph_text" | "marks" | "order" | "choices">>({});
 
   const canManage = user && ["super_admin", "branch_manager", "admin", "faculty"].includes(user.role ?? "");
 
@@ -110,8 +123,17 @@ export default function SubjectQuestionBankPage() {
   }, [subjectId]);
 
   // ── Draft management ──────────────────────────────────────────────────────
+  const clearAddError = (key: string) => {
+    setAddErrors(prev => {
+      if (!prev[key]) return prev;
+      const next = { ...prev };
+      delete next[key];
+      return next;
+    });
+  };
   const updateDraft = (idx: number, field: keyof DraftQuestion, value: any) => {
     setDrafts(prev => prev.map((d, i) => i === idx ? { ...d, [field]: value } : d));
+    clearAddError(`d-${idx}-${String(field)}`);
   };
   const updateChoice = (draftIdx: number, choiceIdx: number, field: "text" | "is_correct", value: any) => {
     setDrafts(prev => prev.map((d, i) => {
@@ -123,6 +145,7 @@ export default function SubjectQuestionBankPage() {
       });
       return { ...d, choices };
     }));
+    clearAddError(`d-${draftIdx}-choices`);
   };
 
   const updateSubQuestion = (draftIdx: number, subIdx: number, field: keyof ReturnType<typeof blankSubQuestion>, value: any) => {
@@ -131,6 +154,7 @@ export default function SubjectQuestionBankPage() {
       const sub_questions = d.sub_questions.map((sq, si) => si === subIdx ? { ...sq, [field]: value } : sq);
       return { ...d, sub_questions };
     }));
+    clearAddError(`d-${draftIdx}-sq-${subIdx}-${String(field)}`);
   };
   const updateSubChoice = (draftIdx: number, subIdx: number, choiceIdx: number, field: "text" | "is_correct", value: any) => {
     setDrafts(prev => prev.map((d, i) => {
@@ -146,36 +170,90 @@ export default function SubjectQuestionBankPage() {
       });
       return { ...d, sub_questions };
     }));
+    clearAddError(`d-${draftIdx}-sq-${subIdx}-choices`);
   };
   const addSubQuestion = (draftIdx: number) => {
     setDrafts(prev => prev.map((d, i) => i === draftIdx ? { ...d, sub_questions: [...d.sub_questions, { ...blankSubQuestion(), order: d.sub_questions.length + 1 }] } : d));
   };
   const removeSubQuestion = (draftIdx: number, subIdx: number) => {
     setDrafts(prev => prev.map((d, i) => i === draftIdx ? { ...d, sub_questions: d.sub_questions.filter((_, si) => si !== subIdx) } : d));
+    setAddErrors({});
   };
 
   const addDraft    = () => setDrafts(prev => [...prev, { ...blankQuestion(), order: prev.length + 1 }]);
-  const removeDraft = (idx: number) => setDrafts(prev => prev.filter((_, i) => i !== idx));
+  const removeDraft = (idx: number) => {
+    setDrafts(prev => prev.filter((_, i) => i !== idx));
+    setAddErrors({});
+  };
 
   const handleAddQuestions = () => {
     if (!subjectId) return;
+    const errors: Record<string, string> = {};
+    drafts.forEach((d, idx) => {
+      if (d.question_type === "paragraph_mcq") {
+        const paraErr = validateRequired(d.paragraph_text, `Question ${idx + 1} paragraph text`);
+        if (paraErr) errors[`d-${idx}-paragraph_text`] = paraErr;
+        d.sub_questions.forEach((sq, si) => {
+          const sqErr = validateRequired(sq.question_text, `Sub-question ${si + 1} text`);
+          if (sqErr) errors[`d-${idx}-sq-${si}-question_text`] = sqErr;
+          const mErr =
+            validatePositiveNumber(sq.marks, true, "Marks") ||
+            validateNumberRange(sq.marks, 0.5, 500, true, "Marks");
+          if (mErr) errors[`d-${idx}-sq-${si}-marks`] = mErr;
+          const oErr = validatePositiveNumber(sq.order, true, "Order");
+          if (oErr) errors[`d-${idx}-sq-${si}-order`] = oErr;
+          const nonEmpty = sq.choices.filter(c => c.text.trim());
+          if (nonEmpty.length < 2) {
+            errors[`d-${idx}-sq-${si}-choices`] = "At least 2 choices are required.";
+          } else if (!sq.choices.some(c => c.is_correct && c.text.trim())) {
+            errors[`d-${idx}-sq-${si}-choices`] = "Please mark a non-empty choice as correct.";
+          }
+        });
+      } else {
+        const qErr = validateRequired(d.question_text, `Question ${idx + 1} text`);
+        if (qErr) errors[`d-${idx}-question_text`] = qErr;
+        const mErr =
+          validatePositiveNumber(d.marks, true, "Marks") ||
+          validateNumberRange(d.marks, 0.5, 500, true, "Marks");
+        if (mErr) errors[`d-${idx}-marks`] = mErr;
+        const oErr = validatePositiveNumber(d.order, true, "Order");
+        if (oErr) errors[`d-${idx}-order`] = oErr;
+        if (["mcq", "true_false"].includes(d.question_type)) {
+          const visibleChoices = d.choices.slice(0, d.question_type === "true_false" ? 2 : 4);
+          const nonEmpty = visibleChoices.filter(c => c.text.trim());
+          if (nonEmpty.length < 2) {
+            errors[`d-${idx}-choices`] = "At least 2 choices are required.";
+          } else if (!visibleChoices.some(c => c.is_correct && c.text.trim())) {
+            errors[`d-${idx}-choices`] = "Please mark a non-empty choice as correct.";
+          }
+        }
+      }
+    });
+
+    if (hasErrors(errors)) {
+      setAddErrors(errors);
+      toast.error(firstError(errors) || "Please fix validation errors.");
+      return;
+    }
+
     const payload = drafts.flatMap(d => {
       if (d.question_type === "paragraph_mcq") {
         return d.sub_questions.map(sq => ({
-          question_text: sq.question_text,
+          question_text: sq.question_text.trim(),
           question_type: "paragraph_mcq",
-          paragraph_text: d.paragraph_text,
+          paragraph_text: d.paragraph_text.trim(),
           marks: Number(sq.marks),
           order: Number(sq.order),
           choices: sq.choices.filter(c => c.text.trim())
         }));
       }
+      const visibleChoices = d.choices.slice(0, d.question_type === "true_false" ? 2 : 4);
       return [{
-        question_text: d.question_text,
+        question_text: d.question_text.trim(),
         question_type: d.question_type,
         marks: Number(d.marks),
         order: Number(d.order),
-        choices: ["mcq", "true_false"].includes(d.question_type) ? d.choices.filter(c => c.text.trim()) : [],
+        choices: ["mcq", "true_false"].includes(d.question_type) ? visibleChoices.filter(c => c.text.trim()) : [],
       }];
     });
 
@@ -200,14 +278,39 @@ export default function SubjectQuestionBankPage() {
 
   const handleUpdateQuestion = () => {
     if (!editTarget || !subjectId) return;
+    const errors: FieldErrors<"question_text" | "paragraph_text" | "marks" | "order" | "choices"> = {
+      question_text: validateRequired(editTarget.question_text, "Question text"),
+      paragraph_text:
+        editTarget.question_type === "paragraph_mcq"
+          ? validateRequired(editTarget.paragraph_text, "Paragraph text")
+          : undefined,
+      marks:
+        validatePositiveNumber(editTarget.marks, true, "Marks") ||
+        validateNumberRange(editTarget.marks, 0.5, 500, true, "Marks"),
+      order: validatePositiveNumber(editTarget.order, true, "Order"),
+    };
+    if (["mcq", "paragraph_mcq", "true_false"].includes(editTarget.question_type)) {
+      const choices = editTarget.choices || [];
+      const nonEmpty = choices.filter(c => (c.text || (c as any).choice_text || "").trim());
+      if (nonEmpty.length < 2) {
+        errors.choices = "At least 2 non-empty choices are required.";
+      } else if (!choices.some(c => c.is_correct && (c.text || (c as any).choice_text || "").trim())) {
+        errors.choices = "Please mark a non-empty choice as correct.";
+      }
+    }
+    if (hasErrors(errors)) {
+      setEditErrors(errors);
+      toast.error(firstError(errors) || "Please fix validation errors.");
+      return;
+    }
     dispatch({
       type: subjectAction.UPDATE_QUESTION,
       method: "PATCH",
       endPoint: API.SUBJECTS.QUESTION_DETAIL(subjectId, editTarget.id),
       body: {
-        question_text: editTarget.question_text,
+        question_text: editTarget.question_text.trim(),
         question_type: editTarget.question_type,
-        paragraph_text: editTarget.question_type === "paragraph_mcq" ? editTarget.paragraph_text : undefined,
+        paragraph_text: editTarget.question_type === "paragraph_mcq" ? editTarget.paragraph_text?.trim() : undefined,
         marks: Number(editTarget.marks),
         order: Number(editTarget.order),
         choices: ["mcq", "paragraph_mcq", "true_false"].includes(editTarget.question_type) ? editTarget.choices : [],
@@ -253,7 +356,7 @@ export default function SubjectQuestionBankPage() {
               <ChevronLeft className="w-4 h-4 mr-2" /> Back
             </Button>
             {canManage && (
-              <Button onClick={() => { setDrafts([blankQuestion()]); setAddOpen(true); }}
+              <Button onClick={() => { setDrafts([blankQuestion()]); setAddErrors({}); setAddOpen(true); }}
                 className="bg-primary hover:bg-primary/90 text-primary-foreground gap-1.5">
                 <Plus className="w-4 h-4" /> Add Questions
               </Button>
@@ -312,7 +415,7 @@ export default function SubjectQuestionBankPage() {
                     </div>
                     {canManage && (
                       <div className="flex items-center gap-1 opacity-0 group-hover:opacity-100 transition-opacity shrink-0">
-                        <Button variant="ghost" size="icon" className="w-8 h-8 hover:bg-primary/10 hover:text-primary" onClick={() => { setEditTarget(q); setEditOpen(true); }}>
+                        <Button variant="ghost" size="icon" className="w-8 h-8 hover:bg-primary/10 hover:text-primary" onClick={() => { setEditTarget(q); setEditErrors({}); setEditOpen(true); }}>
                           <Pencil className="w-4 h-4" />
                         </Button>
                         <Button variant="ghost" size="icon" className="w-8 h-8 hover:bg-destructive/10 hover:text-destructive" onClick={() => setDeleteTarget(q)}>
@@ -370,7 +473,7 @@ export default function SubjectQuestionBankPage() {
                         </div>
                         {canManage && (
                           <div className="flex items-center gap-1 opacity-0 group-hover/sub:opacity-100 transition-opacity shrink-0">
-                            <Button variant="ghost" size="icon" className="w-8 h-8 hover:bg-primary/10 hover:text-primary" onClick={() => { setEditTarget(q); setEditOpen(true); }}>
+                            <Button variant="ghost" size="icon" className="w-8 h-8 hover:bg-primary/10 hover:text-primary" onClick={() => { setEditTarget(q); setEditErrors({}); setEditOpen(true); }}>
                               <Pencil className="w-4 h-4" />
                             </Button>
                             <Button variant="ghost" size="icon" className="w-8 h-8 hover:bg-destructive/10 hover:text-destructive" onClick={() => setDeleteTarget(q)}>
@@ -389,7 +492,7 @@ export default function SubjectQuestionBankPage() {
       </div>
 
       {/* Add Questions Dialog */}
-      <Dialog open={addOpen} onOpenChange={o => setAddOpen(o)}>
+      <Dialog open={addOpen} onOpenChange={o => { setAddOpen(o); if (!o) setAddErrors({}); }}>
         <DialogContent className="sm:max-w-3xl max-h-[85vh] overflow-y-auto">
           <DialogHeader>
             <DialogTitle className="font-heading">Add Questions to Bank</DialogTitle>
@@ -410,11 +513,14 @@ export default function SubjectQuestionBankPage() {
                   <div>
                     <Label className="text-xs font-semibold">Question Text *</Label>
                     <Textarea
+                      maxLength={2000}
                       value={draft.question_text}
                       onChange={e => updateDraft(idx, "question_text", e.target.value)}
-                      rows={2} className="text-sm resize-none mt-1 focus:ring-primary/20"
+                      rows={2}
+                      className={errorInputClass(Boolean(addErrors[`d-${idx}-question_text`]), "text-sm resize-none mt-1 focus:ring-primary/20")}
                       placeholder="Enter the question..."
                     />
+                    <FieldError message={addErrors[`d-${idx}-question_text`]} />
                   </div>
                 )}
 
@@ -433,12 +539,29 @@ export default function SubjectQuestionBankPage() {
                   {draft.question_type !== "paragraph_mcq" && (
                     <>
                       <div>
-                        <Label className="text-xs font-semibold">Marks</Label>
-                        <Input type="number" min="0" value={draft.marks} onChange={e => updateDraft(idx, "marks", e.target.value)} className="h-9 text-sm mt-1 focus:ring-primary/20" />
+                        <Label className="text-xs font-semibold">Marks *</Label>
+                        <Input
+                          type="number"
+                          min="0.5"
+                          max="500"
+                          step="0.5"
+                          value={draft.marks}
+                          onChange={e => updateDraft(idx, "marks", sanitizeDecimal(e.target.value, 2))}
+                          className={errorInputClass(Boolean(addErrors[`d-${idx}-marks`]), "h-9 text-sm mt-1 focus:ring-primary/20")}
+                        />
+                        <FieldError message={addErrors[`d-${idx}-marks`]} />
                       </div>
                       <div>
-                        <Label className="text-xs font-semibold">Order</Label>
-                        <Input type="number" min="0" value={draft.order} onChange={e => updateDraft(idx, "order", e.target.value)} className="h-9 text-sm mt-1 focus:ring-primary/20" />
+                        <Label className="text-xs font-semibold">Order *</Label>
+                        <Input
+                          type="number"
+                          min="1"
+                          max="1000"
+                          value={draft.order}
+                          onChange={e => updateDraft(idx, "order", sanitizeDigits(e.target.value, 4))}
+                          className={errorInputClass(Boolean(addErrors[`d-${idx}-order`]), "h-9 text-sm mt-1 focus:ring-primary/20")}
+                        />
+                        <FieldError message={addErrors[`d-${idx}-order`]} />
                       </div>
                     </>
                   )}
@@ -449,11 +572,14 @@ export default function SubjectQuestionBankPage() {
                     <div>
                       <Label className="text-xs font-semibold">Paragraph Text *</Label>
                       <Textarea
+                        maxLength={4000}
                         value={draft.paragraph_text}
                         onChange={e => updateDraft(idx, "paragraph_text", e.target.value)}
-                        rows={3} className="text-sm resize-none mt-1 focus:ring-primary/20"
+                        rows={3}
+                        className={errorInputClass(Boolean(addErrors[`d-${idx}-paragraph_text`]), "text-sm resize-none mt-1 focus:ring-primary/20")}
                         placeholder="Enter the paragraph for comprehension..."
                       />
+                      <FieldError message={addErrors[`d-${idx}-paragraph_text`]} />
                     </div>
                     <div className="space-y-3 bg-white p-4 rounded-lg border border-border shadow-sm">
                       <Label className="text-xs font-bold text-primary uppercase tracking-wider block mb-2">Internal Questions</Label>
@@ -469,16 +595,39 @@ export default function SubjectQuestionBankPage() {
                           </div>
                           <div>
                             <Label className="text-xs font-semibold">Question Text *</Label>
-                            <Input value={sq.question_text} onChange={e => updateSubQuestion(idx, si, "question_text", e.target.value)} className="h-8 text-sm mt-1 focus:ring-primary/20" />
+                            <Input
+                              maxLength={2000}
+                              value={sq.question_text}
+                              onChange={e => updateSubQuestion(idx, si, "question_text", e.target.value)}
+                              className={errorInputClass(Boolean(addErrors[`d-${idx}-sq-${si}-question_text`]), "h-8 text-sm mt-1 focus:ring-primary/20")}
+                            />
+                            <FieldError message={addErrors[`d-${idx}-sq-${si}-question_text`]} />
                           </div>
                           <div className="grid grid-cols-2 gap-3">
                             <div>
-                              <Label className="text-xs font-semibold">Marks</Label>
-                              <Input type="number" min="0" value={sq.marks} onChange={e => updateSubQuestion(idx, si, "marks", e.target.value)} className="h-8 text-sm mt-1 focus:ring-primary/20" />
+                              <Label className="text-xs font-semibold">Marks *</Label>
+                              <Input
+                                type="number"
+                                min="0.5"
+                                max="500"
+                                step="0.5"
+                                value={sq.marks}
+                                onChange={e => updateSubQuestion(idx, si, "marks", sanitizeDecimal(e.target.value, 2))}
+                                className={errorInputClass(Boolean(addErrors[`d-${idx}-sq-${si}-marks`]), "h-8 text-sm mt-1 focus:ring-primary/20")}
+                              />
+                              <FieldError message={addErrors[`d-${idx}-sq-${si}-marks`]} />
                             </div>
                             <div>
-                              <Label className="text-xs font-semibold">Order</Label>
-                              <Input type="number" min="0" value={sq.order} onChange={e => updateSubQuestion(idx, si, "order", e.target.value)} className="h-8 text-sm mt-1 focus:ring-primary/20" />
+                              <Label className="text-xs font-semibold">Order *</Label>
+                              <Input
+                                type="number"
+                                min="1"
+                                max="1000"
+                                value={sq.order}
+                                onChange={e => updateSubQuestion(idx, si, "order", sanitizeDigits(e.target.value, 4))}
+                                className={errorInputClass(Boolean(addErrors[`d-${idx}-sq-${si}-order`]), "h-8 text-sm mt-1 focus:ring-primary/20")}
+                              />
+                              <FieldError message={addErrors[`d-${idx}-sq-${si}-order`]} />
                             </div>
                           </div>
                           <div className="space-y-2">
@@ -489,13 +638,15 @@ export default function SubjectQuestionBankPage() {
                                   className={`w-4 h-4 rounded-full border-2 shrink-0 transition-colors cursor-pointer
                                     ${choice.is_correct ? "bg-green-500 border-green-500" : "border-muted-foreground"}`} />
                                 <Input
+                                  maxLength={500}
                                   value={choice.text}
                                   onChange={e => updateSubChoice(idx, si, ci, "text", e.target.value)}
                                   placeholder={`Option ${String.fromCharCode(65 + ci)}`}
-                                  className="h-8 text-sm flex-1 focus:ring-primary/20"
+                                  className={errorInputClass(Boolean(addErrors[`d-${idx}-sq-${si}-choices`]), "h-8 text-sm flex-1 focus:ring-primary/20")}
                                 />
                               </div>
                             ))}
+                            <FieldError message={addErrors[`d-${idx}-sq-${si}-choices`]} />
                           </div>
                         </div>
                       ))}
@@ -515,13 +666,15 @@ export default function SubjectQuestionBankPage() {
                               className={`w-4 h-4 rounded-full border-2 shrink-0 transition-colors cursor-pointer
                                 ${choice.is_correct ? "bg-green-500 border-green-500" : "border-muted-foreground"}`} />
                             <Input
+                              maxLength={500}
                               value={choice.text}
                               onChange={e => updateChoice(idx, ci, "text", e.target.value)}
                               placeholder={draft.question_type === "true_false" ? (ci === 0 ? "True" : "False") : `Option ${String.fromCharCode(65 + ci)}`}
-                              className="h-9 text-sm flex-1 focus:ring-primary/20"
+                              className={errorInputClass(Boolean(addErrors[`d-${idx}-choices`]), "h-9 text-sm flex-1 focus:ring-primary/20")}
                             />
                           </div>
                         ))}
+                        <FieldError message={addErrors[`d-${idx}-choices`]} />
                       </div>
                     )}
                   </>
@@ -536,7 +689,7 @@ export default function SubjectQuestionBankPage() {
 
           <DialogFooter>
             <Button variant="outline" onClick={() => setAddOpen(false)} disabled={addLoading}>Cancel</Button>
-            <Button onClick={handleAddQuestions} disabled={addLoading || drafts.some(d => d.question_type === 'paragraph_mcq' ? (!d.paragraph_text.trim() || d.sub_questions.some(sq => !sq.question_text.trim())) : !d.question_text.trim())}
+            <Button onClick={handleAddQuestions} disabled={addLoading}
               className="bg-primary hover:bg-primary/90 text-primary-foreground min-w-[120px]">
               {addLoading ? "Saving…" : `Save ${drafts.length} Question${drafts.length > 1 ? "s" : ""}`}
             </Button>
@@ -545,7 +698,7 @@ export default function SubjectQuestionBankPage() {
       </Dialog>
 
       {/* Edit Question Dialog */}
-      <Dialog open={editOpen} onOpenChange={o => { setEditOpen(o); if (!o) setEditTarget(null); }}>
+      <Dialog open={editOpen} onOpenChange={o => { setEditOpen(o); if (!o) { setEditTarget(null); setEditErrors({}); } }}>
         <DialogContent className="sm:max-w-lg">
           <DialogHeader>
             <DialogTitle className="font-heading">Edit Question</DialogTitle>
@@ -553,36 +706,69 @@ export default function SubjectQuestionBankPage() {
           {editTarget && (
             <div className="space-y-4 py-2">
               <div>
-                <Label className="text-xs font-semibold">Question Text</Label>
+                <Label className="text-xs font-semibold">Question Text *</Label>
                 <Textarea
+                  maxLength={2000}
                   value={editTarget.question_text}
-                  onChange={e => setEditTarget(prev => prev ? { ...prev, question_text: e.target.value } : null)}
-                  rows={3} className="text-sm resize-none mt-1 focus:ring-primary/20"
+                  onChange={e => {
+                    setEditTarget(prev => prev ? { ...prev, question_text: e.target.value } : null);
+                    if (editErrors.question_text) setEditErrors(prev => ({ ...prev, question_text: undefined }));
+                  }}
+                  rows={3}
+                  className={errorInputClass(Boolean(editErrors.question_text), "text-sm resize-none mt-1 focus:ring-primary/20")}
                 />
+                <FieldError message={editErrors.question_text} />
               </div>
               
               {editTarget.question_type === "paragraph_mcq" && (
                 <div>
-                  <Label className="text-xs font-semibold">Paragraph Text</Label>
+                  <Label className="text-xs font-semibold">Paragraph Text *</Label>
                   <Textarea
+                    maxLength={4000}
                     value={editTarget.paragraph_text || ""}
-                    onChange={e => setEditTarget(prev => prev ? { ...prev, paragraph_text: e.target.value } : null)}
-                    rows={3} className="text-sm resize-none mt-1 focus:ring-primary/20"
+                    onChange={e => {
+                      setEditTarget(prev => prev ? { ...prev, paragraph_text: e.target.value } : null);
+                      if (editErrors.paragraph_text) setEditErrors(prev => ({ ...prev, paragraph_text: undefined }));
+                    }}
+                    rows={3}
+                    className={errorInputClass(Boolean(editErrors.paragraph_text), "text-sm resize-none mt-1 focus:ring-primary/20")}
                   />
+                  <FieldError message={editErrors.paragraph_text} />
                 </div>
               )}
               <div className="grid grid-cols-2 gap-3">
                 <div>
-                  <Label className="text-xs font-semibold">Marks</Label>
-                  <Input type="number" min="0" value={editTarget.marks}
-                    onChange={e => setEditTarget(prev => prev ? { ...prev, marks: Number(e.target.value) } : null)}
-                    className="h-9 text-sm mt-1 focus:ring-primary/20" />
+                  <Label className="text-xs font-semibold">Marks *</Label>
+                  <Input
+                    type="number"
+                    min="0.5"
+                    max="500"
+                    step="0.5"
+                    value={editTarget.marks}
+                    onChange={e => {
+                      const val = sanitizeDecimal(e.target.value, 2);
+                      setEditTarget(prev => prev ? { ...prev, marks: val as any } : null);
+                      if (editErrors.marks) setEditErrors(prev => ({ ...prev, marks: undefined }));
+                    }}
+                    className={errorInputClass(Boolean(editErrors.marks), "h-9 text-sm mt-1 focus:ring-primary/20")}
+                  />
+                  <FieldError message={editErrors.marks} />
                 </div>
                 <div>
-                  <Label className="text-xs font-semibold">Order</Label>
-                  <Input type="number" min="0" value={editTarget.order}
-                    onChange={e => setEditTarget(prev => prev ? { ...prev, order: Number(e.target.value) } : null)}
-                    className="h-9 text-sm mt-1 focus:ring-primary/20" />
+                  <Label className="text-xs font-semibold">Order *</Label>
+                  <Input
+                    type="number"
+                    min="1"
+                    max="1000"
+                    value={editTarget.order}
+                    onChange={e => {
+                      const val = sanitizeDigits(e.target.value, 4);
+                      setEditTarget(prev => prev ? { ...prev, order: val === "" ? 0 : Number(val) } : null);
+                      if (editErrors.order) setEditErrors(prev => ({ ...prev, order: undefined }));
+                    }}
+                    className={errorInputClass(Boolean(editErrors.order), "h-9 text-sm mt-1 focus:ring-primary/20")}
+                  />
+                  <FieldError message={editErrors.order} />
                 </div>
               </div>
               {["mcq", "paragraph_mcq", "true_false"].includes(editTarget.question_type) && (
@@ -591,19 +777,28 @@ export default function SubjectQuestionBankPage() {
                   {editTarget.choices?.map((c, ci) => (
                     <div key={ci} className="flex items-center gap-3">
                       <button type="button"
-                        onClick={() => setEditTarget(prev => prev ? {
-                          ...prev, choices: prev.choices.map((ch, i) => ({ ...ch, is_correct: i === ci }))
-                        } : null)}
+                        onClick={() => {
+                          setEditTarget(prev => prev ? {
+                            ...prev, choices: prev.choices.map((ch, i) => ({ ...ch, is_correct: i === ci }))
+                          } : null);
+                          if (editErrors.choices) setEditErrors(prev => ({ ...prev, choices: undefined }));
+                        }}
                         className={`w-4 h-4 rounded-full border-2 shrink-0 transition-colors cursor-pointer
                           ${c.is_correct ? "bg-green-500 border-green-500" : "border-muted-foreground"}`} />
-                      <Input value={c.text || c.choice_text}
-                        onChange={e => setEditTarget(prev => prev ? {
-                          ...prev, choices: prev.choices.map((ch, i) => i === ci ? { ...ch, text: e.target.value, choice_text: e.target.value } : ch)
-                        } : null)}
-                        className="h-8 text-sm flex-1 focus:ring-primary/20"
+                      <Input
+                        maxLength={500}
+                        value={c.text || c.choice_text}
+                        onChange={e => {
+                          setEditTarget(prev => prev ? {
+                            ...prev, choices: prev.choices.map((ch, i) => i === ci ? { ...ch, text: e.target.value, choice_text: e.target.value } : ch)
+                          } : null);
+                          if (editErrors.choices) setEditErrors(prev => ({ ...prev, choices: undefined }));
+                        }}
+                        className={errorInputClass(Boolean(editErrors.choices), "h-8 text-sm flex-1 focus:ring-primary/20")}
                       />
                     </div>
                   ))}
+                  <FieldError message={editErrors.choices} />
                 </div>
               )}
             </div>

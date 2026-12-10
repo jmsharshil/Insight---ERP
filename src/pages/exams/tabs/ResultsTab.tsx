@@ -16,6 +16,13 @@ import { Select, SelectContent, SelectItem, SelectTrigger, SelectValue } from "@
 import { motion } from "framer-motion";
 import ConfirmDialog from "@/components/common/ConfirmDialog";
 import { downloadCsv } from "@/lib/exportUtils";
+import { FieldError, errorInputClass } from "@/components/common/FieldError";
+import {
+  FieldErrors,
+  validateRequired,
+  hasErrors,
+  firstError,
+} from "@/utils/formValidation";
 
 interface ResultsTabProps {
   exam: Exam;
@@ -48,6 +55,8 @@ export default function ResultsTab({ exam }: ResultsTabProps) {
   const [recheckActionLoading, setRecheckActionLoading] = useState(false);
   const [checkers, setCheckers] = useState<any[]>([]);
   const [checkersLoading, setCheckersLoading] = useState(false);
+  const [recheckErrors, setRecheckErrors] = useState<FieldErrors<"reason">>({});
+  const [recheckActionErrors, setRecheckActionErrors] = useState<FieldErrors<"action" | "new_checker_id" | "reason">>({});
 
   const isAdmin   = user && ["super_admin", "branch_manager", "admin", "admin_senior_executive", "counsellor", "telecaller"].includes(user.role ?? "");
   const isFaculty = user?.role === "faculty";
@@ -184,13 +193,17 @@ export default function ResultsTab({ exam }: ResultsTabProps) {
   };
 
   const handleSubmitRecheck = () => {
-    if (!recheckForm.reason) {
-      toast.error("Reason is required.");
+    const errors: FieldErrors<"reason"> = {
+      reason: validateRequired(recheckForm.reason, "Reason for recheck"),
+    };
+    if (hasErrors(errors)) {
+      setRecheckErrors(errors);
+      toast.error(firstError(errors) || "Please fix validation errors.");
       return;
     }
     
     const formData = new FormData();
-    formData.append("reason", recheckForm.reason);
+    formData.append("reason", recheckForm.reason.trim());
     if (recheckForm.file) {
       formData.append("uploaded_marksheet", recheckForm.file);
     }
@@ -216,16 +229,20 @@ export default function ResultsTab({ exam }: ResultsTabProps) {
   };
 
   const handleActionRecheck = () => {
-    if (!recheckActionForm.action) {
-      toast.error("Please select an action.");
-      return;
-    }
-    if (recheckActionForm.action === "approve" && !recheckActionForm.new_checker_id) {
-      toast.error("New Checker ID is required for approval.");
-      return;
-    }
-    if (recheckActionForm.action === "reject" && !recheckActionForm.reason) {
-      toast.error("Reason is required for rejection.");
+    const errors: FieldErrors<"action" | "new_checker_id" | "reason"> = {
+      action: validateRequired(recheckActionForm.action, "Action"),
+      new_checker_id:
+        recheckActionForm.action === "approve"
+          ? validateRequired(recheckActionForm.new_checker_id, "Paper checker")
+          : undefined,
+      reason:
+        recheckActionForm.action === "reject"
+          ? validateRequired(recheckActionForm.reason, "Reason for rejection")
+          : undefined,
+    };
+    if (hasErrors(errors)) {
+      setRecheckActionErrors(errors);
+      toast.error(firstError(errors) || "Please fix validation errors.");
       return;
     }
 
@@ -235,7 +252,7 @@ export default function ResultsTab({ exam }: ResultsTabProps) {
       endPoint: API.EXAMS.RECHECK_REQUEST_ACTION(exam.id, recheckActionModal.id),
       body: {
         action: recheckActionForm.action,
-        ...(recheckActionForm.action === "approve" ? { new_checker_id: recheckActionForm.new_checker_id } : { reason: recheckActionForm.reason })
+        ...(recheckActionForm.action === "approve" ? { new_checker_id: recheckActionForm.new_checker_id } : { reason: recheckActionForm.reason.trim() })
       },
       auth: true,
       setLoading: (v: boolean) => setRecheckActionLoading(v),
@@ -479,6 +496,7 @@ export default function ResultsTab({ exam }: ResultsTabProps) {
                               className="h-8 text-xs"
                               onClick={() => {
                                 setRecheckActionModal(req);
+                                setRecheckActionErrors({});
                                 setRecheckActionForm({ action: "", reason: "", new_checker_id: "" });
                               }}
                             >
@@ -663,7 +681,7 @@ export default function ResultsTab({ exam }: ResultsTabProps) {
                      variant="outline"
                      size="sm"
                      className="h-8 gap-1.5 text-blue-700 border-blue-300 hover:bg-blue-100"
-                     onClick={() => setRecheckModal(true)}
+                     onClick={() => { setRecheckErrors({}); setRecheckModal(true); }}
                    >
                      <HelpCircle className="w-3.5 h-3.5" />
                      Request Recheck
@@ -719,7 +737,7 @@ export default function ResultsTab({ exam }: ResultsTabProps) {
       />
 
       {/* Submit Recheck Dialog (Student) */}
-      <Dialog open={recheckModal} onOpenChange={setRecheckModal}>
+      <Dialog open={recheckModal} onOpenChange={(o) => { setRecheckModal(o); if (!o) setRecheckErrors({}); }}>
         <DialogContent className="sm:max-w-md">
           <DialogHeader>
             <DialogTitle className="font-heading">Request Recheck</DialogTitle>
@@ -728,12 +746,17 @@ export default function ResultsTab({ exam }: ResultsTabProps) {
             <div>
               <Label className="text-xs font-semibold">Reason for Recheck *</Label>
               <Textarea
+                maxLength={1000}
                 value={recheckForm.reason}
-                onChange={(e) => setRecheckForm({ ...recheckForm, reason: e.target.value })}
-                className="text-sm resize-none mt-1"
+                onChange={(e) => {
+                  setRecheckForm({ ...recheckForm, reason: e.target.value });
+                  if (recheckErrors.reason) setRecheckErrors({});
+                }}
+                className={errorInputClass(Boolean(recheckErrors.reason), "text-sm resize-none mt-1")}
                 rows={3}
                 placeholder="Describe the discrepancy..."
               />
+              <FieldError message={recheckErrors.reason} />
             </div>
             <div>
               <Label className="text-xs font-semibold flex items-center gap-2">
@@ -753,7 +776,7 @@ export default function ResultsTab({ exam }: ResultsTabProps) {
             </Button>
             <Button
               onClick={handleSubmitRecheck}
-              disabled={recheckSubmitLoading || !recheckForm.reason}
+              disabled={recheckSubmitLoading}
               className="bg-primary hover:bg-primary/90 text-primary-foreground gap-2"
             >
               {recheckSubmitLoading ? "Submitting…" : <><Upload className="w-4 h-4" /> Submit</>}
@@ -763,7 +786,7 @@ export default function ResultsTab({ exam }: ResultsTabProps) {
       </Dialog>
 
       {/* Action Recheck Dialog (Admin) */}
-      <Dialog open={!!recheckActionModal} onOpenChange={(o) => !o && setRecheckActionModal(null)}>
+      <Dialog open={!!recheckActionModal} onOpenChange={(o) => { if (!o) { setRecheckActionModal(null); setRecheckActionErrors({}); } }}>
         <DialogContent className="sm:max-w-md">
           <DialogHeader>
             <DialogTitle className="font-heading">Review Recheck Request</DialogTitle>
@@ -777,9 +800,12 @@ export default function ResultsTab({ exam }: ResultsTabProps) {
               <Label className="text-xs font-semibold">Action *</Label>
               <Select
                 value={recheckActionForm.action}
-                onValueChange={(val) => setRecheckActionForm({ action: val, reason: "", new_checker_id: "" })}
+                onValueChange={(val) => {
+                  setRecheckActionForm({ action: val, reason: "", new_checker_id: "" });
+                  setRecheckActionErrors({});
+                }}
               >
-                <SelectTrigger className="mt-1 h-9 text-sm">
+                <SelectTrigger className={errorInputClass(Boolean(recheckActionErrors.action), "mt-1 h-9 text-sm")}>
                   <SelectValue placeholder="Select action" />
                 </SelectTrigger>
                 <SelectContent>
@@ -787,6 +813,7 @@ export default function ResultsTab({ exam }: ResultsTabProps) {
                   <SelectItem value="reject">Reject</SelectItem>
                 </SelectContent>
               </Select>
+              <FieldError message={recheckActionErrors.action} />
             </div>
 
             {recheckActionForm.action === "approve" && (
@@ -794,9 +821,12 @@ export default function ResultsTab({ exam }: ResultsTabProps) {
                 <Label className="text-xs font-semibold">Assign to New Checker *</Label>
                 <Select
                   value={recheckActionForm.new_checker_id}
-                  onValueChange={(val) => setRecheckActionForm({ ...recheckActionForm, new_checker_id: val })}
+                  onValueChange={(val) => {
+                    setRecheckActionForm({ ...recheckActionForm, new_checker_id: val });
+                    if (recheckActionErrors.new_checker_id) setRecheckActionErrors((prev) => ({ ...prev, new_checker_id: undefined }));
+                  }}
                 >
-                  <SelectTrigger className="mt-1 h-9 text-sm">
+                  <SelectTrigger className={errorInputClass(Boolean(recheckActionErrors.new_checker_id), "mt-1 h-9 text-sm")}>
                     <SelectValue placeholder={checkersLoading ? "Loading checkers..." : "Select paper checker"} />
                   </SelectTrigger>
                   <SelectContent>
@@ -810,6 +840,7 @@ export default function ResultsTab({ exam }: ResultsTabProps) {
                     ))}
                   </SelectContent>
                 </Select>
+                <FieldError message={recheckActionErrors.new_checker_id} />
               </div>
             )}
 
@@ -817,12 +848,17 @@ export default function ResultsTab({ exam }: ResultsTabProps) {
               <div>
                 <Label className="text-xs font-semibold">Reason for Rejection *</Label>
                 <Textarea
+                  maxLength={500}
                   value={recheckActionForm.reason}
-                  onChange={(e) => setRecheckActionForm({ ...recheckActionForm, reason: e.target.value })}
-                  className="text-sm resize-none mt-1"
+                  onChange={(e) => {
+                    setRecheckActionForm({ ...recheckActionForm, reason: e.target.value });
+                    if (recheckActionErrors.reason) setRecheckActionErrors((prev) => ({ ...prev, reason: undefined }));
+                  }}
+                  className={errorInputClass(Boolean(recheckActionErrors.reason), "text-sm resize-none mt-1")}
                   rows={2}
                   placeholder="e.g. Insufficient evidence..."
                 />
+                <FieldError message={recheckActionErrors.reason} />
               </div>
             )}
           </div>
@@ -832,7 +868,7 @@ export default function ResultsTab({ exam }: ResultsTabProps) {
             </Button>
             <Button
               onClick={handleActionRecheck}
-              disabled={recheckActionLoading || !recheckActionForm.action}
+              disabled={recheckActionLoading}
               className="bg-primary hover:bg-primary/90 text-primary-foreground"
             >
               {recheckActionLoading ? "Processing…" : "Submit"}

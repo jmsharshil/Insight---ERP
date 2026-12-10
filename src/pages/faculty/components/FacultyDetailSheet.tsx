@@ -29,6 +29,23 @@ import {
   normalizeWeeklySchedule,
   createDefaultWeeklySchedule,
 } from "@/utils/schedule";
+import {
+  type FieldErrors,
+  sanitizePhone,
+  sanitizePan,
+  sanitizeIfsc,
+  sanitizeDigits,
+  validateRequired,
+  validateEmail,
+  validatePhone,
+  validatePan,
+  validateIfsc,
+  validateNonNegativeNumber,
+  cleanErrors,
+  hasErrors,
+  firstError,
+} from "@/utils/formValidation";
+import { FieldError, errorInputClass } from "@/components/common/FieldError";
 
 const FACULTY_LEVELS = [
   { value: "executive", label: "Executive" },
@@ -61,6 +78,7 @@ export default function FacultyDetailSheet({
 
   const [isEditing, setIsEditing] = useState(false);
   const [updateLoading, setUpdateLoading] = useState(false);
+  const [fieldErrors, setFieldErrors] = useState<FieldErrors>({});
 
   const [editForm, setEditForm] = useState({
     full_name: "",
@@ -108,6 +126,7 @@ export default function FacultyDetailSheet({
     }
     if (!open) {
       setIsEditing(false);
+      setFieldErrors({});
       dispatch(setSelectedFaculty(null));
     }
   }, [open, facultyId]);
@@ -150,6 +169,36 @@ export default function FacultyDetailSheet({
 
   const handleUpdate = () => {
     if (!selectedFaculty) return;
+    const bankAcc = editForm.bank_account.trim();
+    const errors = cleanErrors({
+      full_name: validateRequired(editForm.full_name, "Full name"),
+      email: validateEmail(editForm.email, true, "Email"),
+      phone: validatePhone(editForm.phone, true, "Phone number"),
+      salary:
+        editForm.employment_type === "full_time"
+          ? validateNonNegativeNumber(editForm.salary, false, "Salary")
+          : undefined,
+      hourly_rate:
+        editForm.employment_type === "part_time" || editForm.employment_type === "visiting"
+          ? validateNonNegativeNumber(editForm.hourly_rate, false, "Hourly rate")
+          : undefined,
+      session_hours:
+        editForm.employment_type === "part_time" || editForm.employment_type === "visiting"
+          ? validateNonNegativeNumber(editForm.session_hours, false, "Session hours")
+          : undefined,
+      bank_account:
+        bankAcc && !/^\d{9,20}$/.test(bankAcc)
+          ? "Bank account number must be 9 to 20 digits."
+          : undefined,
+      ifsc_code: validateIfsc(editForm.ifsc_code, false),
+      pan_number: validatePan(editForm.pan_number, false),
+    });
+    if (hasErrors(errors)) {
+      setFieldErrors(errors);
+      toast.error(firstError(errors) || "Please fix the highlighted errors.");
+      return;
+    }
+    setFieldErrors({});
     setUpdateLoading(true);
     dispatch({
       type: facultyAction.UPDATE_FACULTY,
@@ -203,7 +252,7 @@ export default function FacultyDetailSheet({
                 : selectedFaculty?.full_name || "Faculty Details"}
           </SheetTitle>
           {selectedFaculty && !isEditing && !selectedFacultyLoading && (
-            <Button variant="outline" size="sm" onClick={() => setIsEditing(true)}>
+            <Button variant="outline" size="sm" onClick={() => { setFieldErrors({}); setIsEditing(true); }}>
               <Pencil className="w-4 h-4 mr-2" /> Edit
             </Button>
           )}
@@ -223,23 +272,42 @@ export default function FacultyDetailSheet({
                   <div className="space-y-1">
                     <Label>Full Name</Label>
                     <Input
+                      maxLength={100}
                       value={editForm.full_name}
-                      onChange={(e) => setEditForm((f) => ({ ...f, full_name: e.target.value }))}
+                      onChange={(e) => {
+                        setEditForm((f) => ({ ...f, full_name: e.target.value }));
+                        setFieldErrors((err) => ({ ...err, full_name: undefined }));
+                      }}
+                      className={errorInputClass(Boolean(fieldErrors.full_name))}
                     />
+                    <FieldError message={fieldErrors.full_name} />
                   </div>
                   <div className="space-y-1">
                     <Label>Email</Label>
                     <Input
+                      type="email"
+                      maxLength={150}
                       value={editForm.email}
-                      onChange={(e) => setEditForm((f) => ({ ...f, email: e.target.value }))}
+                      onChange={(e) => {
+                        setEditForm((f) => ({ ...f, email: e.target.value }));
+                        setFieldErrors((err) => ({ ...err, email: undefined }));
+                      }}
+                      className={errorInputClass(Boolean(fieldErrors.email))}
                     />
+                    <FieldError message={fieldErrors.email} />
                   </div>
                   <div className="space-y-1">
                     <Label>Phone</Label>
                     <Input
+                      maxLength={10}
                       value={editForm.phone}
-                      onChange={(e) => setEditForm((f) => ({ ...f, phone: e.target.value }))}
+                      onChange={(e) => {
+                        setEditForm((f) => ({ ...f, phone: sanitizePhone(e.target.value) }));
+                        setFieldErrors((err) => ({ ...err, phone: undefined }));
+                      }}
+                      className={errorInputClass(Boolean(fieldErrors.phone))}
                     />
+                    <FieldError message={fieldErrors.phone} />
                   </div>
                   <div className="space-y-1">
                     <Label>Status</Label>
@@ -293,13 +361,16 @@ export default function FacultyDetailSheet({
                       <Input
                         type="number" min="0"
                         value={editForm.salary}
-                        onChange={(e) =>
+                        onChange={(e) => {
                           setEditForm((f) => ({
                             ...f,
                             salary: parseFloat(e.target.value) || 0,
-                          }))
-                        }
+                          }));
+                          setFieldErrors((err) => ({ ...err, salary: undefined }));
+                        }}
+                        className={errorInputClass(Boolean(fieldErrors.salary))}
                       />
+                      <FieldError message={fieldErrors.salary} />
                     </div>
                   )}
                   {(editForm.employment_type === "part_time" ||
@@ -310,26 +381,32 @@ export default function FacultyDetailSheet({
                         <Input
                           type="number" min="0"
                           value={editForm.hourly_rate}
-                          onChange={(e) =>
+                          onChange={(e) => {
                             setEditForm((f) => ({
                               ...f,
                               hourly_rate: parseFloat(e.target.value) || 0,
-                            }))
-                          }
+                            }));
+                            setFieldErrors((err) => ({ ...err, hourly_rate: undefined }));
+                          }}
+                          className={errorInputClass(Boolean(fieldErrors.hourly_rate))}
                         />
+                        <FieldError message={fieldErrors.hourly_rate} />
                       </div>
                       <div className="space-y-1">
                         <Label>Session Hours</Label>
                         <Input
                           type="number" min="0"
                           value={editForm.session_hours}
-                          onChange={(e) =>
+                          onChange={(e) => {
                             setEditForm((f) => ({
                               ...f,
                               session_hours: parseFloat(e.target.value) || 0,
-                            }))
-                          }
+                            }));
+                            setFieldErrors((err) => ({ ...err, session_hours: undefined }));
+                          }}
+                          className={errorInputClass(Boolean(fieldErrors.session_hours))}
                         />
+                        <FieldError message={fieldErrors.session_hours} />
                       </div>
                     </>
                   )}
@@ -369,6 +446,7 @@ export default function FacultyDetailSheet({
                   <div className="space-y-1 col-span-2 md:col-span-1">
                     <Label>Qualification</Label>
                     <Input
+                      maxLength={120}
                       value={editForm.qualification}
                       onChange={(e) =>
                         setEditForm((f) => ({ ...f, qualification: e.target.value }))
@@ -399,28 +477,46 @@ export default function FacultyDetailSheet({
                   <div className="space-y-1">
                     <Label>Bank Account</Label>
                     <Input
+                      maxLength={20}
                       value={editForm.bank_account}
-                      onChange={(e) => setEditForm((f) => ({ ...f, bank_account: e.target.value }))}
+                      onChange={(e) => {
+                        setEditForm((f) => ({ ...f, bank_account: sanitizeDigits(e.target.value, 20) }));
+                        setFieldErrors((err) => ({ ...err, bank_account: undefined }));
+                      }}
+                      className={errorInputClass(Boolean(fieldErrors.bank_account))}
                     />
+                    <FieldError message={fieldErrors.bank_account} />
                   </div>
                   <div className="space-y-1">
                     <Label>IFSC Code</Label>
                     <Input
+                      maxLength={11}
                       value={editForm.ifsc_code}
-                      onChange={(e) => setEditForm((f) => ({ ...f, ifsc_code: e.target.value }))}
+                      onChange={(e) => {
+                        setEditForm((f) => ({ ...f, ifsc_code: sanitizeIfsc(e.target.value) }));
+                        setFieldErrors((err) => ({ ...err, ifsc_code: undefined }));
+                      }}
+                      className={errorInputClass(Boolean(fieldErrors.ifsc_code))}
                     />
+                    <FieldError message={fieldErrors.ifsc_code} />
                   </div>
                   <div className="space-y-1">
                     <Label>PAN Number</Label>
                     <Input
+                      maxLength={10}
                       value={editForm.pan_number}
-                      onChange={(e) => setEditForm((f) => ({ ...f, pan_number: e.target.value }))}
+                      onChange={(e) => {
+                        setEditForm((f) => ({ ...f, pan_number: sanitizePan(e.target.value) }));
+                        setFieldErrors((err) => ({ ...err, pan_number: undefined }));
+                      }}
+                      className={errorInputClass(Boolean(fieldErrors.pan_number))}
                     />
+                    <FieldError message={fieldErrors.pan_number} />
                   </div>
                 </div>
 
                 <div className="flex justify-end gap-2 pt-4">
-                  <Button variant="outline" onClick={() => setIsEditing(false)}>
+                  <Button variant="outline" onClick={() => { setIsEditing(false); setFieldErrors({}); }}>
                     Cancel
                   </Button>
                   <Button onClick={handleUpdate} disabled={updateLoading}>

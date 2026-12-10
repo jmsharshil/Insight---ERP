@@ -41,6 +41,21 @@ import {
 } from "lucide-react";
 
 import { THEME } from "@/config/theme";
+import { FieldError, errorInputClass } from "@/components/common/FieldError";
+import {
+  FieldErrors,
+  cleanErrors,
+  firstError,
+  hasErrors,
+  sanitizeDecimal,
+  sanitizePhone,
+  sanitizePincode,
+  validateEmail,
+  validatePercentage,
+  validatePhone,
+  validatePincode,
+  validateRequired,
+} from "@/utils/formValidation";
 
 /* ─── Theme constants ───────────────────────────────────────── */
 const T = {
@@ -119,6 +134,7 @@ export default function LeadsInquiryForm() {
   const [loading, setLoading] = useState(false);
   const [formType, setFormType] = useState<"contact" | "inquiry">("contact");
   const [submittedLeadId, setSubmittedLeadId] = useState<string | null>(null);
+  const [fieldErrors, setFieldErrors] = useState<FieldErrors<string>>({});
 
   // Fetch branches
   const {
@@ -187,7 +203,18 @@ export default function LeadsInquiryForm() {
     // Convert string inputs to uppercase except email and enum/dropdown select keys
     let processedValue = value;
     if (typeof value === "string") {
-      if (field === "email" || field === "email_parent") {
+      if (field === "phone_student" || field === "phone_father" || field === "phone_student_2") {
+        processedValue = sanitizePhone(value);
+      } else if (field === "pincode") {
+        processedValue = sanitizePincode(value);
+      } else if (
+        field === "tenth_percentage" ||
+        field === "tenth_percentile" ||
+        field === "twelfth_percentage" ||
+        field === "twelfth_percentile"
+      ) {
+        processedValue = sanitizeDecimal(value, 2);
+      } else if (field === "email" || field === "email_parent") {
         processedValue = value.toLowerCase();
       } else {
         const preserveCaseFields = [
@@ -217,6 +244,10 @@ export default function LeadsInquiryForm() {
       }
       return updated;
     });
+
+    if (fieldErrors[field]) {
+      setFieldErrors((prev) => ({ ...prev, [field]: undefined }));
+    }
   };
 
   useEffect(() => {
@@ -230,13 +261,18 @@ export default function LeadsInquiryForm() {
   const handleContactChange = (field: string, value: string | boolean) => {
     let processedValue = value;
     if (typeof value === "string") {
-      if (field === "email") {
+      if (field === "phone_student") {
+        processedValue = sanitizePhone(value);
+      } else if (field === "email") {
         processedValue = value.toLowerCase();
       } else if (field !== "course" && field !== "branch") {
         processedValue = value.toUpperCase();
       }
     }
     setContactData((prev) => ({ ...prev, [field]: processedValue }));
+    if (fieldErrors[field]) {
+      setFieldErrors((prev) => ({ ...prev, [field]: undefined }));
+    }
   };
 
   /* ──0 Submit ── */
@@ -244,56 +280,22 @@ export default function LeadsInquiryForm() {
     e.preventDefault();
 
     if (formType === "contact") {
-      if (!contactData.first_name.trim() || !contactData.phone_student.trim()) {
-        toast.error("Please fill in all compulsory fields marked with *");
+      const errors = cleanErrors({
+        first_name: validateRequired(contactData.first_name, "Full Name"),
+        phone_student: validatePhone(contactData.phone_student, true, "Student Phone"),
+        course: validateRequired(contactData.course, "Course"),
+      });
+      if (hasErrors(errors)) {
+        setFieldErrors(errors);
+        toast.error(firstError(errors) || "Please fill in all compulsory fields marked with *");
         return;
       }
+      setFieldErrors({});
     } else {
-      // Validate all compulsory details for enrollment/inquiry form
-      const compulsoryCheck: { key: keyof typeof inquiryData; label: string }[] = [
-        { key: "first_name", label: "First Name" },
-        { key: "surname", label: "Surname" },
-        { key: "father_name", label: "Father's Name" },
-        { key: "mother_name", label: "Mother's Name" },
-        { key: "dob", label: "Date of Birth" },
-        { key: "category", label: "Category" },
-        { key: "phone_student", label: "Student Phone" },
-        { key: "phone_father", label: "Father's Phone" },
-        { key: "email", label: "Student Email" },
-        { key: "email_parent", label: "Parent Email" },
-        { key: "street", label: "Street Address" },
-        { key: "city", label: "City" },
-        { key: "state", label: "State" },
-        { key: "pincode", label: "Pincode" },
-        { key: "country", label: "Country" },
-        { key: "qualification", label: "Current Qualification" },
-        { key: "tenth_board", label: "10th Board" },
-        { key: "tenth_medium", label: "10th Medium" },
-        { key: "tenth_school", label: "10th School Name" },
-        { key: "tenth_coaching", label: "10th Coaching Institute" },
-        { key: "tenth_percentage", label: "10th Percentage" },
-        { key: "tenth_percentile", label: "10th Percentile" },
-        { key: "twelfth_board", label: "12th Board" },
-        { key: "twelfth_medium", label: "12th Medium" },
-        { key: "twelfth_school", label: "12th School Name" },
-        { key: "twelfth_coaching", label: "12th Coaching Institute" },
-        { key: "reference", label: "How did you hear about us?" },
-        { key: "inquiry_date", label: "Inquiry Date" },
-        // { key: "location", label: "Location" },
-        // { key: "branch", label: "Branch" },
-      ];
-
-      for (const field of compulsoryCheck) {
-        const val = inquiryData[field.key];
-        if (val === undefined || val === null || String(val).trim() === "") {
-          toast.error(`Compulsory field missing: ${field.label}`);
-          return;
-        }
-      }
-
-      if (inquiryData.reference === "other" && !inquiryData.reference_name.trim()) {
-        toast.error("Please specify how you heard about us");
-        return;
+      const todayStr = new Date().toISOString().split("T")[0];
+      let dobErr = validateRequired(inquiryData.dob, "Date of Birth");
+      if (!dobErr && inquiryData.dob > todayStr) {
+        dobErr = "Date of Birth cannot be in the future.";
       }
 
       // Ensure Student Phone, Father Phone, and Mother Phone are distinct
@@ -301,18 +303,65 @@ export default function LeadsInquiryForm() {
       const cleanFather = inquiryData.phone_father.trim().replace(/\D/g, "");
       const cleanMother = inquiryData.phone_student_2.trim().replace(/\D/g, "");
 
-      if (cleanStudent && cleanFather && cleanStudent.slice(-10) === cleanFather.slice(-10)) {
-        toast.error("Father's phone number cannot be the same as Student's phone number.");
+      let fatherPhoneErr = validatePhone(inquiryData.phone_father, true, "Father's Phone");
+      if (!fatherPhoneErr && cleanStudent && cleanFather && cleanStudent.slice(-10) === cleanFather.slice(-10)) {
+        fatherPhoneErr = "Father's phone number cannot be the same as Student's phone number.";
+      }
+
+      let motherPhoneErr = validatePhone(inquiryData.phone_student_2, false, "Mother's Phone");
+      if (!motherPhoneErr && cleanStudent && cleanMother && cleanStudent.slice(-10) === cleanMother.slice(-10)) {
+        motherPhoneErr = "Mother's phone number cannot be the same as Student's phone number.";
+      } else if (!motherPhoneErr && cleanFather && cleanMother && cleanFather.slice(-10) === cleanMother.slice(-10)) {
+        motherPhoneErr = "Father's phone number and Mother's phone number cannot be the same.";
+      }
+
+      const errors = cleanErrors({
+        course: validateRequired(inquiryData.course, "Course"),
+        group_module: validateRequired(inquiryData.group_module, "Group Module"),
+        batch_attempt: validateRequired(inquiryData.batch_attempt, "Batch Attempt"),
+        first_name: validateRequired(inquiryData.first_name, "First Name"),
+        surname: validateRequired(inquiryData.surname, "Surname"),
+        father_name: validateRequired(inquiryData.father_name, "Father's Name"),
+        mother_name: validateRequired(inquiryData.mother_name, "Mother's Name"),
+        dob: dobErr,
+        category: validateRequired(inquiryData.category, "Category"),
+        phone_student: validatePhone(inquiryData.phone_student, true, "Student Phone"),
+        phone_father: fatherPhoneErr,
+        phone_student_2: motherPhoneErr,
+        email: validateEmail(inquiryData.email, true, "Student Email"),
+        email_parent: validateEmail(inquiryData.email_parent, true, "Parent Email"),
+        street: validateRequired(inquiryData.street, "Street Address"),
+        city: validateRequired(inquiryData.city, "City"),
+        state: validateRequired(inquiryData.state, "State"),
+        pincode: validatePincode(inquiryData.pincode, true),
+        country: validateRequired(inquiryData.country, "Country"),
+        qualification: validateRequired(inquiryData.qualification, "Current Qualification"),
+        tenth_board: validateRequired(inquiryData.tenth_board, "10th Board"),
+        tenth_medium: validateRequired(inquiryData.tenth_medium, "10th Medium"),
+        tenth_school: validateRequired(inquiryData.tenth_school, "10th School Name"),
+        tenth_coaching: validateRequired(inquiryData.tenth_coaching, "10th Coaching Institute"),
+        tenth_percentage: validatePercentage(inquiryData.tenth_percentage, true, "10th Percentage"),
+        tenth_percentile: validatePercentage(inquiryData.tenth_percentile, true, "10th Percentile"),
+        twelfth_board: validateRequired(inquiryData.twelfth_board, "12th Board"),
+        twelfth_medium: validateRequired(inquiryData.twelfth_medium, "12th Medium"),
+        twelfth_school: validateRequired(inquiryData.twelfth_school, "12th School Name"),
+        twelfth_coaching: validateRequired(inquiryData.twelfth_coaching, "12th Coaching Institute"),
+        twelfth_percentage: validatePercentage(inquiryData.twelfth_percentage, false, "12th Percentage"),
+        twelfth_percentile: validatePercentage(inquiryData.twelfth_percentile, false, "12th Percentile"),
+        reference: validateRequired(inquiryData.reference, "How did you hear about us?"),
+        reference_name:
+          inquiryData.reference === "other"
+            ? validateRequired(inquiryData.reference_name, "Reference details")
+            : undefined,
+        inquiry_date: validateRequired(inquiryData.inquiry_date, "Inquiry Date"),
+      });
+
+      if (hasErrors(errors)) {
+        setFieldErrors(errors);
+        toast.error(firstError(errors) || "Please fix the highlighted fields.");
         return;
       }
-      if (cleanStudent && cleanMother && cleanStudent.slice(-10) === cleanMother.slice(-10)) {
-        toast.error("Mother's phone number cannot be the same as Student's phone number.");
-        return;
-      }
-      if (cleanFather && cleanMother && cleanFather.slice(-10) === cleanMother.slice(-10)) {
-        toast.error("Father's phone number and Mother's phone number cannot be the same.");
-        return;
-      }
+      setFieldErrors({});
     }
 
     let payload: Record<string, unknown>;
@@ -597,7 +646,7 @@ export default function LeadsInquiryForm() {
           </p>
         </div>
 
-        <form onSubmit={handleSubmit} className="space-y-5 sm:space-y-6">
+        <form onSubmit={handleSubmit} noValidate className="space-y-5 sm:space-y-6">
           {/* ── Form Type Toggle ── */}
           <div
             className="rounded-2xl p-1.5 sm:p-2 flex gap-1.5 sm:gap-2"
@@ -613,7 +662,10 @@ export default function LeadsInquiryForm() {
                 <button
                   key={key}
                   type="button"
-                  onClick={() => setFormType(key)}
+                  onClick={() => {
+                    setFormType(key);
+                    setFieldErrors({});
+                  }}
                   className="flex-1 flex items-center justify-center gap-2 py-3 sm:py-3.5 rounded-xl text-xs sm:text-sm font-semibold transition-all duration-200"
                   style={{
                     background: active ? T.primary : "transparent",
@@ -643,12 +695,14 @@ export default function LeadsInquiryForm() {
                   </Label>
                   <Input
                     required
+                    maxLength={100}
                     value={contactData.first_name}
                     onChange={(e) => handleContactChange("first_name", e.target.value)}
-                    className="h-10 sm:h-11 text-sm uppercase"
+                    className={errorInputClass(Boolean(fieldErrors.first_name), "h-10 sm:h-11 text-sm uppercase")}
                     style={{ textTransform: "uppercase" }}
                     placeholder="e.g. ABC"
                   />
+                  <FieldError message={fieldErrors.first_name} />
                 </div>
 
                 <div className="space-y-1.5">
@@ -658,12 +712,15 @@ export default function LeadsInquiryForm() {
                   <Input
                     required
                     type="tel"
+                    inputMode="numeric"
+                    maxLength={10}
                     value={contactData.phone_student}
                     onChange={(e) => handleContactChange("phone_student", e.target.value)}
-                    className="h-10 sm:h-11 text-sm uppercase"
+                    className={errorInputClass(Boolean(fieldErrors.phone_student), "h-10 sm:h-11 text-sm uppercase")}
                     style={{ textTransform: "uppercase" }}
                     placeholder="e.g. 9974545456"
                   />
+                  <FieldError message={fieldErrors.phone_student} />
                 </div>
 
                 <div className="space-y-1.5">
@@ -674,7 +731,7 @@ export default function LeadsInquiryForm() {
                     value={contactData.course}
                     onValueChange={(val) => handleContactChange("course", val)}
                   >
-                    <SelectTrigger className="h-10 sm:h-11 text-sm">
+                    <SelectTrigger className={errorInputClass(Boolean(fieldErrors.course), "h-10 sm:h-11 text-sm")}>
                       <SelectValue />
                     </SelectTrigger>
                     <SelectContent>
@@ -683,6 +740,7 @@ export default function LeadsInquiryForm() {
                       <SelectItem value="cs_professional">CS Professional</SelectItem>
                     </SelectContent>
                   </Select>
+                  <FieldError message={fieldErrors.course} />
                 </div>
               </div>
             </SectionCard>
@@ -777,12 +835,14 @@ export default function LeadsInquiryForm() {
                     </Label>
                     <Input
                       required
+                      maxLength={100}
                       value={inquiryData.first_name}
                       onChange={(e) => handleInquiryChange("first_name", e.target.value)}
-                      className="h-10 sm:h-11 text-sm uppercase"
+                      className={errorInputClass(Boolean(fieldErrors.first_name), "h-10 sm:h-11 text-sm uppercase")}
                       style={{ textTransform: "uppercase" }}
                       placeholder="e.g. TULSI"
                     />
+                    <FieldError message={fieldErrors.first_name} />
                   </div>
                   <div className="space-y-1.5">
                     <Label className="text-xs sm:text-sm font-medium" style={{ color: T.text }}>
@@ -790,12 +850,14 @@ export default function LeadsInquiryForm() {
                     </Label>
                     <Input
                       required
+                      maxLength={100}
                       value={inquiryData.surname}
                       onChange={(e) => handleInquiryChange("surname", e.target.value)}
-                      className="h-10 sm:h-11 text-sm uppercase"
+                      className={errorInputClass(Boolean(fieldErrors.surname), "h-10 sm:h-11 text-sm uppercase")}
                       style={{ textTransform: "uppercase" }}
                       placeholder="e.g. KERAI"
                     />
+                    <FieldError message={fieldErrors.surname} />
                   </div>
                   <div className="space-y-1.5">
                     <Label className="text-xs sm:text-sm font-medium" style={{ color: T.text }}>
@@ -803,12 +865,14 @@ export default function LeadsInquiryForm() {
                     </Label>
                     <Input
                       required
+                      maxLength={100}
                       value={inquiryData.father_name}
                       onChange={(e) => handleInquiryChange("father_name", e.target.value)}
-                      className="h-10 sm:h-11 text-sm uppercase"
+                      className={errorInputClass(Boolean(fieldErrors.father_name), "h-10 sm:h-11 text-sm uppercase")}
                       style={{ textTransform: "uppercase" }}
                       placeholder="e.g. HARJI"
                     />
+                    <FieldError message={fieldErrors.father_name} />
                   </div>
                   <div className="space-y-1.5">
                     <Label className="text-xs sm:text-sm font-medium" style={{ color: T.text }}>
@@ -816,12 +880,14 @@ export default function LeadsInquiryForm() {
                     </Label>
                     <Input
                       required
+                      maxLength={100}
                       value={inquiryData.mother_name}
                       onChange={(e) => handleInquiryChange("mother_name", e.target.value)}
-                      className="h-10 sm:h-11 text-sm uppercase"
+                      className={errorInputClass(Boolean(fieldErrors.mother_name), "h-10 sm:h-11 text-sm uppercase")}
                       style={{ textTransform: "uppercase" }}
                       placeholder="e.g. JASHUBEN"
                     />
+                    <FieldError message={fieldErrors.mother_name} />
                   </div>
                   <div className="space-y-1.5">
                     <Label className="text-xs sm:text-sm font-medium" style={{ color: T.text }}>
@@ -830,10 +896,12 @@ export default function LeadsInquiryForm() {
                     <Input
                       required
                       type="date"
+                      max={new Date().toISOString().split("T")[0]}
                       value={inquiryData.dob}
                       onChange={(e) => handleInquiryChange("dob", e.target.value)}
-                      className="h-10 sm:h-11 text-sm uppercase"
+                      className={errorInputClass(Boolean(fieldErrors.dob), "h-10 sm:h-11 text-sm uppercase")}
                     />
+                    <FieldError message={fieldErrors.dob} />
                   </div>
                   <div className="space-y-1.5">
                     <Label className="text-xs sm:text-sm font-medium" style={{ color: T.text }}>
@@ -866,12 +934,15 @@ export default function LeadsInquiryForm() {
                       <Input
                         required
                         type="tel"
+                        inputMode="numeric"
+                        maxLength={10}
                         value={inquiryData.phone_student}
                         onChange={(e) => handleInquiryChange("phone_student", e.target.value)}
-                        className="h-10 sm:h-11 text-sm uppercase"
+                        className={errorInputClass(Boolean(fieldErrors.phone_student), "h-10 sm:h-11 text-sm uppercase")}
                         style={{ textTransform: "uppercase" }}
                         placeholder="e.g. 9974545456"
                       />
+                      <FieldError message={fieldErrors.phone_student} />
                     </div>
                     <div className="space-y-1.5">
                       <Label className="text-xs sm:text-sm font-medium" style={{ color: T.text }}>
@@ -880,12 +951,15 @@ export default function LeadsInquiryForm() {
                       <Input
                         required
                         type="tel"
+                        inputMode="numeric"
+                        maxLength={10}
                         value={inquiryData.phone_father}
                         onChange={(e) => handleInquiryChange("phone_father", e.target.value)}
-                        className="h-10 sm:h-11 text-sm uppercase"
+                        className={errorInputClass(Boolean(fieldErrors.phone_father), "h-10 sm:h-11 text-sm uppercase")}
                         style={{ textTransform: "uppercase" }}
                         placeholder="e.g. 7490021566"
                       />
+                      <FieldError message={fieldErrors.phone_father} />
                     </div>
                     <div className="space-y-1.5">
                       <Label className="text-xs sm:text-sm font-medium" style={{ color: T.text }}>
@@ -893,12 +967,15 @@ export default function LeadsInquiryForm() {
                       </Label>
                       <Input
                         type="tel"
+                        inputMode="numeric"
+                        maxLength={10}
                         value={inquiryData.phone_student_2}
                         onChange={(e) => handleInquiryChange("phone_student_2", e.target.value)}
-                        className="h-10 sm:h-11 text-sm uppercase"
+                        className={errorInputClass(Boolean(fieldErrors.phone_student_2), "h-10 sm:h-11 text-sm uppercase")}
                         style={{ textTransform: "uppercase" }}
                         placeholder="e.g. 9825012345"
                       />
+                      <FieldError message={fieldErrors.phone_student_2} />
                     </div>
                     <div className="space-y-1.5">
                       <Label className="text-xs sm:text-sm font-medium" style={{ color: T.text }}>
@@ -907,11 +984,13 @@ export default function LeadsInquiryForm() {
                       <Input
                         required
                         type="email"
+                        maxLength={150}
                         value={inquiryData.email}
                         onChange={(e) => handleInquiryChange("email", e.target.value)}
-                        className="h-10 sm:h-11 text-sm lowercase"
+                        className={errorInputClass(Boolean(fieldErrors.email), "h-10 sm:h-11 text-sm lowercase")}
                         placeholder="e.g. student@gmail.com"
                       />
+                      <FieldError message={fieldErrors.email} />
                     </div>
                     <div className="space-y-1.5">
                       <Label className="text-xs sm:text-sm font-medium" style={{ color: T.text }}>
@@ -920,11 +999,13 @@ export default function LeadsInquiryForm() {
                       <Input
                         required
                         type="email"
+                        maxLength={150}
                         value={inquiryData.email_parent}
                         onChange={(e) => handleInquiryChange("email_parent", e.target.value)}
-                        className="h-10 sm:h-11 text-sm lowercase"
+                        className={errorInputClass(Boolean(fieldErrors.email_parent), "h-10 sm:h-11 text-sm lowercase")}
                         placeholder="e.g. parent@gmail.com"
                       />
+                      <FieldError message={fieldErrors.email_parent} />
                     </div>
                   </div>
                 </div>
@@ -939,12 +1020,14 @@ export default function LeadsInquiryForm() {
                     </Label>
                     <Input
                       required
+                      maxLength={250}
                       value={inquiryData.street}
                       onChange={(e) => handleInquiryChange("street", e.target.value)}
-                      className="h-10 sm:h-11 text-sm uppercase"
+                      className={errorInputClass(Boolean(fieldErrors.street), "h-10 sm:h-11 text-sm uppercase")}
                       style={{ textTransform: "uppercase" }}
                       placeholder="e.g. 45, MAIN ROAD"
                     />
+                    <FieldError message={fieldErrors.street} />
                   </div>
                   <div className="space-y-1.5">
                     <Label className="text-xs sm:text-sm font-medium" style={{ color: T.text }}>
@@ -952,12 +1035,14 @@ export default function LeadsInquiryForm() {
                     </Label>
                     <Input
                       required
+                      maxLength={100}
                       value={inquiryData.city}
                       onChange={(e) => handleInquiryChange("city", e.target.value)}
-                      className="h-10 sm:h-11 text-sm uppercase"
+                      className={errorInputClass(Boolean(fieldErrors.city), "h-10 sm:h-11 text-sm uppercase")}
                       style={{ textTransform: "uppercase" }}
                       placeholder="e.g. BHUJ"
                     />
+                    <FieldError message={fieldErrors.city} />
                   </div>
                   <div className="space-y-1.5">
                     <Label className="text-xs sm:text-sm font-medium" style={{ color: T.text }}>
@@ -965,12 +1050,14 @@ export default function LeadsInquiryForm() {
                     </Label>
                     <Input
                       required
+                      maxLength={100}
                       value={inquiryData.state}
                       onChange={(e) => handleInquiryChange("state", e.target.value)}
-                      className="h-10 sm:h-11 text-sm uppercase"
+                      className={errorInputClass(Boolean(fieldErrors.state), "h-10 sm:h-11 text-sm uppercase")}
                       style={{ textTransform: "uppercase" }}
                       placeholder="e.g. GUJARAT"
                     />
+                    <FieldError message={fieldErrors.state} />
                   </div>
                   <div className="space-y-1.5">
                     <Label className="text-xs sm:text-sm font-medium" style={{ color: T.text }}>
@@ -978,12 +1065,16 @@ export default function LeadsInquiryForm() {
                     </Label>
                     <Input
                       required
+                      type="text"
+                      inputMode="numeric"
+                      maxLength={6}
                       value={inquiryData.pincode}
                       onChange={(e) => handleInquiryChange("pincode", e.target.value)}
-                      className="h-10 sm:h-11 text-sm uppercase"
+                      className={errorInputClass(Boolean(fieldErrors.pincode), "h-10 sm:h-11 text-sm uppercase")}
                       style={{ textTransform: "uppercase" }}
                       placeholder="e.g. 370001"
                     />
+                    <FieldError message={fieldErrors.pincode} />
                   </div>
                   <div className="space-y-1.5">
                     <Label className="text-xs sm:text-sm font-medium" style={{ color: T.text }}>
@@ -991,12 +1082,14 @@ export default function LeadsInquiryForm() {
                     </Label>
                     <Input
                       required
+                      maxLength={100}
                       value={inquiryData.country}
                       onChange={(e) => handleInquiryChange("country", e.target.value)}
-                      className="h-10 sm:h-11 text-sm uppercase"
+                      className={errorInputClass(Boolean(fieldErrors.country), "h-10 sm:h-11 text-sm uppercase")}
                       style={{ textTransform: "uppercase" }}
                       placeholder="e.g. INDIA"
                     />
+                    <FieldError message={fieldErrors.country} />
                   </div>
                 </div>
               </SectionCard>
@@ -1054,12 +1147,14 @@ export default function LeadsInquiryForm() {
                         </Label>
                         <Input
                           required
+                          maxLength={150}
                           value={inquiryData.tenth_school}
                           onChange={(e) => handleInquiryChange("tenth_school", e.target.value)}
-                          className="h-10 sm:h-11 text-sm bg-white uppercase"
+                          className={errorInputClass(Boolean(fieldErrors.tenth_school), "h-10 sm:h-11 text-sm bg-white uppercase")}
                           style={{ textTransform: "uppercase" }}
                           placeholder="School name"
                         />
+                        <FieldError message={fieldErrors.tenth_school} />
                       </div>
                       <div className="space-y-1.5">
                         <Label className="text-xs sm:text-sm font-medium" style={{ color: T.text }}>
@@ -1067,12 +1162,14 @@ export default function LeadsInquiryForm() {
                         </Label>
                         <Input
                           required
+                          maxLength={150}
                           value={inquiryData.tenth_coaching}
                           onChange={(e) => handleInquiryChange("tenth_coaching", e.target.value)}
-                          className="h-10 sm:h-11 text-sm bg-white uppercase"
+                          className={errorInputClass(Boolean(fieldErrors.tenth_coaching), "h-10 sm:h-11 text-sm bg-white uppercase")}
                           style={{ textTransform: "uppercase" }}
                           placeholder="Coaching name"
                         />
+                        <FieldError message={fieldErrors.tenth_coaching} />
                       </div>
                       <div className="space-y-1.5">
                         <Label className="text-xs sm:text-sm font-medium" style={{ color: T.text }}>
@@ -1080,13 +1177,15 @@ export default function LeadsInquiryForm() {
                         </Label>
                         <Input
                           required
-                          type="number" min="0" max="100"
-                          step="0.01"
+                          type="text"
+                          inputMode="decimal"
+                          maxLength={6}
                           value={inquiryData.tenth_percentage}
                           onChange={(e) => handleInquiryChange("tenth_percentage", e.target.value)}
-                          className="h-10 sm:h-11 text-sm bg-white uppercase"
+                          className={errorInputClass(Boolean(fieldErrors.tenth_percentage), "h-10 sm:h-11 text-sm bg-white uppercase")}
                           placeholder="e.g. 86.16"
                         />
+                        <FieldError message={fieldErrors.tenth_percentage} />
                       </div>
                       <div className="space-y-1.5">
                         <Label className="text-xs sm:text-sm font-medium" style={{ color: T.text }}>
@@ -1094,13 +1193,15 @@ export default function LeadsInquiryForm() {
                         </Label>
                         <Input
                           required
-                          type="number" min="0" max="100"
-                          step="0.01"
+                          type="text"
+                          inputMode="decimal"
+                          maxLength={6}
                           value={inquiryData.tenth_percentile}
                           onChange={(e) => handleInquiryChange("tenth_percentile", e.target.value)}
-                          className="h-10 sm:h-11 text-sm bg-white uppercase"
+                          className={errorInputClass(Boolean(fieldErrors.tenth_percentile), "h-10 sm:h-11 text-sm bg-white uppercase")}
                           placeholder="e.g. 97.16"
                         />
+                        <FieldError message={fieldErrors.tenth_percentile} />
                       </div>
                     </div>
                   </div>
@@ -1155,12 +1256,14 @@ export default function LeadsInquiryForm() {
                         </Label>
                         <Input
                           required
+                          maxLength={150}
                           value={inquiryData.twelfth_school}
                           onChange={(e) => handleInquiryChange("twelfth_school", e.target.value)}
-                          className="h-10 sm:h-11 text-sm bg-white uppercase"
+                          className={errorInputClass(Boolean(fieldErrors.twelfth_school), "h-10 sm:h-11 text-sm bg-white uppercase")}
                           style={{ textTransform: "uppercase" }}
                           placeholder="School name"
                         />
+                        <FieldError message={fieldErrors.twelfth_school} />
                       </div>
                       <div className="space-y-1.5">
                         <Label className="text-xs sm:text-sm font-medium" style={{ color: T.text }}>
@@ -1168,42 +1271,48 @@ export default function LeadsInquiryForm() {
                         </Label>
                         <Input
                           required
+                          maxLength={150}
                           value={inquiryData.twelfth_coaching}
                           onChange={(e) => handleInquiryChange("twelfth_coaching", e.target.value)}
-                          className="h-10 sm:h-11 text-sm bg-white uppercase"
+                          className={errorInputClass(Boolean(fieldErrors.twelfth_coaching), "h-10 sm:h-11 text-sm bg-white uppercase")}
                           style={{ textTransform: "uppercase" }}
                           placeholder="Coaching name"
                         />
+                        <FieldError message={fieldErrors.twelfth_coaching} />
                       </div>
                       <div className="space-y-1.5">
                         <Label className="text-xs sm:text-sm font-medium" style={{ color: T.text }}>
                           Percentage (%)
                         </Label>
                         <Input
-                          type="number" min="0" max="100"
-                          step="0.01"
+                          type="text"
+                          inputMode="decimal"
+                          maxLength={6}
                           value={inquiryData.twelfth_percentage}
                           onChange={(e) =>
                             handleInquiryChange("twelfth_percentage", e.target.value)
                           }
-                          className="h-10 sm:h-11 text-sm bg-white uppercase"
+                          className={errorInputClass(Boolean(fieldErrors.twelfth_percentage), "h-10 sm:h-11 text-sm bg-white uppercase")}
                           placeholder="e.g. 80.16"
                         />
+                        <FieldError message={fieldErrors.twelfth_percentage} />
                       </div>
                       <div className="space-y-1.5">
                         <Label className="text-xs sm:text-sm font-medium" style={{ color: T.text }}>
                           Percentile
                         </Label>
                         <Input
-                          type="number" min="0" max="100"
-                          step="0.01"
+                          type="text"
+                          inputMode="decimal"
+                          maxLength={6}
                           value={inquiryData.twelfth_percentile}
                           onChange={(e) =>
                             handleInquiryChange("twelfth_percentile", e.target.value)
                           }
-                          className="h-10 sm:h-11 text-sm bg-white uppercase"
+                          className={errorInputClass(Boolean(fieldErrors.twelfth_percentile), "h-10 sm:h-11 text-sm bg-white uppercase")}
                           placeholder="e.g. 95.42"
                         />
+                        <FieldError message={fieldErrors.twelfth_percentile} />
                       </div>
                     </div>
                   </div>
@@ -1242,12 +1351,14 @@ export default function LeadsInquiryForm() {
                       </Label>
                       <Input
                         required
+                        maxLength={150}
                         value={inquiryData.reference_name}
                         onChange={(e) => handleInquiryChange("reference_name", e.target.value)}
-                        className="h-10 sm:h-11 text-sm bg-white uppercase"
+                        className={errorInputClass(Boolean(fieldErrors.reference_name), "h-10 sm:h-11 text-sm bg-white uppercase")}
                         style={{ textTransform: "uppercase" }}
                         placeholder="e.g. FROM A FRIEND"
                       />
+                      <FieldError message={fieldErrors.reference_name} />
                     </div>
                   )}
 
@@ -1260,8 +1371,9 @@ export default function LeadsInquiryForm() {
                       type="date"
                       value={inquiryData.inquiry_date}
                       onChange={(e) => handleInquiryChange("inquiry_date", e.target.value)}
-                      className="h-10 sm:h-11 text-sm uppercase"
+                      className={errorInputClass(Boolean(fieldErrors.inquiry_date), "h-10 sm:h-11 text-sm uppercase")}
                     />
+                    <FieldError message={fieldErrors.inquiry_date} />
                   </div>
                 </div>
               </SectionCard>

@@ -13,6 +13,15 @@ import type { PaySlip } from "@/redux/slices/payrollSlice";
 import type { AppDispatch } from "@/store";
 import { useToast } from "@/hooks/useToast";
 import { Clock, TrendingDown, TrendingUp } from "lucide-react";
+import {
+  type FieldErrors,
+  sanitizeDecimal,
+  validateNonNegativeNumber,
+  cleanErrors,
+  hasErrors,
+  firstError,
+} from "@/utils/formValidation";
+import { FieldError, errorInputClass } from "@/components/common/FieldError";
 
 interface PayslipAdjustSheetProps {
   open:      boolean;
@@ -27,8 +36,10 @@ export default function PayslipAdjustSheet({ open, onClose, payslip, runId, onSu
   const toast = useToast();
   const [loading, setLoading] = useState(false);
   const [form, setForm] = useState({ bonus: "", leave_deductions: "", other_deductions: "", deduction_note: "" });
+  const [fieldErrors, setFieldErrors] = useState<FieldErrors>({});
 
   useEffect(() => {
+    setFieldErrors({});
     if (payslip) {
       setForm({
         bonus:            String(payslip.bonus ?? payslip.extra_shift_allowance ?? ""),
@@ -37,10 +48,21 @@ export default function PayslipAdjustSheet({ open, onClose, payslip, runId, onSu
         deduction_note:   payslip.deduction_note ?? "",
       });
     }
-  }, [payslip]);
+  }, [payslip, open]);
 
   const handleSave = () => {
     if (!payslip) return;
+    const errors = cleanErrors({
+      bonus: validateNonNegativeNumber(form.bonus, false, "Bonus / Extra shift allowance"),
+      leave_deductions: validateNonNegativeNumber(form.leave_deductions, false, "Leave deductions"),
+      other_deductions: validateNonNegativeNumber(form.other_deductions, false, "Other deductions"),
+    });
+    if (hasErrors(errors)) {
+      setFieldErrors(errors);
+      toast.error(firstError(errors) || "Please fix the highlighted errors.");
+      return;
+    }
+    setFieldErrors({});
     const bonusVal = Number(form.bonus) || 0;
     dispatch({
       type: payrollActions.ADJUST_PAYSLIP,
@@ -185,12 +207,16 @@ export default function PayslipAdjustSheet({ open, onClose, payslip, runId, onSu
                   <TrendingUp className="w-3 h-3 text-green-600" /> Bonus / Extra Shift Allowance (₹)
                 </Label>
                 <Input
-                  type="number" min="0"
+                  type="number" min="0" step="0.01"
                   value={form.bonus}
-                  onChange={e => setForm(f => ({ ...f, bonus: e.target.value }))}
+                  onChange={e => {
+                    setForm(f => ({ ...f, bonus: sanitizeDecimal(e.target.value, 2) }));
+                    setFieldErrors(err => ({ ...err, bonus: undefined }));
+                  }}
                   placeholder="0"
-                  className="h-9 text-sm font-mono"
+                  className={errorInputClass(Boolean(fieldErrors.bonus), "h-9 text-sm font-mono")}
                 />
+                <FieldError message={fieldErrors.bonus} />
               </div>
 
               <div className="flex flex-col gap-1">
@@ -198,12 +224,16 @@ export default function PayslipAdjustSheet({ open, onClose, payslip, runId, onSu
                   <TrendingDown className="w-3 h-3 text-red-500" /> Leave Deductions (₹)
                 </Label>
                 <Input
-                  type="number" min="0"
+                  type="number" min="0" step="0.01"
                   value={form.leave_deductions}
-                  onChange={e => setForm(f => ({ ...f, leave_deductions: e.target.value }))}
+                  onChange={e => {
+                    setForm(f => ({ ...f, leave_deductions: sanitizeDecimal(e.target.value, 2) }));
+                    setFieldErrors(err => ({ ...err, leave_deductions: undefined }));
+                  }}
                   placeholder="0"
-                  className="h-9 text-sm font-mono"
+                  className={errorInputClass(Boolean(fieldErrors.leave_deductions), "h-9 text-sm font-mono")}
                 />
+                <FieldError message={fieldErrors.leave_deductions} />
               </div>
 
               <div className="flex flex-col gap-1">
@@ -211,17 +241,22 @@ export default function PayslipAdjustSheet({ open, onClose, payslip, runId, onSu
                   <TrendingDown className="w-3 h-3 text-red-500" /> Other Deductions (₹)
                 </Label>
                 <Input
-                  type="number" min="0"
+                  type="number" min="0" step="0.01"
                   value={form.other_deductions}
-                  onChange={e => setForm(f => ({ ...f, other_deductions: e.target.value }))}
+                  onChange={e => {
+                    setForm(f => ({ ...f, other_deductions: sanitizeDecimal(e.target.value, 2) }));
+                    setFieldErrors(err => ({ ...err, other_deductions: undefined }));
+                  }}
                   placeholder="0"
-                  className="h-9 text-sm font-mono"
+                  className={errorInputClass(Boolean(fieldErrors.other_deductions), "h-9 text-sm font-mono")}
                 />
+                <FieldError message={fieldErrors.other_deductions} />
               </div>
 
               <div className="flex flex-col gap-1">
                 <Label className="text-xs text-muted-foreground">Deduction / Adjustment Note</Label>
                 <Textarea
+                  maxLength={500}
                   value={form.deduction_note}
                   onChange={e => setForm(f => ({ ...f, deduction_note: e.target.value }))}
                   placeholder="e.g. Adjusted for special project, performance bonus..."

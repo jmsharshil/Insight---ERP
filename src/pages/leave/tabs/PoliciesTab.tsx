@@ -19,6 +19,16 @@ import { Badge } from "@/components/ui/badge";
 import { useAuth } from "@/hooks/useAuth";
 import { dropdownActions } from "@/redux/actions";
 import ConfirmDialog from "@/components/common/ConfirmDialog";
+import {
+  type FieldErrors,
+  sanitizeDigits,
+  validateRequired,
+  validateNumberRange,
+  cleanErrors,
+  hasErrors,
+  firstError,
+} from "@/utils/formValidation";
+import { FieldError, errorInputClass } from "@/components/common/FieldError";
 
 const LEAVE_TYPE_OPTS = [
   { value: "paid", label: "Paid Leave" },
@@ -80,6 +90,8 @@ export default function PoliciesTab() {
   const [editLoading, setEditLoading] = useState(false);
   const [deleteTarget, setDeleteTarget] = useState<LeavePolicy | null>(null);
   const [form, setForm]               = useState(blankForm());
+  const [createErrors, setCreateErrors] = useState<FieldErrors>({});
+  const [editErrors, setEditErrors]     = useState<FieldErrors>({});
 
   const { user } = useAuth();
   const isSuperAdmin = user?.role === "super_admin";
@@ -137,6 +149,20 @@ export default function PoliciesTab() {
   }, []);
 
   const handleCreate = () => {
+    const errors = cleanErrors({
+      branch_id: isSuperAdmin && !selectedBranch ? "Please select a branch above." : undefined,
+      leave_type: validateRequired(form.leave_type, "Leave type"),
+      annual_quota: validateNumberRange(form.annual_quota, 0, 365, true, "Annual quota"),
+      max_club_days: validateNumberRange(form.max_club_days, 0, 365, false, "Max club days"),
+      min_advance_days: validateNumberRange(form.min_advance_days, 0, 365, false, "Min advance days"),
+      max_carry_days: validateNumberRange(form.max_carry_days, 0, 365, false, "Max carry days"),
+    });
+    if (hasErrors(errors)) {
+      setCreateErrors(errors);
+      toast.error(firstError(errors) || "Please fix the highlighted errors.");
+      return;
+    }
+    setCreateErrors({});
     dispatch({
       type: leaveActions.CREATE_LEAVE_POLICY,
       method: "POST",
@@ -165,6 +191,18 @@ export default function PoliciesTab() {
 
   const handleUpdate = () => {
     if (!editTarget) return;
+    const errors = cleanErrors({
+      annual_quota: validateNumberRange(editTarget.annual_quota, 0, 365, true, "Annual quota"),
+      max_club_days: validateNumberRange(editTarget.max_club_days, 0, 365, false, "Max club days"),
+      min_advance_days: validateNumberRange(editTarget.min_advance_days, 0, 365, false, "Min advance days"),
+      max_carry_days: validateNumberRange(editTarget.max_carry_days, 0, 365, false, "Max carry days"),
+    });
+    if (hasErrors(errors)) {
+      setEditErrors(errors);
+      toast.error(firstError(errors) || "Please fix the highlighted errors.");
+      return;
+    }
+    setEditErrors({});
     dispatch({
       type: leaveActions.UPDATE_LEAVE_POLICY,
       method: "PATCH",
@@ -226,7 +264,7 @@ export default function PoliciesTab() {
 
       <div className="flex justify-between items-center">
         <p className="text-xs text-muted-foreground">{policies.length} policy(ies)</p>
-        <Button onClick={() => { setForm(blankForm()); setCreateOpen(true); }}
+        <Button onClick={() => { setForm(blankForm()); setCreateErrors({}); setCreateOpen(true); }}
           className="h-9 bg-primary hover:bg-primary/90 text-primary-foreground text-sm gap-1.5">
           <Plus className="w-4 h-4" /> Add Policy
         </Button>
@@ -260,7 +298,7 @@ export default function PoliciesTab() {
                   <td className="px-4 py-3"><BoolIcon v={p.is_active} /></td>
                   <td className="px-4 py-3" onClick={e => e.stopPropagation()}>
                     <div className="flex items-center gap-1">
-                      <Button variant="ghost" size="icon" className="w-7 h-7" onClick={() => { setEditTarget(p); setEditOpen(true); }}>
+                      <Button variant="ghost" size="icon" className="w-7 h-7" onClick={() => { setEditTarget(p); setEditErrors({}); setEditOpen(true); }}>
                         <Pencil className="w-3.5 h-3.5" />
                       </Button>
                       <Button variant="ghost" size="icon" className="w-7 h-7" onClick={() => setDeleteTarget(p)}>
@@ -276,28 +314,47 @@ export default function PoliciesTab() {
       )}
 
       {/* Create Dialog */}
-      <Dialog open={createOpen} onOpenChange={o => setCreateOpen(o)}>
+      <Dialog open={createOpen} onOpenChange={o => { setCreateOpen(o); if (!o) setCreateErrors({}); }}>
         <DialogContent className="max-w-lg">
           <DialogHeader><DialogTitle>Add Leave Policy</DialogTitle></DialogHeader>
           <div className="space-y-3 py-2">
+            {createErrors.branch_id && <FieldError message={createErrors.branch_id} />}
             <div>
               <Label className="text-xs mb-1 block">Leave Type *</Label>
-              <Select value={form.leave_type} onValueChange={v => setForm(f => ({ ...f, leave_type: v }))}>
-                <SelectTrigger className="h-9 text-sm"><SelectValue /></SelectTrigger>
+              <Select
+                value={form.leave_type}
+                onValueChange={v => {
+                  setForm(f => ({ ...f, leave_type: v }));
+                  setCreateErrors(err => ({ ...err, leave_type: undefined }));
+                }}
+              >
+                <SelectTrigger className={errorInputClass(Boolean(createErrors.leave_type), "h-9 text-sm")}><SelectValue /></SelectTrigger>
                 <SelectContent>{LEAVE_TYPE_OPTS.map(o => <SelectItem key={o.value} value={o.value}>{o.label}</SelectItem>)}</SelectContent>
               </Select>
+              <FieldError message={createErrors.leave_type} />
             </div>
             <div className="grid grid-cols-2 gap-3">
               {[
-                { label: "Annual Quota (days)", key: "annual_quota" },
-                { label: "Max Club Days",       key: "max_club_days" },
-                { label: "Min Advance Days",    key: "min_advance_days" },
-                { label: "Max Carry Days",      key: "max_carry_days" },
+                { label: "Annual Quota (days) *", key: "annual_quota" },
+                { label: "Max Club Days",         key: "max_club_days" },
+                { label: "Min Advance Days",      key: "min_advance_days" },
+                { label: "Max Carry Days",        key: "max_carry_days" },
               ].map(f => (
                 <div key={f.key}>
                   <Label className="text-xs mb-1 block">{f.label}</Label>
-                  <Input type="number" min="0" value={(form as any)[f.key]}
-                    onChange={e => setForm(prev => ({ ...prev, [f.key]: e.target.value }))} className="h-9 text-sm" />
+                  <Input
+                    type="number"
+                    min="0"
+                    max="365"
+                    value={(form as any)[f.key]}
+                    onChange={e => {
+                      const clean = sanitizeDigits(e.target.value, 3);
+                      setForm(prev => ({ ...prev, [f.key]: clean }));
+                      setCreateErrors(err => ({ ...err, [f.key]: undefined }));
+                    }}
+                    className={errorInputClass(Boolean(createErrors[f.key]), "h-9 text-sm")}
+                  />
+                  <FieldError message={createErrors[f.key]} />
                 </div>
               ))}
             </div>
@@ -316,7 +373,7 @@ export default function PoliciesTab() {
           </div>
           <DialogFooter>
             <Button variant="outline" onClick={() => setCreateOpen(false)} disabled={createLoading}>Cancel</Button>
-            <Button onClick={handleCreate} disabled={createLoading || !form.annual_quota || (isSuperAdmin && !selectedBranch)}
+            <Button onClick={handleCreate} disabled={createLoading}
               className="bg-primary hover:bg-primary/90 text-primary-foreground">
               {createLoading ? "Creating…" : "Create Policy"}
             </Button>
@@ -325,23 +382,33 @@ export default function PoliciesTab() {
       </Dialog>
 
       {/* Edit Dialog */}
-      <Dialog open={editOpen} onOpenChange={o => { setEditOpen(o); if (!o) setEditTarget(null); }}>
+      <Dialog open={editOpen} onOpenChange={o => { setEditOpen(o); if (!o) { setEditTarget(null); setEditErrors({}); } }}>
         <DialogContent className="max-w-lg">
           <DialogHeader><DialogTitle>Edit Leave Policy — {editTarget?.leave_type_display}</DialogTitle></DialogHeader>
           {editTarget && (
             <div className="space-y-3 py-2">
               <div className="grid grid-cols-2 gap-3">
                 {[
-                  { label: "Annual Quota",    key: "annual_quota" },
-                  { label: "Max Club Days",   key: "max_club_days" },
-                  { label: "Min Advance Days", key: "min_advance_days" },
-                  { label: "Max Carry Days",  key: "max_carry_days" },
+                  { label: "Annual Quota *",    key: "annual_quota" },
+                  { label: "Max Club Days",     key: "max_club_days" },
+                  { label: "Min Advance Days",  key: "min_advance_days" },
+                  { label: "Max Carry Days",    key: "max_carry_days" },
                 ].map(f => (
                   <div key={f.key}>
                     <Label className="text-xs mb-1 block">{f.label}</Label>
-                    <Input type="number" min="0" value={(editTarget as any)[f.key]}
-                      onChange={e => setEditTarget(p => p ? { ...p, [f.key]: Number(e.target.value) } : null)}
-                      className="h-9 text-sm" />
+                    <Input
+                      type="number"
+                      min="0"
+                      max="365"
+                      value={(editTarget as any)[f.key] ?? ""}
+                      onChange={e => {
+                        const clean = sanitizeDigits(e.target.value, 3);
+                        setEditTarget(p => p ? { ...p, [f.key]: clean === "" ? ("" as any) : Number(clean) } : null);
+                        setEditErrors(err => ({ ...err, [f.key]: undefined }));
+                      }}
+                      className={errorInputClass(Boolean(editErrors[f.key]), "h-9 text-sm")}
+                    />
+                    <FieldError message={editErrors[f.key]} />
                   </div>
                 ))}
               </div>

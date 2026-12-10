@@ -31,6 +31,15 @@ import {
   Building,
   UserCheck,
 } from "lucide-react";
+import {
+  type FieldErrors,
+  validateRequired,
+  validateMinLength,
+  cleanErrors,
+  hasErrors,
+  firstError,
+} from "@/utils/formValidation";
+import { FieldError, errorInputClass } from "@/components/common/FieldError";
 
 const NOTIF_PREFS: Array<{ key: string; label: string }> = [
   { key: "fee_due", label: "Fee due reminders" },
@@ -61,6 +70,7 @@ export default function SettingsPage() {
     confirmPassword: "",
   });
   const [passwordLoading, setPasswordLoading] = useState(false);
+  const [passwordErrors, setPasswordErrors] = useState<FieldErrors>({});
 
   // Clipboard copies
   const [copiedId, setCopiedId] = useState(false);
@@ -130,18 +140,21 @@ export default function SettingsPage() {
   // Removed profile edit functions
 
   const handleChangePassword = () => {
-    if (
-      !passwordForm.currentPassword ||
-      !passwordForm.newPassword ||
-      !passwordForm.confirmPassword
-    ) {
-      toast.error("Please fill in all password fields.");
+    const errors = cleanErrors({
+      currentPassword: validateRequired(passwordForm.currentPassword, "Current password"),
+      newPassword: validateMinLength(passwordForm.newPassword, 8, "New password", true),
+      confirmPassword: !passwordForm.confirmPassword
+        ? "Confirm password is required."
+        : passwordForm.newPassword !== passwordForm.confirmPassword
+          ? "New passwords do not match."
+          : undefined,
+    });
+    if (hasErrors(errors)) {
+      setPasswordErrors(errors);
+      toast.error(firstError(errors) || "Please fix the password errors.");
       return;
     }
-    if (passwordForm.newPassword !== passwordForm.confirmPassword) {
-      toast.error("New passwords do not match.");
-      return;
-    }
+    setPasswordErrors({});
 
     setPasswordLoading(true);
     dispatch({
@@ -362,12 +375,16 @@ export default function SettingsPage() {
                 <Input
                   id="curr-pass"
                   type="password"
+                  maxLength={128}
                   value={passwordForm.currentPassword}
-                  onChange={(e) =>
-                    setPasswordForm({ ...passwordForm, currentPassword: e.target.value })
-                  }
+                  onChange={(e) => {
+                    setPasswordForm({ ...passwordForm, currentPassword: e.target.value });
+                    setPasswordErrors((err) => ({ ...err, currentPassword: undefined }));
+                  }}
                   placeholder="••••••••"
+                  className={errorInputClass(Boolean(passwordErrors.currentPassword))}
                 />
+                <FieldError message={passwordErrors.currentPassword} />
               </div>
               <div className="grid md:grid-cols-2 gap-4">
                 <div className="space-y-1.5">
@@ -375,24 +392,32 @@ export default function SettingsPage() {
                   <Input
                     id="new-pass"
                     type="password"
+                    maxLength={128}
                     value={passwordForm.newPassword}
-                    onChange={(e) =>
-                      setPasswordForm({ ...passwordForm, newPassword: e.target.value })
-                    }
+                    onChange={(e) => {
+                      setPasswordForm({ ...passwordForm, newPassword: e.target.value });
+                      setPasswordErrors((err) => ({ ...err, newPassword: undefined, confirmPassword: undefined }));
+                    }}
                     placeholder="••••••••"
+                    className={errorInputClass(Boolean(passwordErrors.newPassword))}
                   />
+                  <FieldError message={passwordErrors.newPassword} />
                 </div>
                 <div className="space-y-1.5">
                   <Label htmlFor="confirm-pass">Confirm Password</Label>
                   <Input
                     id="confirm-pass"
                     type="password"
+                    maxLength={128}
                     value={passwordForm.confirmPassword}
-                    onChange={(e) =>
-                      setPasswordForm({ ...passwordForm, confirmPassword: e.target.value })
-                    }
+                    onChange={(e) => {
+                      setPasswordForm({ ...passwordForm, confirmPassword: e.target.value });
+                      setPasswordErrors((err) => ({ ...err, confirmPassword: undefined }));
+                    }}
                     placeholder="••••••••"
+                    className={errorInputClass(Boolean(passwordErrors.confirmPassword))}
                   />
+                  <FieldError message={passwordErrors.confirmPassword} />
                 </div>
               </div>
               <div className="pt-2">

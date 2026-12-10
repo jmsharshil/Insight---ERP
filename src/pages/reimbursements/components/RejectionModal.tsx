@@ -1,5 +1,4 @@
-import { useState } from "react";
-import { useForm } from "react-hook-form";
+import { useState, useEffect } from "react";
 import {
   Dialog,
   DialogContent,
@@ -8,10 +7,12 @@ import {
   DialogFooter,
 } from "@/components/ui/dialog";
 import { Button } from "@/components/ui/button";
-import { Input } from "@/components/ui/input";
 import { Textarea } from "@/components/ui/textarea";
 import { Label } from "@/components/ui/label";
 import { Loader2 } from "lucide-react";
+import { useToast } from "@/hooks/useToast";
+import { type FieldErrors, validateRequired, cleanErrors, hasErrors, firstError } from "@/utils/formValidation";
+import { FieldError, errorInputClass } from "@/components/common/FieldError";
 
 interface RejectionModalProps {
   open: boolean;
@@ -26,12 +27,29 @@ export default function RejectionModal({
   onSubmit,
   isLoading,
 }: RejectionModalProps) {
+  const toast = useToast();
   const [reason, setReason] = useState("");
+  const [fieldErrors, setFieldErrors] = useState<FieldErrors>({});
+
+  useEffect(() => {
+    if (!open) {
+      setReason("");
+      setFieldErrors({});
+    }
+  }, [open]);
 
   const handleSubmit = (e: React.FormEvent) => {
     e.preventDefault();
-    if (!reason.trim()) return;
-    onSubmit(reason);
+    const errors = cleanErrors({
+      reason: validateRequired(reason, "Rejection reason"),
+    });
+    if (hasErrors(errors)) {
+      setFieldErrors(errors);
+      toast.error(firstError(errors) || "Please provide a rejection reason.");
+      return;
+    }
+    setFieldErrors({});
+    onSubmit(reason.trim());
     setReason("");
   };
 
@@ -41,18 +59,22 @@ export default function RejectionModal({
         <DialogHeader>
           <DialogTitle>Reject Reimbursement</DialogTitle>
         </DialogHeader>
-        <form onSubmit={handleSubmit} className="space-y-4 pt-4">
+        <form onSubmit={handleSubmit} noValidate className="space-y-4 pt-4">
           <div className="space-y-2">
-            <Label htmlFor="reason">Rejection Reason</Label>
+            <Label htmlFor="reason">Rejection Reason *</Label>
             <Textarea
               id="reason"
-              required
+              maxLength={500}
               placeholder="E.g., Receipt is not readable, missing GST..."
               value={reason}
-              onChange={(e) => setReason(e.target.value)}
-              className="resize-none"
+              onChange={(e) => {
+                setReason(e.target.value);
+                setFieldErrors((err) => ({ ...err, reason: undefined }));
+              }}
+              className={errorInputClass(Boolean(fieldErrors.reason), "resize-none")}
               rows={4}
             />
+            <FieldError message={fieldErrors.reason} />
           </div>
           <DialogFooter>
             <Button
@@ -63,7 +85,7 @@ export default function RejectionModal({
             >
               Cancel
             </Button>
-            <Button type="submit" variant="destructive" disabled={isLoading || !reason.trim()}>
+            <Button type="submit" variant="destructive" disabled={isLoading}>
               {isLoading ? <Loader2 className="w-4 h-4 mr-2 animate-spin" /> : null}
               Confirm Rejection
             </Button>

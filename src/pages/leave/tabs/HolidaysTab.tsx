@@ -56,6 +56,15 @@ import {
 import ConfirmDialog from "@/components/common/ConfirmDialog";
 import { downloadExcel } from "@/lib/exportUtils";
 import { axiosRequest } from "@/service/axiosRequest";
+import {
+  type FieldErrors,
+  sanitizeDigits,
+  validateRequired,
+  cleanErrors,
+  hasErrors,
+  firstError,
+} from "@/utils/formValidation";
+import { FieldError, errorInputClass } from "@/components/common/FieldError";
 
 const MONTHS = [
   { value: "all", label: "All Months" },
@@ -129,6 +138,9 @@ export default function HolidaysTab() {
     description: "",
     branch_id: "all",
   });
+  const [createErrors, setCreateErrors] = useState<FieldErrors>({});
+  const [editErrors, setEditErrors] = useState<FieldErrors>({});
+  const [uploadError, setUploadError] = useState<string | undefined>(undefined);
 
   // ── Drawer Details
   const [drawerOpen, setDrawerOpen] = useState(false);
@@ -209,10 +221,16 @@ export default function HolidaysTab() {
 
   // Create single holiday
   const handleCreate = () => {
-    if (!form.name.trim() || !form.date) {
-      toast.error("Please provide both Holiday Name and Date.");
+    const errors = cleanErrors({
+      name: validateRequired(form.name, "Holiday name"),
+      date: validateRequired(form.date, "Date"),
+    });
+    if (hasErrors(errors)) {
+      setCreateErrors(errors);
+      toast.error(firstError(errors) || "Please provide both Holiday Name and Date.");
       return;
     }
+    setCreateErrors({});
 
     const body: Record<string, any> = {
       name: form.name.trim(),
@@ -253,10 +271,16 @@ export default function HolidaysTab() {
   // Update single holiday
   const handleUpdate = () => {
     if (!editTarget) return;
-    if (!editTarget.name.trim() || !editTarget.date) {
-      toast.error("Holiday Name and Date cannot be empty.");
+    const errors = cleanErrors({
+      name: validateRequired(editTarget.name, "Holiday name"),
+      date: validateRequired(editTarget.date, "Date"),
+    });
+    if (hasErrors(errors)) {
+      setEditErrors(errors);
+      toast.error(firstError(errors) || "Holiday Name and Date cannot be empty.");
       return;
     }
+    setEditErrors({});
 
     const body: Record<string, any> = {
       name: editTarget.name.trim(),
@@ -332,9 +356,25 @@ export default function HolidaysTab() {
   // Upload Excel file
   const handleUploadExcel = async () => {
     if (!uploadFile) {
-      toast.error("Please select an Excel (.xlsx, .xls) or CSV file to upload.");
+      const msg = "Please select an Excel (.xlsx, .xls) or CSV file to upload.";
+      setUploadError(msg);
+      toast.error(msg);
       return;
     }
+    const allowedExt = /\.(xlsx|xls|csv)$/i;
+    if (!allowedExt.test(uploadFile.name)) {
+      const msg = "Unsupported file format. Please upload an .xlsx, .xls, or .csv file.";
+      setUploadError(msg);
+      toast.error(msg);
+      return;
+    }
+    if (uploadFile.size > 10 * 1024 * 1024) {
+      const msg = "File size must not exceed 10MB.";
+      setUploadError(msg);
+      toast.error(msg);
+      return;
+    }
+    setUploadError(undefined);
     setUploadLoading(true);
     setUploadResult(null);
 
@@ -424,7 +464,7 @@ export default function HolidaysTab() {
                 max="2100"
                 placeholder="Year"
                 value={yearFilter}
-                onChange={(e) => setYearFilter(e.target.value)}
+                onChange={(e) => setYearFilter(sanitizeDigits(e.target.value, 4))}
                 className="h-9 text-xs sm:text-sm w-24 font-mono"
               />
             </div>
@@ -506,6 +546,7 @@ export default function HolidaysTab() {
                   onClick={() => {
                     setUploadFile(null);
                     setUploadResult(null);
+                    setUploadError(undefined);
                     setUploadBranch(selectedBranch !== "all" ? selectedBranch : "all");
                     setUploadOpen(true);
                   }}
@@ -525,6 +566,7 @@ export default function HolidaysTab() {
                       description: "",
                       branch_id: selectedBranch !== "all" ? selectedBranch : "all",
                     });
+                    setCreateErrors({});
                     setCreateOpen(true);
                   }}
                   className="h-9 bg-primary hover:bg-primary/90 text-primary-foreground text-xs gap-1.5 shadow-xs cursor-pointer"
@@ -634,6 +676,7 @@ export default function HolidaysTab() {
                               className="w-7 h-7 text-muted-foreground hover:text-foreground"
                               onClick={() => {
                                 setEditTarget(h);
+                                setEditErrors({});
                                 setEditOpen(true);
                               }}
                               title="Edit Holiday"
@@ -662,7 +705,7 @@ export default function HolidaysTab() {
       )}
 
       {/* ── Create Individual Holiday Dialog ── */}
-      <Dialog open={createOpen} onOpenChange={setCreateOpen}>
+      <Dialog open={createOpen} onOpenChange={(o) => { setCreateOpen(o); if (!o) setCreateErrors({}); }}>
         <DialogContent className="max-w-md">
           <DialogHeader>
             <DialogTitle>Add Public Holiday</DialogTitle>
@@ -677,11 +720,16 @@ export default function HolidaysTab() {
                 Holiday Name <span className="text-red-500">*</span>
               </Label>
               <Input
+                maxLength={120}
                 value={form.name}
-                onChange={(e) => setForm((f) => ({ ...f, name: e.target.value }))}
+                onChange={(e) => {
+                  setForm((f) => ({ ...f, name: e.target.value }));
+                  setCreateErrors((err) => ({ ...err, name: undefined }));
+                }}
                 placeholder="e.g. Republic Day, Diwali"
-                className="h-9 text-sm"
+                className={errorInputClass(Boolean(createErrors.name), "h-9 text-sm")}
               />
+              <FieldError message={createErrors.name} />
             </div>
 
             <div>
@@ -691,9 +739,13 @@ export default function HolidaysTab() {
               <Input
                 type="date"
                 value={form.date}
-                onChange={(e) => setForm((f) => ({ ...f, date: e.target.value }))}
-                className="h-9 text-sm"
+                onChange={(e) => {
+                  setForm((f) => ({ ...f, date: e.target.value }));
+                  setCreateErrors((err) => ({ ...err, date: undefined }));
+                }}
+                className={errorInputClass(Boolean(createErrors.date), "h-9 text-sm")}
               />
+              <FieldError message={createErrors.date} />
             </div>
 
             {branches.length > 0 && (
@@ -721,6 +773,7 @@ export default function HolidaysTab() {
             <div>
               <Label className="text-xs mb-1 block">Description / Note (Optional)</Label>
               <Textarea
+                maxLength={500}
                 value={form.description}
                 onChange={(e) => setForm((f) => ({ ...f, description: e.target.value }))}
                 placeholder="Additional notes about the holiday..."
@@ -740,7 +793,7 @@ export default function HolidaysTab() {
             </Button>
             <Button
               onClick={handleCreate}
-              disabled={createLoading || !form.name.trim() || !form.date}
+              disabled={createLoading}
               className="bg-primary hover:bg-primary/90 text-primary-foreground"
             >
               {createLoading ? "Creating..." : "Create Holiday"}
@@ -754,7 +807,10 @@ export default function HolidaysTab() {
         open={editOpen}
         onOpenChange={(o) => {
           setEditOpen(o);
-          if (!o) setEditTarget(null);
+          if (!o) {
+            setEditTarget(null);
+            setEditErrors({});
+          }
         }}
       >
         <DialogContent className="max-w-md">
@@ -767,12 +823,15 @@ export default function HolidaysTab() {
               <div>
                 <Label className="text-xs mb-1 block">Holiday Name *</Label>
                 <Input
+                  maxLength={120}
                   value={editTarget.name}
-                  onChange={(e) =>
-                    setEditTarget((p) => (p ? { ...p, name: e.target.value } : null))
-                  }
-                  className="h-9 text-sm"
+                  onChange={(e) => {
+                    setEditTarget((p) => (p ? { ...p, name: e.target.value } : null));
+                    setEditErrors((err) => ({ ...err, name: undefined }));
+                  }}
+                  className={errorInputClass(Boolean(editErrors.name), "h-9 text-sm")}
                 />
+                <FieldError message={editErrors.name} />
               </div>
 
               <div>
@@ -780,11 +839,13 @@ export default function HolidaysTab() {
                 <Input
                   type="date"
                   value={editTarget.date}
-                  onChange={(e) =>
-                    setEditTarget((p) => (p ? { ...p, date: e.target.value } : null))
-                  }
-                  className="h-9 text-sm"
+                  onChange={(e) => {
+                    setEditTarget((p) => (p ? { ...p, date: e.target.value } : null));
+                    setEditErrors((err) => ({ ...err, date: undefined }));
+                  }}
+                  className={errorInputClass(Boolean(editErrors.date), "h-9 text-sm")}
                 />
+                <FieldError message={editErrors.date} />
               </div>
 
               {branches.length > 0 && isSuperAdmin && (
@@ -816,6 +877,7 @@ export default function HolidaysTab() {
               <div>
                 <Label className="text-xs mb-1 block">Description / Note</Label>
                 <Textarea
+                  maxLength={500}
                   value={editTarget.description || ""}
                   onChange={(e) =>
                     setEditTarget((p) => (p ? { ...p, description: e.target.value } : null))
@@ -837,7 +899,7 @@ export default function HolidaysTab() {
             </Button>
             <Button
               onClick={handleUpdate}
-              disabled={editLoading || !editTarget?.name.trim() || !editTarget?.date}
+              disabled={editLoading}
               className="bg-primary hover:bg-primary/90 text-primary-foreground"
             >
               {editLoading ? "Saving..." : "Update Holiday"}
@@ -847,7 +909,7 @@ export default function HolidaysTab() {
       </Dialog>
 
       {/* ── Excel Bulk Upload Modal ── */}
-      <Dialog open={uploadOpen} onOpenChange={setUploadOpen}>
+      <Dialog open={uploadOpen} onOpenChange={(o) => { setUploadOpen(o); if (!o) setUploadError(undefined); }}>
         <DialogContent className="max-w-lg">
           <DialogHeader>
             <div className="flex items-center gap-2">
@@ -950,15 +1012,18 @@ export default function HolidaysTab() {
                 onChange={(e) => {
                   const f = e.target.files?.[0] || null;
                   setUploadFile(f);
+                  setUploadError(undefined);
                 }}
               />
 
               <div
                 onClick={() => fileInputRef.current?.click()}
                 className={`border-2 border-dashed rounded-xl p-5 text-center transition-all cursor-pointer ${
-                  uploadFile
-                    ? "border-emerald-400 bg-emerald-50/30"
-                    : "border-border hover:border-primary/50 hover:bg-slate-50/50"
+                  uploadError
+                    ? "border-destructive bg-destructive/5"
+                    : uploadFile
+                      ? "border-emerald-400 bg-emerald-50/30"
+                      : "border-border hover:border-primary/50 hover:bg-slate-50/50"
                 }`}
               >
                 {uploadFile ? (
@@ -1004,6 +1069,7 @@ export default function HolidaysTab() {
                   </div>
                 )}
               </div>
+              <FieldError message={uploadError} />
             </div>
 
             {/* Upload results message if available */}
@@ -1052,7 +1118,7 @@ export default function HolidaysTab() {
             </Button>
             <Button
               onClick={handleUploadExcel}
-              disabled={uploadLoading || !uploadFile}
+              disabled={uploadLoading}
               className="bg-emerald-600 hover:bg-emerald-700 text-white gap-1.5 cursor-pointer"
             >
               {uploadLoading ? (

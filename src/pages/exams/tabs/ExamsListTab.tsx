@@ -22,6 +22,16 @@ import { Dialog, DialogContent, DialogHeader, DialogTitle, DialogFooter } from "
 import { Textarea } from "@/components/ui/textarea";
 import { Checkbox } from "@/components/ui/checkbox";
 import ConfirmDialog from "@/components/common/ConfirmDialog";
+import { FieldError, errorInputClass } from "@/components/common/FieldError";
+import {
+  FieldErrors,
+  sanitizeDecimal,
+  validateRequired,
+  validatePositiveNumber,
+  validateNonNegativeNumber,
+  hasErrors,
+  firstError,
+} from "@/utils/formValidation";
 
 const EXAM_MODE_BADGE: Record<string, string> = {
   online:  "bg-blue-100 text-blue-700",
@@ -107,6 +117,8 @@ export default function ExamsListTab({ onSelectExam, selectedExamId, resolvedFac
   const [graceTarget, setGraceTarget] = useState<Exam | null>(null);
   const [graceLoading, setGraceLoading] = useState(false);
   const [graceForm, setGraceForm] = useState({ grace_marks: "", grace_marks_note: "" });
+  const [editErrors, setEditErrors] = useState<FieldErrors<"title" | "pass_marks">>({});
+  const [graceErrors, setGraceErrors] = useState<FieldErrors<"grace_marks" | "grace_marks_note">>({});
 
   const [availablePapers, setAvailablePapers] = useState<any[]>([]);
   const [papersLoading, setPapersLoading] = useState(false);
@@ -238,6 +250,7 @@ export default function ExamsListTab({ onSelectExam, selectedExamId, resolvedFac
     } as any);
 
     setEditTarget(exam);
+    setEditErrors({});
     setEditForm({
       title:               exam.title ?? "",
       instructions:        exam.instructions ?? "",
@@ -263,12 +276,32 @@ export default function ExamsListTab({ onSelectExam, selectedExamId, resolvedFac
 
   const handleUpdate = () => {
     if (!editTarget) return;
+    const totalNum = Number(editForm.total_marks);
+    const passNum = Number(editForm.pass_marks);
+    let passErr = validateNonNegativeNumber(editForm.pass_marks, true, "Pass marks");
+    if (!passErr && totalNum > 0 && passNum <= 0) {
+      passErr = "Pass marks must be greater than 0.";
+    }
+    if (!passErr && totalNum > 0 && passNum > totalNum) {
+      passErr = `Pass marks cannot exceed total marks (${totalNum}).`;
+    }
+    const errors: FieldErrors<"title" | "pass_marks"> = {
+      title: validateRequired(editForm.title, "Exam title"),
+      pass_marks: passErr,
+    };
+    if (hasErrors(errors)) {
+      setEditErrors(errors);
+      toast.error(firstError(errors) || "Please fix validation errors.");
+      return;
+    }
     dispatch({
       type: examActions.UPDATE_EXAM,
       method: "PATCH",
       endPoint: API.EXAMS.DETAIL(editTarget.id),
       body: {
         ...editForm,
+        title: editForm.title.trim(),
+        instructions: editForm.instructions.trim(),
         result_release_mode: (editForm.exam_mode === "online" && editForm.exam_type === "mcq") ? "instant" : "manual",
         total_marks: Number(editForm.total_marks),
         pass_marks:  Number(editForm.pass_marks),
@@ -322,6 +355,7 @@ export default function ExamsListTab({ onSelectExam, selectedExamId, resolvedFac
 
   const openGraceMarks = (exam: Exam) => {
     setGraceTarget(exam);
+    setGraceErrors({});
     setGraceForm({
       grace_marks: exam.grace_marks ? String(exam.grace_marks) : "",
       grace_marks_note: exam.grace_marks_note || "",
@@ -330,13 +364,26 @@ export default function ExamsListTab({ onSelectExam, selectedExamId, resolvedFac
 
   const submitGraceMarks = () => {
     if (!graceTarget) return;
+    let gmErr = validatePositiveNumber(graceForm.grace_marks, true, "Grace marks");
+    if (!gmErr && graceTarget.total_marks && Number(graceForm.grace_marks) > Number(graceTarget.total_marks)) {
+      gmErr = `Grace marks cannot exceed total marks (${graceTarget.total_marks}).`;
+    }
+    const errors: FieldErrors<"grace_marks" | "grace_marks_note"> = {
+      grace_marks: gmErr,
+      grace_marks_note: validateRequired(graceForm.grace_marks_note, "Reason / Note"),
+    };
+    if (hasErrors(errors)) {
+      setGraceErrors(errors);
+      toast.error(firstError(errors) || "Please fix validation errors.");
+      return;
+    }
     dispatch({
       type: examActions.ADD_GRACE_MARKS,
       method: "POST",
       endPoint: `/api/v1/exams/${graceTarget.id}/grace-marks/`,
       body: {
         grace_marks: Number(graceForm.grace_marks),
-        grace_marks_note: graceForm.grace_marks_note,
+        grace_marks_note: graceForm.grace_marks_note.trim(),
       },
       auth: true,
       setLoading: (v: boolean) => setGraceLoading(v),
@@ -740,7 +787,7 @@ export default function ExamsListTab({ onSelectExam, selectedExamId, resolvedFac
       )}
 
       {/* Edit Exam Dialog */}
-      <Dialog open={editOpen} onOpenChange={o => { setEditOpen(o); if (!o) setEditTarget(null); }}>
+      <Dialog open={editOpen} onOpenChange={o => { setEditOpen(o); if (!o) { setEditTarget(null); setEditErrors({}); } }}>
         <DialogContent className="sm:max-w-lg">
           <DialogHeader>
             <DialogTitle className="font-heading">Edit Exam</DialogTitle>
@@ -748,7 +795,16 @@ export default function ExamsListTab({ onSelectExam, selectedExamId, resolvedFac
           <div className="space-y-4 py-2">
             <div>
               <Label className="text-xs font-semibold">Title *</Label>
-              <Input value={editForm.title} onChange={e => setEditForm(f => ({ ...f, title: e.target.value }))} className="h-9 text-sm mt-1" />
+              <Input
+                maxLength={150}
+                value={editForm.title}
+                onChange={e => {
+                  setEditForm(f => ({ ...f, title: e.target.value }));
+                  if (editErrors.title) setEditErrors(prev => ({ ...prev, title: undefined }));
+                }}
+                className={errorInputClass(Boolean(editErrors.title), "h-9 text-sm mt-1")}
+              />
+              <FieldError message={editErrors.title} />
             </div>
 
             <div className="grid grid-cols-2 gap-3">
@@ -760,8 +816,20 @@ export default function ExamsListTab({ onSelectExam, selectedExamId, resolvedFac
                 <Input type="number" min={0} value={editForm.total_marks} onChange={e => setEditForm(f => ({ ...f, total_marks: e.target.value }))} className="h-9 text-sm mt-1 bg-muted cursor-not-allowed" disabled />
               </div>
               <div>
-                <Label className="text-xs font-semibold">Pass Marks</Label>
-                <Input type="number" min={0} value={editForm.pass_marks} onChange={e => setEditForm(f => ({ ...f, pass_marks: e.target.value }))} className="h-9 text-sm mt-1" />
+                <Label className="text-xs font-semibold">Pass Marks *</Label>
+                <Input
+                  type="number"
+                  min={0}
+                  max={Number(editForm.total_marks) > 0 ? Number(editForm.total_marks) : undefined}
+                  step="0.5"
+                  value={editForm.pass_marks}
+                  onChange={e => {
+                    setEditForm(f => ({ ...f, pass_marks: sanitizeDecimal(e.target.value, 2) }));
+                    if (editErrors.pass_marks) setEditErrors(prev => ({ ...prev, pass_marks: undefined }));
+                  }}
+                  className={errorInputClass(Boolean(editErrors.pass_marks), "h-9 text-sm mt-1")}
+                />
+                <FieldError message={editErrors.pass_marks} />
               </div>
             </div>
 
@@ -837,7 +905,7 @@ export default function ExamsListTab({ onSelectExam, selectedExamId, resolvedFac
 
             <div>
               <Label className="text-xs font-semibold">Instructions</Label>
-              <Textarea value={editForm.instructions} onChange={e => setEditForm(f => ({ ...f, instructions: e.target.value }))} rows={3} className="text-sm resize-none mt-1" />
+              <Textarea maxLength={2000} value={editForm.instructions} onChange={e => setEditForm(f => ({ ...f, instructions: e.target.value }))} rows={3} className="text-sm resize-none mt-1" />
             </div>
           </div>
           <DialogFooter>
@@ -850,7 +918,7 @@ export default function ExamsListTab({ onSelectExam, selectedExamId, resolvedFac
       </Dialog>
 
       {/* Grace Marks Dialog */}
-      <Dialog open={!!graceTarget} onOpenChange={o => { if (!o) setGraceTarget(null); }}>
+      <Dialog open={!!graceTarget} onOpenChange={o => { if (!o) { setGraceTarget(null); setGraceErrors({}); } }}>
         <DialogContent className="sm:max-w-md">
           <DialogHeader>
             <DialogTitle className="font-heading">Apply Grace Marks</DialogTitle>
@@ -858,11 +926,34 @@ export default function ExamsListTab({ onSelectExam, selectedExamId, resolvedFac
           <div className="space-y-4 py-2">
             <div>
               <Label className="text-xs font-semibold">Grace Marks *</Label>
-              <Input type="number" min={0} value={graceForm.grace_marks} onChange={e => setGraceForm(f => ({ ...f, grace_marks: e.target.value }))} className="h-9 text-sm mt-1" placeholder="e.g. 5" />
+              <Input
+                type="number"
+                min={0.5}
+                max={graceTarget?.total_marks || undefined}
+                step="0.5"
+                value={graceForm.grace_marks}
+                onChange={e => {
+                  setGraceForm(f => ({ ...f, grace_marks: sanitizeDecimal(e.target.value, 2) }));
+                  if (graceErrors.grace_marks) setGraceErrors(prev => ({ ...prev, grace_marks: undefined }));
+                }}
+                className={errorInputClass(Boolean(graceErrors.grace_marks), "h-9 text-sm mt-1")}
+                placeholder="e.g. 5"
+              />
+              <FieldError message={graceErrors.grace_marks} />
             </div>
             <div>
               <Label className="text-xs font-semibold">Reason / Note *</Label>
-              <Textarea value={graceForm.grace_marks_note} onChange={e => setGraceForm(f => ({ ...f, grace_marks_note: e.target.value }))} className="text-sm resize-none mt-1" placeholder="Reason for grace marks" />
+              <Textarea
+                maxLength={500}
+                value={graceForm.grace_marks_note}
+                onChange={e => {
+                  setGraceForm(f => ({ ...f, grace_marks_note: e.target.value }));
+                  if (graceErrors.grace_marks_note) setGraceErrors(prev => ({ ...prev, grace_marks_note: undefined }));
+                }}
+                className={errorInputClass(Boolean(graceErrors.grace_marks_note), "text-sm resize-none mt-1")}
+                placeholder="Reason for grace marks"
+              />
+              <FieldError message={graceErrors.grace_marks_note} />
             </div>
             <div className="rounded-lg border border-orange-200 bg-orange-50 px-4 py-2.5 flex items-start gap-2 mt-2">
               <Info className="w-4 h-4 text-orange-500 shrink-0 mt-0.5" />
@@ -871,7 +962,7 @@ export default function ExamsListTab({ onSelectExam, selectedExamId, resolvedFac
           </div>
           <DialogFooter>
             <Button variant="outline" onClick={() => setGraceTarget(null)} disabled={graceLoading}>Cancel</Button>
-            <Button onClick={submitGraceMarks} disabled={graceLoading || !graceForm.grace_marks || !graceForm.grace_marks_note} className="bg-orange-500 hover:bg-orange-600 text-white">
+            <Button onClick={submitGraceMarks} disabled={graceLoading} className="bg-orange-500 hover:bg-orange-600 text-white">
               {graceLoading ? "Applying..." : "Apply Grace Marks"}
             </Button>
           </DialogFooter>

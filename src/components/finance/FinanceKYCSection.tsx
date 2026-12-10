@@ -9,6 +9,13 @@ import {
   SelectTrigger,
   SelectValue,
 } from "@/components/ui/select";
+import { FieldError, errorInputClass } from "@/components/common/FieldError";
+import {
+  type FieldErrors,
+  sanitizePan,
+  sanitizeAadhaar,
+  sanitizePhone,
+} from "@/utils/formValidation";
 import type { FinanceKYCData } from "@/types/finance";
 
 interface FinanceKYCSectionProps {
@@ -17,6 +24,8 @@ interface FinanceKYCSectionProps {
   disabled?: boolean;
   existingStudentAadhaar?: boolean;
   existingStudentPan?: boolean;
+  fieldErrors?: FieldErrors<string>;
+  onClearError?: (field: string) => void;
 }
 
 interface DocPickerProps {
@@ -26,6 +35,7 @@ interface DocPickerProps {
   onFileChange: (f: File | null) => void;
   disabled?: boolean;
   hasFallback?: boolean;
+  error?: string;
 }
 
 const DocPicker: React.FC<DocPickerProps> = ({
@@ -35,6 +45,7 @@ const DocPicker: React.FC<DocPickerProps> = ({
   onFileChange,
   disabled,
   hasFallback,
+  error,
 }) => (
   <div className="space-y-1.5">
     <Label className="text-xs font-medium text-foreground">
@@ -58,11 +69,14 @@ const DocPicker: React.FC<DocPickerProps> = ({
       </div>
     ) : (
       <label
-        className={`flex items-center justify-center gap-2 px-3 py-2.5 rounded-lg border border-dashed text-xs transition-colors ${
-          disabled
-            ? "opacity-50 cursor-not-allowed bg-muted/30 border-border"
-            : "cursor-pointer hover:border-primary hover:bg-primary/5 border-border bg-background"
-        }`}
+        className={errorInputClass(
+          Boolean(error),
+          `flex items-center justify-center gap-2 px-3 py-2.5 rounded-lg border border-dashed text-xs transition-colors ${
+            disabled
+              ? "opacity-50 cursor-not-allowed bg-muted/30 border-border"
+              : "cursor-pointer hover:border-primary hover:bg-primary/5 border-border bg-background"
+          }`
+        )}
       >
         <Upload className="w-3.5 h-3.5 text-muted-foreground shrink-0" />
         <span className="text-muted-foreground truncate">
@@ -81,6 +95,7 @@ const DocPicker: React.FC<DocPickerProps> = ({
         />
       </label>
     )}
+    <FieldError message={error} />
   </div>
 );
 
@@ -90,7 +105,15 @@ export const FinanceKYCSection: React.FC<FinanceKYCSectionProps> = ({
   disabled = false,
   existingStudentAadhaar = false,
   existingStudentPan = false,
+  fieldErrors,
+  onClearError,
 }) => {
+  const err = (field: string) => fieldErrors?.[field];
+  const updateField = (field: string, updates: Partial<FinanceKYCData>) => {
+    onChange(updates);
+    onClearError?.(field);
+  };
+
   return (
     <div className="space-y-6">
       {/* ─── Student KYC Details ─────────────────────────────── */}
@@ -114,10 +137,11 @@ export const FinanceKYCSection: React.FC<FinanceKYCSectionProps> = ({
               value={kycData.studentPan}
               disabled={disabled}
               maxLength={10}
-              onChange={(e) => onChange({ studentPan: e.target.value.toUpperCase() })}
+              onChange={(e) => updateField("studentPan", { studentPan: sanitizePan(e.target.value) })}
               placeholder="ABCDE1234F"
-              className="h-10 text-xs sm:text-sm font-mono uppercase"
+              className={errorInputClass(Boolean(err("studentPan")), "h-10 text-xs sm:text-sm font-mono uppercase")}
             />
+            <FieldError message={err("studentPan")} />
           </div>
 
           <div className="space-y-1.5">
@@ -128,10 +152,12 @@ export const FinanceKYCSection: React.FC<FinanceKYCSectionProps> = ({
               value={kycData.studentAadhaar}
               disabled={disabled}
               maxLength={12}
-              onChange={(e) => onChange({ studentAadhaar: e.target.value.replace(/\D/g, "") })}
+              inputMode="numeric"
+              onChange={(e) => updateField("studentAadhaar", { studentAadhaar: sanitizeAadhaar(e.target.value) })}
               placeholder="12-digit Aadhaar"
-              className="h-10 text-xs sm:text-sm font-mono"
+              className={errorInputClass(Boolean(err("studentAadhaar")), "h-10 text-xs sm:text-sm font-mono")}
             />
+            <FieldError message={err("studentAadhaar")} />
           </div>
 
           <div className="space-y-1.5">
@@ -158,9 +184,10 @@ export const FinanceKYCSection: React.FC<FinanceKYCSectionProps> = ({
             label="Student Aadhaar Document"
             required
             file={kycData.studentAadhaarFile}
-            onFileChange={(f) => onChange({ studentAadhaarFile: f })}
+            onFileChange={(f) => updateField("studentAadhaarFile", { studentAadhaarFile: f })}
             disabled={disabled}
             hasFallback={existingStudentAadhaar}
+            error={err("studentAadhaarFile")}
           />
           <DocPicker
             label="Student Photo (Optional)"
@@ -209,17 +236,19 @@ export const FinanceKYCSection: React.FC<FinanceKYCSectionProps> = ({
               label="Applicant PAN Document (Student)"
               required
               file={kycData.applicantPanFile}
-              onFileChange={(f) => onChange({ applicantPanFile: f })}
+              onFileChange={(f) => updateField("applicantPanFile", { applicantPanFile: f })}
               disabled={disabled}
               hasFallback={existingStudentPan}
+              error={err("applicantPanFile")}
             />
             <DocPicker
               label="Applicant Aadhaar Document (Student)"
               required
               file={kycData.applicantAadhaarFile || kycData.studentAadhaarFile}
-              onFileChange={(f) => onChange({ applicantAadhaarFile: f })}
+              onFileChange={(f) => updateField("applicantAadhaarFile", { applicantAadhaarFile: f })}
               disabled={disabled}
               hasFallback={existingStudentAadhaar}
+              error={err("applicantAadhaarFile")}
             />
           </div>
         ) : (
@@ -233,21 +262,26 @@ export const FinanceKYCSection: React.FC<FinanceKYCSectionProps> = ({
                 <Input
                   value={kycData.applicantName}
                   disabled={disabled}
-                  onChange={(e) => onChange({ applicantName: e.target.value })}
+                  maxLength={120}
+                  onChange={(e) => updateField("applicantName", { applicantName: e.target.value })}
                   placeholder="Parent full name"
-                  className="h-10 text-xs sm:text-sm"
+                  className={errorInputClass(Boolean(err("applicantName")), "h-10 text-xs sm:text-sm")}
                 />
+                <FieldError message={err("applicantName")} />
               </div>
               <div className="space-y-1.5">
                 <Label className="text-xs font-medium">Applicant Mobile *</Label>
                 <Input
                   value={kycData.applicantPhone}
                   disabled={disabled}
+                  type="tel"
+                  inputMode="numeric"
                   maxLength={10}
-                  onChange={(e) => onChange({ applicantPhone: e.target.value.replace(/\D/g, "") })}
+                  onChange={(e) => updateField("applicantPhone", { applicantPhone: sanitizePhone(e.target.value) })}
                   placeholder="10-digit mobile"
-                  className="h-10 text-xs sm:text-sm font-mono"
+                  className={errorInputClass(Boolean(err("applicantPhone")), "h-10 text-xs sm:text-sm font-mono")}
                 />
+                <FieldError message={err("applicantPhone")} />
               </div>
               <div className="space-y-1.5">
                 <Label className="text-xs font-medium">Applicant Email</Label>
@@ -255,10 +289,12 @@ export const FinanceKYCSection: React.FC<FinanceKYCSectionProps> = ({
                   type="email"
                   value={kycData.applicantEmail}
                   disabled={disabled}
-                  onChange={(e) => onChange({ applicantEmail: e.target.value })}
+                  maxLength={150}
+                  onChange={(e) => updateField("applicantEmail", { applicantEmail: e.target.value })}
                   placeholder="parent@example.com"
-                  className="h-10 text-xs sm:text-sm"
+                  className={errorInputClass(Boolean(err("applicantEmail")), "h-10 text-xs sm:text-sm")}
                 />
+                <FieldError message={err("applicantEmail")} />
               </div>
               <div className="space-y-1.5">
                 <Label className="text-xs font-medium">Applicant PAN *</Label>
@@ -266,10 +302,11 @@ export const FinanceKYCSection: React.FC<FinanceKYCSectionProps> = ({
                   value={kycData.applicantPan}
                   disabled={disabled}
                   maxLength={10}
-                  onChange={(e) => onChange({ applicantPan: e.target.value.toUpperCase() })}
+                  onChange={(e) => updateField("applicantPan", { applicantPan: sanitizePan(e.target.value) })}
                   placeholder="ABCDE1234F"
-                  className="h-10 text-xs sm:text-sm font-mono uppercase"
+                  className={errorInputClass(Boolean(err("applicantPan")), "h-10 text-xs sm:text-sm font-mono uppercase")}
                 />
+                <FieldError message={err("applicantPan")} />
               </div>
               <div className="space-y-1.5">
                 <Label className="text-xs font-medium">Applicant Aadhaar *</Label>
@@ -277,10 +314,12 @@ export const FinanceKYCSection: React.FC<FinanceKYCSectionProps> = ({
                   value={kycData.applicantAadhaar}
                   disabled={disabled}
                   maxLength={12}
-                  onChange={(e) => onChange({ applicantAadhaar: e.target.value.replace(/\D/g, "") })}
+                  inputMode="numeric"
+                  onChange={(e) => updateField("applicantAadhaar", { applicantAadhaar: sanitizeAadhaar(e.target.value) })}
                   placeholder="12-digit Aadhaar"
-                  className="h-10 text-xs sm:text-sm font-mono"
+                  className={errorInputClass(Boolean(err("applicantAadhaar")), "h-10 text-xs sm:text-sm font-mono")}
                 />
+                <FieldError message={err("applicantAadhaar")} />
               </div>
               <div className="space-y-1.5">
                 <Label className="text-xs font-medium">Date of Birth</Label>
@@ -299,15 +338,17 @@ export const FinanceKYCSection: React.FC<FinanceKYCSectionProps> = ({
                 label="Applicant PAN Document"
                 required
                 file={kycData.applicantPanFile}
-                onFileChange={(f) => onChange({ applicantPanFile: f })}
+                onFileChange={(f) => updateField("applicantPanFile", { applicantPanFile: f })}
                 disabled={disabled}
+                error={err("applicantPanFile")}
               />
               <DocPicker
                 label="Applicant Aadhaar Document"
                 required
                 file={kycData.applicantAadhaarFile}
-                onFileChange={(f) => onChange({ applicantAadhaarFile: f })}
+                onFileChange={(f) => updateField("applicantAadhaarFile", { applicantAadhaarFile: f })}
                 disabled={disabled}
+                error={err("applicantAadhaarFile")}
               />
               <DocPicker
                 label="Applicant Photo (Optional)"
@@ -349,21 +390,26 @@ export const FinanceKYCSection: React.FC<FinanceKYCSectionProps> = ({
                 <Input
                   value={kycData.coApplicantName}
                   disabled={disabled}
-                  onChange={(e) => onChange({ coApplicantName: e.target.value })}
+                  maxLength={120}
+                  onChange={(e) => updateField("coApplicantName", { coApplicantName: e.target.value })}
                   placeholder="Full name"
-                  className="h-10 text-xs sm:text-sm"
+                  className={errorInputClass(Boolean(err("coApplicantName")), "h-10 text-xs sm:text-sm")}
                 />
+                <FieldError message={err("coApplicantName")} />
               </div>
               <div className="space-y-1.5">
                 <Label className="text-xs font-medium">Co-Applicant Mobile *</Label>
                 <Input
                   value={kycData.coApplicantPhone}
                   disabled={disabled}
+                  type="tel"
+                  inputMode="numeric"
                   maxLength={10}
-                  onChange={(e) => onChange({ coApplicantPhone: e.target.value.replace(/\D/g, "") })}
+                  onChange={(e) => updateField("coApplicantPhone", { coApplicantPhone: sanitizePhone(e.target.value) })}
                   placeholder="10-digit mobile"
-                  className="h-10 text-xs sm:text-sm font-mono"
+                  className={errorInputClass(Boolean(err("coApplicantPhone")), "h-10 text-xs sm:text-sm font-mono")}
                 />
+                <FieldError message={err("coApplicantPhone")} />
               </div>
               <div className="space-y-1.5">
                 <Label className="text-xs font-medium">Co-Applicant Email</Label>
@@ -371,10 +417,12 @@ export const FinanceKYCSection: React.FC<FinanceKYCSectionProps> = ({
                   type="email"
                   value={kycData.coApplicantEmail}
                   disabled={disabled}
-                  onChange={(e) => onChange({ coApplicantEmail: e.target.value })}
+                  maxLength={150}
+                  onChange={(e) => updateField("coApplicantEmail", { coApplicantEmail: e.target.value })}
                   placeholder="email@example.com"
-                  className="h-10 text-xs sm:text-sm"
+                  className={errorInputClass(Boolean(err("coApplicantEmail")), "h-10 text-xs sm:text-sm")}
                 />
+                <FieldError message={err("coApplicantEmail")} />
               </div>
               <div className="space-y-1.5">
                 <Label className="text-xs font-medium">Co-Applicant PAN *</Label>
@@ -382,10 +430,11 @@ export const FinanceKYCSection: React.FC<FinanceKYCSectionProps> = ({
                   value={kycData.coApplicantPan}
                   disabled={disabled}
                   maxLength={10}
-                  onChange={(e) => onChange({ coApplicantPan: e.target.value.toUpperCase() })}
+                  onChange={(e) => updateField("coApplicantPan", { coApplicantPan: sanitizePan(e.target.value) })}
                   placeholder="ABCDE1234F"
-                  className="h-10 text-xs sm:text-sm font-mono uppercase"
+                  className={errorInputClass(Boolean(err("coApplicantPan")), "h-10 text-xs sm:text-sm font-mono uppercase")}
                 />
+                <FieldError message={err("coApplicantPan")} />
               </div>
               <div className="space-y-1.5">
                 <Label className="text-xs font-medium">Co-Applicant Aadhaar *</Label>
@@ -393,10 +442,12 @@ export const FinanceKYCSection: React.FC<FinanceKYCSectionProps> = ({
                   value={kycData.coApplicantAadhaar}
                   disabled={disabled}
                   maxLength={12}
-                  onChange={(e) => onChange({ coApplicantAadhaar: e.target.value.replace(/\D/g, "") })}
+                  inputMode="numeric"
+                  onChange={(e) => updateField("coApplicantAadhaar", { coApplicantAadhaar: sanitizeAadhaar(e.target.value) })}
                   placeholder="12-digit Aadhaar"
-                  className="h-10 text-xs sm:text-sm font-mono"
+                  className={errorInputClass(Boolean(err("coApplicantAadhaar")), "h-10 text-xs sm:text-sm font-mono")}
                 />
+                <FieldError message={err("coApplicantAadhaar")} />
               </div>
               <div className="space-y-1.5">
                 <Label className="text-xs font-medium">Date of Birth</Label>
@@ -415,15 +466,17 @@ export const FinanceKYCSection: React.FC<FinanceKYCSectionProps> = ({
                 label="Co-Applicant PAN Document"
                 required
                 file={kycData.coApplicantPanFile}
-                onFileChange={(f) => onChange({ coApplicantPanFile: f })}
+                onFileChange={(f) => updateField("coApplicantPanFile", { coApplicantPanFile: f })}
                 disabled={disabled}
+                error={err("coApplicantPanFile")}
               />
               <DocPicker
                 label="Co-Applicant Aadhaar Document"
                 required
                 file={kycData.coApplicantAadhaarFile}
-                onFileChange={(f) => onChange({ coApplicantAadhaarFile: f })}
+                onFileChange={(f) => updateField("coApplicantAadhaarFile", { coApplicantAadhaarFile: f })}
                 disabled={disabled}
+                error={err("coApplicantAadhaarFile")}
               />
               <DocPicker
                 label="Co-Applicant Photo (Optional)"

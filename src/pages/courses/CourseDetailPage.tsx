@@ -20,6 +20,18 @@ import {
 import { Card, CardHeader, CardTitle, CardContent } from "@/components/ui/card";
 import { Dialog, DialogContent, DialogHeader, DialogTitle, DialogFooter } from "@/components/ui/dialog";
 import ConfirmDialog from "@/components/common/ConfirmDialog";
+import { FieldError, errorInputClass } from "@/components/common/FieldError";
+import {
+  FieldErrors,
+  sanitizeDigits,
+  sanitizeDecimal,
+  validateRequired,
+  validatePositiveNumber,
+  validateNonNegativeNumber,
+  validateNumberRange,
+  hasErrors,
+  firstError,
+} from "@/utils/formValidation";
 import Skeleton from "react-loading-skeleton";
 import "react-loading-skeleton/dist/skeleton.css";
 
@@ -131,6 +143,9 @@ export default function CourseDetailPage() {
     fee_amount: "",
     is_active: true,
   });
+  const [courseErrors, setCourseErrors] = useState<
+    FieldErrors<"name" | "course_type" | "duration_months" | "fee_amount">
+  >({});
 
   // Subject Management States
   const [subjectDialogOpen, setSubjectDialogOpen] = useState(false);
@@ -141,6 +156,7 @@ export default function CourseDetailPage() {
     total_hours: 60 as string | number,
     is_active: true,
   });
+  const [subjectErrors, setSubjectErrors] = useState<FieldErrors<"name" | "total_hours">>({});
   const [subjectDeleteConfirmOpen, setSubjectDeleteConfirmOpen] = useState(false);
   const [subjectToDelete, setSubjectToDelete] = useState<SubjectRecord | null>(null);
   const [subjectActionLoading, setSubjectActionLoading] = useState(false);
@@ -180,6 +196,7 @@ export default function CourseDetailPage() {
   // Sync form state when selected course loads or edits start
   const startEditing = () => {
     if (!selectedCourse) return;
+    setCourseErrors({});
     setCourseEditForm({
       name: selectedCourse.name || "",
       code: selectedCourse.code || "",
@@ -194,8 +211,17 @@ export default function CourseDetailPage() {
 
   const handleUpdateCourse = () => {
     if (!id || !selectedCourse) return;
-    if (!courseEditForm.name.trim()) {
-      toast.error("Course name is required.");
+    const errors: FieldErrors<"name" | "course_type" | "duration_months" | "fee_amount"> = {
+      name: validateRequired(courseEditForm.name, "Course name"),
+      course_type: validateRequired(courseEditForm.course_type, "Course type"),
+      duration_months:
+        validatePositiveNumber(courseEditForm.duration_months, true, "Duration (months)") ||
+        validateNumberRange(courseEditForm.duration_months, 1, 120, true, "Duration (months)"),
+      fee_amount: validateNonNegativeNumber(courseEditForm.fee_amount, false, "Fee amount"),
+    };
+    if (hasErrors(errors)) {
+      setCourseErrors(errors);
+      toast.error(firstError(errors) || "Please fix validation errors.");
       return;
     }
     dispatch({
@@ -244,6 +270,7 @@ export default function CourseDetailPage() {
 
   // Subject Handlers
   const openAddSubjectModal = () => {
+    setSubjectErrors({});
     setSubjectForm({
       name: "",
       total_hours: 60,
@@ -255,6 +282,7 @@ export default function CourseDetailPage() {
   };
 
   const openEditSubjectModal = (subject: SubjectRecord) => {
+    setSubjectErrors({});
     setSubjectForm({
       name: subject.name || "",
       total_hours: subject.total_hours || "",
@@ -267,15 +295,18 @@ export default function CourseDetailPage() {
 
   const handleSaveSubject = () => {
     if (!id) return;
-    if (!subjectForm.name.trim()) {
-      toast.error("Subject name is required.");
+    const errors: FieldErrors<"name" | "total_hours"> = {
+      name: validateRequired(subjectForm.name, "Subject name"),
+      total_hours:
+        validatePositiveNumber(subjectForm.total_hours, true, "Total hours") ||
+        validateNumberRange(subjectForm.total_hours, 1, 2000, true, "Total hours"),
+    };
+    if (hasErrors(errors)) {
+      setSubjectErrors(errors);
+      toast.error(firstError(errors) || "Please fix validation errors.");
       return;
     }
     const hours = Number(subjectForm.total_hours);
-    if (isNaN(hours) || hours <= 0) {
-      toast.error("Total hours must be a positive number.");
-      return;
-    }
 
     const payload = {
       course: id,
@@ -417,19 +448,26 @@ export default function CourseDetailPage() {
               </CardHeader>
               <CardContent className="space-y-4">
                 <div className="space-y-1">
-                  <Label htmlFor="course-name" className="text-xs font-semibold uppercase tracking-wider text-muted-foreground">Course Name</Label>
+                  <Label htmlFor="course-name" className="text-xs font-semibold uppercase tracking-wider text-muted-foreground">Course Name <span className="text-destructive">*</span></Label>
                   <Input
                     id="course-name"
+                    maxLength={120}
                     value={courseEditForm.name}
-                    onChange={(e) => setCourseEditForm({ ...courseEditForm, name: e.target.value })}
+                    onChange={(e) => {
+                      setCourseEditForm({ ...courseEditForm, name: e.target.value });
+                      if (courseErrors.name) setCourseErrors((prev) => ({ ...prev, name: undefined }));
+                    }}
                     placeholder="e.g. Business Management"
+                    className={errorInputClass(Boolean(courseErrors.name))}
                   />
+                  <FieldError message={courseErrors.name} />
                 </div>
 
                 <div className="space-y-1">
                   <Label htmlFor="course-desc" className="text-xs font-semibold uppercase tracking-wider text-muted-foreground">Description</Label>
                   <Textarea
                     id="course-desc"
+                    maxLength={2000}
                     value={courseEditForm.description}
                     onChange={(e) => setCourseEditForm({ ...courseEditForm, description: e.target.value })}
                     placeholder="Brief description of the course..."
@@ -449,12 +487,15 @@ export default function CourseDetailPage() {
               <CardContent className="space-y-4">
 
                 <div className="space-y-1">
-                  <Label htmlFor="course-type" className="text-xs font-semibold uppercase tracking-wider text-muted-foreground">Course Type</Label>
+                  <Label htmlFor="course-type" className="text-xs font-semibold uppercase tracking-wider text-muted-foreground">Course Type <span className="text-destructive">*</span></Label>
                   <Select
                     value={courseEditForm.course_type}
-                    onValueChange={(val) => setCourseEditForm({ ...courseEditForm, course_type: val })}
+                    onValueChange={(val) => {
+                      setCourseEditForm({ ...courseEditForm, course_type: val });
+                      if (courseErrors.course_type) setCourseErrors((prev) => ({ ...prev, course_type: undefined }));
+                    }}
                   >
-                    <SelectTrigger id="course-type">
+                    <SelectTrigger id="course-type" className={errorInputClass(Boolean(courseErrors.course_type))}>
                       <SelectValue placeholder="Select type" />
                     </SelectTrigger>
                     <SelectContent>
@@ -463,17 +504,24 @@ export default function CourseDetailPage() {
                       <SelectItem value="cs_professional">CS Professional</SelectItem>
                     </SelectContent>
                   </Select>
+                  <FieldError message={courseErrors.course_type} />
                 </div>
 
                 <div className="space-y-1">
-                  <Label htmlFor="course-duration" className="text-xs font-semibold uppercase tracking-wider text-muted-foreground">Duration (Months)</Label>
+                  <Label htmlFor="course-duration" className="text-xs font-semibold uppercase tracking-wider text-muted-foreground">Duration (Months) <span className="text-destructive">*</span></Label>
                   <Input
                     id="course-duration"
-                    type="number" min="0"
-                    value={courseEditForm.duration_months}
-                    onChange={(e) => setCourseEditForm({ ...courseEditForm, duration_months: Number(e.target.value) })}
+                    type="number" min="1" max="120"
+                    value={courseEditForm.duration_months || ""}
+                    onChange={(e) => {
+                      const digits = sanitizeDigits(e.target.value, 3);
+                      setCourseEditForm({ ...courseEditForm, duration_months: digits === "" ? 0 : Number(digits) });
+                      if (courseErrors.duration_months) setCourseErrors((prev) => ({ ...prev, duration_months: undefined }));
+                    }}
                     placeholder="e.g. 12"
+                    className={errorInputClass(Boolean(courseErrors.duration_months))}
                   />
+                  <FieldError message={courseErrors.duration_months} />
                 </div>
 
                 <div className="space-y-1">
@@ -482,9 +530,14 @@ export default function CourseDetailPage() {
                     id="course-fees"
                     type="number" min="0"
                     value={courseEditForm.fee_amount}
-                    onChange={(e) => setCourseEditForm({ ...courseEditForm, fee_amount: e.target.value })}
+                    onChange={(e) => {
+                      setCourseEditForm({ ...courseEditForm, fee_amount: sanitizeDecimal(e.target.value, 2) });
+                      if (courseErrors.fee_amount) setCourseErrors((prev) => ({ ...prev, fee_amount: undefined }));
+                    }}
                     placeholder="e.g. 52000"
+                    className={errorInputClass(Boolean(courseErrors.fee_amount))}
                   />
+                  <FieldError message={courseErrors.fee_amount} />
                 </div>
 
                 <div className="flex items-center justify-between rounded-lg border border-border px-3 py-2 bg-muted/30">
@@ -698,30 +751,41 @@ export default function CourseDetailPage() {
       />
 
       {/* Subject Add/Edit Dialog */}
-      <Dialog open={subjectDialogOpen} onOpenChange={setSubjectDialogOpen}>
+      <Dialog open={subjectDialogOpen} onOpenChange={(o) => { setSubjectDialogOpen(o); if (!o) setSubjectErrors({}); }}>
         <DialogContent className="sm:max-w-[425px]">
           <DialogHeader>
             <DialogTitle>{isEditingSubject ? "Edit Subject" : "Add Subject"}</DialogTitle>
           </DialogHeader>
           <div className="space-y-4 py-4">
             <div className="space-y-1">
-              <Label htmlFor="subject-name" className="text-xs font-semibold uppercase tracking-wider text-muted-foreground">Subject Name</Label>
+              <Label htmlFor="subject-name" className="text-xs font-semibold uppercase tracking-wider text-muted-foreground">Subject Name <span className="text-destructive">*</span></Label>
               <Input
                 id="subject-name"
+                maxLength={120}
                 value={subjectForm.name}
-                onChange={(e) => setSubjectForm({ ...subjectForm, name: e.target.value })}
+                onChange={(e) => {
+                  setSubjectForm({ ...subjectForm, name: e.target.value });
+                  if (subjectErrors.name) setSubjectErrors((prev) => ({ ...prev, name: undefined }));
+                }}
                 placeholder="e.g. Corporate Law"
+                className={errorInputClass(Boolean(subjectErrors.name))}
               />
+              <FieldError message={subjectErrors.name} />
             </div>
             <div className="space-y-1">
-              <Label htmlFor="subject-hours" className="text-xs font-semibold uppercase tracking-wider text-muted-foreground">Total Hours</Label>
+              <Label htmlFor="subject-hours" className="text-xs font-semibold uppercase tracking-wider text-muted-foreground">Total Hours <span className="text-destructive">*</span></Label>
               <Input
                 id="subject-hours"
-                type="number" min="0"
+                type="number" min="1" max="2000"
                 value={subjectForm.total_hours}
-                onChange={(e) => setSubjectForm({ ...subjectForm, total_hours: e.target.value })}
+                onChange={(e) => {
+                  setSubjectForm({ ...subjectForm, total_hours: sanitizeDigits(e.target.value, 4) });
+                  if (subjectErrors.total_hours) setSubjectErrors((prev) => ({ ...prev, total_hours: undefined }));
+                }}
                 placeholder="e.g. 60"
+                className={errorInputClass(Boolean(subjectErrors.total_hours))}
               />
+              <FieldError message={subjectErrors.total_hours} />
             </div>
             <div className="flex items-center justify-between rounded-lg border border-border px-3 py-2 bg-muted/30">
               <Label htmlFor="subject-active" className="text-xs font-semibold text-text-primary cursor-pointer">

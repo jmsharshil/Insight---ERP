@@ -1,4 +1,4 @@
-import { useEffect, useMemo } from "react";
+import { useEffect, useMemo, useState } from "react";
 import {
   Dialog,
   DialogContent,
@@ -18,7 +18,19 @@ import {
   SelectValue,
 } from "@/components/ui/select";
 import { useDropdown } from "@/hooks/useDropdown";
+import { useToast } from "@/hooks/useToast";
 import { getAvailableYears } from "@/lib/utils";
+import { FieldError, errorInputClass } from "@/components/common/FieldError";
+import {
+  FieldErrors,
+  sanitizeDigits,
+  validateRequired,
+  validatePositiveNumber,
+  validateNumberRange,
+  validateDateRange,
+  hasErrors,
+  firstError,
+} from "@/utils/formValidation";
 
 interface Course {
   id: string;
@@ -60,6 +72,11 @@ export default function BatchDialog({
   onSave,
   courses,
 }: BatchDialogProps) {
+  const toast = useToast();
+  const [fieldErrors, setFieldErrors] = useState<
+    FieldErrors<"course" | "name" | "start_date" | "end_date" | "max_students" | "branch">
+  >({});
+
   const selectedCourse = courses.find((c) => String(c.id) === String(batchForm.course));
   const isCseet = (selectedCourse?.name || "").toLowerCase().includes("cseet");
 
@@ -81,8 +98,31 @@ export default function BatchDialog({
   useEffect(() => {
     if (open) {
       fetchBranches();
+    } else {
+      setFieldErrors({});
     }
   }, [open, fetchBranches]);
+
+  const handleSave = () => {
+    const errors: FieldErrors<"course" | "name" | "start_date" | "end_date" | "max_students" | "branch"> = {
+      course: validateRequired(batchForm.course, "Course program"),
+      name: validateRequired(batchForm.name, "Batch name"),
+      start_date: validateRequired(batchForm.start_date, "Start date"),
+      end_date:
+        validateRequired(batchForm.end_date, "End date") ||
+        validateDateRange(batchForm.start_date, batchForm.end_date, "Start date", "End date"),
+      max_students:
+        validatePositiveNumber(batchForm.max_students, true, "Max students") ||
+        validateNumberRange(batchForm.max_students, 1, 10000, true, "Max students"),
+      branch: validateRequired(batchForm.branch, "Branch"),
+    };
+    if (hasErrors(errors)) {
+      setFieldErrors(errors);
+      toast.error(firstError(errors) || "Please fix validation errors.");
+      return;
+    }
+    onSave();
+  };
 
   return (
     <Dialog open={open} onOpenChange={onOpenChange}>
@@ -99,13 +139,16 @@ export default function BatchDialog({
               htmlFor="batch-course"
               className="text-xs font-semibold uppercase tracking-wider text-muted-foreground"
             >
-              Course Program
+              Course Program <span className="text-destructive">*</span>
             </Label>
             <Select
               value={batchForm.course}
-              onValueChange={(val) => setBatchForm({ ...batchForm, course: val })}
+              onValueChange={(val) => {
+                setBatchForm({ ...batchForm, course: val });
+                if (fieldErrors.course) setFieldErrors((prev) => ({ ...prev, course: undefined }));
+              }}
             >
-              <SelectTrigger id="batch-course" className="bg-muted/10">
+              <SelectTrigger id="batch-course" className={errorInputClass(Boolean(fieldErrors.course), "bg-muted/10")}>
                 <SelectValue placeholder="Select a course..." />
               </SelectTrigger>
               <SelectContent>
@@ -116,6 +159,7 @@ export default function BatchDialog({
                 ))}
               </SelectContent>
             </Select>
+            <FieldError message={fieldErrors.course} />
           </div>
           {/* Batch Name */}
           <div className="space-y-1">
@@ -123,14 +167,20 @@ export default function BatchDialog({
               htmlFor="batch-name"
               className="text-xs font-semibold uppercase tracking-wider text-muted-foreground"
             >
-              Batch Name
+              Batch Name <span className="text-destructive">*</span>
             </Label>
             <Input
               id="batch-name"
               value={batchForm.name}
-              onChange={(e) => setBatchForm({ ...batchForm, name: e.target.value })}
+              maxLength={100}
+              onChange={(e) => {
+                setBatchForm({ ...batchForm, name: e.target.value });
+                if (fieldErrors.name) setFieldErrors((prev) => ({ ...prev, name: undefined }));
+              }}
               placeholder="e.g. Batch A"
+              className={errorInputClass(Boolean(fieldErrors.name))}
             />
+            <FieldError message={fieldErrors.name} />
           </div>
 
           <div className="grid grid-cols-2 gap-4">
@@ -224,14 +274,21 @@ export default function BatchDialog({
                 htmlFor="batch-start"
                 className="text-xs font-semibold uppercase tracking-wider text-muted-foreground"
               >
-                Start Date
+                Start Date <span className="text-destructive">*</span>
               </Label>
               <Input
                 id="batch-start"
                 type="date"
                 value={batchForm.start_date}
-                onChange={(e) => setBatchForm({ ...batchForm, start_date: e.target.value })}
+                onChange={(e) => {
+                  setBatchForm({ ...batchForm, start_date: e.target.value });
+                  if (fieldErrors.start_date || fieldErrors.end_date) {
+                    setFieldErrors((prev) => ({ ...prev, start_date: undefined, end_date: undefined }));
+                  }
+                }}
+                className={errorInputClass(Boolean(fieldErrors.start_date))}
               />
+              <FieldError message={fieldErrors.start_date} />
             </div>
 
             {/* End Date */}
@@ -240,14 +297,20 @@ export default function BatchDialog({
                 htmlFor="batch-end"
                 className="text-xs font-semibold uppercase tracking-wider text-muted-foreground"
               >
-                End Date
+                End Date <span className="text-destructive">*</span>
               </Label>
               <Input
                 id="batch-end"
                 type="date"
+                min={batchForm.start_date || undefined}
                 value={batchForm.end_date}
-                onChange={(e) => setBatchForm({ ...batchForm, end_date: e.target.value })}
+                onChange={(e) => {
+                  setBatchForm({ ...batchForm, end_date: e.target.value });
+                  if (fieldErrors.end_date) setFieldErrors((prev) => ({ ...prev, end_date: undefined }));
+                }}
+                className={errorInputClass(Boolean(fieldErrors.end_date))}
               />
+              <FieldError message={fieldErrors.end_date} />
             </div>
           </div>
 
@@ -258,16 +321,22 @@ export default function BatchDialog({
                 htmlFor="batch-max-students"
                 className="text-xs font-semibold uppercase tracking-wider text-muted-foreground"
               >
-                Max Students
+                Max Students <span className="text-destructive">*</span>
               </Label>
               <Input
                 id="batch-max-students"
-                type="number" min="0"
-                value={batchForm.max_students}
-                onChange={(e) =>
-                  setBatchForm({ ...batchForm, max_students: Number(e.target.value) })
-                }
+                type="number"
+                min="1"
+                max="10000"
+                value={batchForm.max_students || ""}
+                onChange={(e) => {
+                  const digits = sanitizeDigits(e.target.value, 5);
+                  setBatchForm({ ...batchForm, max_students: digits === "" ? 0 : Number(digits) });
+                  if (fieldErrors.max_students) setFieldErrors((prev) => ({ ...prev, max_students: undefined }));
+                }}
+                className={errorInputClass(Boolean(fieldErrors.max_students))}
               />
+              <FieldError message={fieldErrors.max_students} />
             </div>
 
             {/* Branch Name */}
@@ -276,14 +345,17 @@ export default function BatchDialog({
                 htmlFor="batch-branch"
                 className="text-xs font-semibold uppercase tracking-wider text-muted-foreground"
               >
-                Branch Name
+                Branch Name <span className="text-destructive">*</span>
               </Label>
               <Select
                 value={batchForm.branch || ""}
-                onValueChange={(val) => setBatchForm({ ...batchForm, branch: val })}
+                onValueChange={(val) => {
+                  setBatchForm({ ...batchForm, branch: val });
+                  if (fieldErrors.branch) setFieldErrors((prev) => ({ ...prev, branch: undefined }));
+                }}
                 disabled={branchesLoading}
               >
-                <SelectTrigger id="batch-branch" className="bg-muted/10">
+                <SelectTrigger id="batch-branch" className={errorInputClass(Boolean(fieldErrors.branch), "bg-muted/10")}>
                   <SelectValue placeholder={branchesLoading ? "Loading branches..." : "Select Branch"} />
                 </SelectTrigger>
                 <SelectContent>
@@ -294,6 +366,7 @@ export default function BatchDialog({
                   ))}
                 </SelectContent>
               </Select>
+              <FieldError message={fieldErrors.branch} />
             </div>
           </div>
 
@@ -332,7 +405,7 @@ export default function BatchDialog({
             Cancel
           </Button>
           <Button
-            onClick={onSave}
+            onClick={handleSave}
             className="bg-primary hover:bg-primary-dark text-primary-foreground font-semibold"
           >
             Save

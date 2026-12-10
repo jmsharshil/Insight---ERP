@@ -10,6 +10,13 @@ import { Checkbox } from "@/components/ui/checkbox";
 import { API } from "@/service/api";
 import { useAuth } from "@/hooks/useAuth";
 import { Search, Camera } from "lucide-react";
+import { FieldError, errorInputClass } from "@/components/common/FieldError";
+import {
+  FieldErrors,
+  validateRequired,
+  hasErrors,
+  firstError,
+} from "@/utils/formValidation";
 
 interface CreateChatModalProps {
   open: boolean;
@@ -31,6 +38,7 @@ export default function CreateChatModal({ open, onOpenChange, onSuccess }: Creat
   
   const [groupAvatar, setGroupAvatar] = useState<File | null>(null);
   const [groupAvatarPreview, setGroupAvatarPreview] = useState<string | null>(null);
+  const [fieldErrors, setFieldErrors] = useState<FieldErrors<"selectedUser" | "groupName" | "selectedUsers">>({});
   
   const toast = useToast();
   const dispatch = useAppDispatch();
@@ -65,13 +73,18 @@ export default function CreateChatModal({ open, onOpenChange, onSuccess }: Creat
         URL.revokeObjectURL(groupAvatarPreview);
       }
       setGroupAvatarPreview(null);
+      setFieldErrors({});
     }
   }, [open, dispatch, toast]);
 
   const handleCreate = () => {
     if (tab === "direct") {
-      if (!selectedUser) {
-        toast.error("Please select a user");
+      const errors: FieldErrors<"selectedUser"> = {
+        selectedUser: validateRequired(selectedUser, "User"),
+      };
+      if (hasErrors(errors)) {
+        setFieldErrors(errors);
+        toast.error(firstError(errors) || "Please select a user");
         return;
       }
       dispatch({
@@ -92,12 +105,13 @@ export default function CreateChatModal({ open, onOpenChange, onSuccess }: Creat
         }
       });
     } else {
-      if (!groupName.trim()) {
-        toast.error("Please enter a group name");
-        return;
-      }
-      if (selectedUsers.length === 0) {
-        toast.error("Please select at least one participant");
+      const errors: FieldErrors<"groupName" | "selectedUsers"> = {
+        groupName: validateRequired(groupName, "Group name"),
+        selectedUsers: selectedUsers.length === 0 ? "Please select at least one participant." : undefined,
+      };
+      if (hasErrors(errors)) {
+        setFieldErrors(errors);
+        toast.error(firstError(errors) || "Please fix validation errors.");
         return;
       }
 
@@ -139,6 +153,7 @@ export default function CreateChatModal({ open, onOpenChange, onSuccess }: Creat
     setSelectedUsers(prev => 
       prev.includes(userId) ? prev.filter(id => id !== userId) : [...prev, userId]
     );
+    if (fieldErrors.selectedUsers) setFieldErrors(prev => ({ ...prev, selectedUsers: undefined }));
   };
 
   const isParent = user?.role === "parents";
@@ -161,7 +176,7 @@ export default function CreateChatModal({ open, onOpenChange, onSuccess }: Creat
             <p className="text-sm text-muted-foreground mt-1">Start a direct message or create a group chat.</p>
           </DialogHeader>
           
-          <Tabs value={tab} onValueChange={setTab} className="w-full">
+          <Tabs value={tab} onValueChange={(v) => { setTab(v); setFieldErrors({}); }} className="w-full">
             <TabsList className={`grid w-full max-w-[400px] ${isFaculty ? 'grid-cols-1' : 'grid-cols-2'} bg-muted/50 p-1 mb-[-1px] rounded-t-xl rounded-b-none border border-b-0 border-border/50`}>
               {!isFaculty && <TabsTrigger value="direct" className="rounded-t-lg rounded-b-none data-[state=active]:bg-card">Direct Message</TabsTrigger>}
               <TabsTrigger value="group" className="rounded-t-lg rounded-b-none data-[state=active]:bg-card">Group Chat</TabsTrigger>
@@ -210,19 +225,24 @@ export default function CreateChatModal({ open, onOpenChange, onSuccess }: Creat
                 </div>
                 
                 <div className="space-y-2">
-                  <Label className="text-sm font-semibold">Group Name</Label>
+                  <Label className="text-sm font-semibold">Group Name <span className="text-destructive">*</span></Label>
                   <Input 
+                    maxLength={100}
                     value={groupName} 
-                    onChange={e => setGroupName(e.target.value)} 
+                    onChange={e => {
+                      setGroupName(e.target.value);
+                      if (fieldErrors.groupName) setFieldErrors(prev => ({ ...prev, groupName: undefined }));
+                    }} 
                     placeholder="E.g. Study Group, Project Team..." 
-                    className="h-11 bg-muted/20"
+                    className={errorInputClass(Boolean(fieldErrors.groupName), "h-11 bg-muted/20")}
                   />
+                  <FieldError message={fieldErrors.groupName} />
                 </div>
               </div>
               
               {/* Group Right Side */}
               <div className="md:col-span-3 flex flex-col h-[400px]">
-                <Label className="text-sm font-semibold mb-2">Select Participants</Label>
+                <Label className="text-sm font-semibold mb-2">Select Participants <span className="text-destructive">*</span></Label>
                 <div className="relative mb-3">
                   <Search className="absolute left-3 top-3 h-4 w-4 text-muted-foreground" />
                   <Input
@@ -233,7 +253,7 @@ export default function CreateChatModal({ open, onOpenChange, onSuccess }: Creat
                     onChange={(e) => setSearch(e.target.value)}
                   />
                 </div>
-                <div className="flex-1 overflow-y-auto border border-border/50 rounded-xl p-2 space-y-1 bg-surface/30">
+                <div className={errorInputClass(Boolean(fieldErrors.selectedUsers), "flex-1 overflow-y-auto border border-border/50 rounded-xl p-2 space-y-1 bg-surface/30")}>
                   {loadingUsers ? (
                     <div className="h-full flex items-center justify-center">
                       <p className="text-sm text-muted-foreground">Loading users...</p>
@@ -274,6 +294,7 @@ export default function CreateChatModal({ open, onOpenChange, onSuccess }: Creat
                     ))
                   )}
                 </div>
+                <FieldError message={fieldErrors.selectedUsers} />
               </div>
             </div>
           ) : (
@@ -289,7 +310,7 @@ export default function CreateChatModal({ open, onOpenChange, onSuccess }: Creat
                   onChange={(e) => setSearch(e.target.value)}
                 />
               </div>
-              <div className="flex-1 overflow-y-auto rounded-xl space-y-1 pr-2">
+              <div className={errorInputClass(Boolean(fieldErrors.selectedUser), "flex-1 overflow-y-auto rounded-xl space-y-1 pr-2 border border-transparent")}>
                 {loadingUsers ? (
                   <div className="h-full flex items-center justify-center">
                     <p className="text-sm text-muted-foreground">Loading users...</p>
@@ -305,7 +326,10 @@ export default function CreateChatModal({ open, onOpenChange, onSuccess }: Creat
                       className={`flex items-center space-x-4 p-3 hover:bg-muted/50 rounded-xl cursor-pointer transition-all border ${
                         selectedUser === u.id ? "bg-primary/5 border-primary/30 shadow-sm" : "border-transparent"
                       }`}
-                      onClick={() => setSelectedUser(u.id)}
+                      onClick={() => {
+                        setSelectedUser(u.id);
+                        if (fieldErrors.selectedUser) setFieldErrors(prev => ({ ...prev, selectedUser: undefined }));
+                      }}
                     >
                       <div className={`w-5 h-5 rounded-full border-2 flex items-center justify-center transition-colors ${selectedUser === u.id ? "border-primary" : "border-muted-foreground/30"}`}>
                         {selectedUser === u.id && <div className="w-2.5 h-2.5 rounded-full bg-primary" />}
@@ -327,6 +351,7 @@ export default function CreateChatModal({ open, onOpenChange, onSuccess }: Creat
                   ))
                 )}
               </div>
+              <FieldError message={fieldErrors.selectedUser} />
             </div>
           )}
           

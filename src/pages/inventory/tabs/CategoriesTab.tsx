@@ -20,6 +20,13 @@ import { Select, SelectContent, SelectItem, SelectTrigger, SelectValue } from "@
 import { Dialog, DialogContent, DialogHeader, DialogTitle, DialogFooter } from "@/components/ui/dialog";
 import { Sheet, SheetContent, SheetHeader, SheetTitle } from "@/components/ui/sheet";
 import ConfirmDialog from "@/components/common/ConfirmDialog";
+import { FieldError, errorInputClass } from "@/components/common/FieldError";
+import {
+  FieldErrors,
+  validateRequired,
+  hasErrors,
+  firstError,
+} from "@/utils/formValidation";
 
 function DetailRow({ label, value }: { label: string; value: React.ReactNode }) {
   return (
@@ -84,6 +91,8 @@ export default function CategoriesTab() {
   const [editLoading, setEditLoading]     = useState(false);
   const [deleteTarget, setDeleteTarget]   = useState<ItemCategory | null>(null);
   const [form, setForm]                   = useState(blankForm());
+  const [createErrors, setCreateErrors]   = useState<FieldErrors<"name" | "branch">>({});
+  const [editErrors, setEditErrors]       = useState<FieldErrors<"name">>({});
 
   useEffect(() => {
     dispatch({
@@ -102,7 +111,16 @@ export default function CategoriesTab() {
   }, []);
 
   const handleCreate = () => {
-    const body: any = { ...form };
+    const errors: FieldErrors<"name" | "branch"> = {
+      name: validateRequired(form.name, "Category name"),
+      branch: isSuperAdmin ? validateRequired(selectedBranch, "Branch") : undefined,
+    };
+    if (hasErrors(errors)) {
+      setCreateErrors(errors);
+      toast.error(firstError(errors) || "Please fix validation errors.");
+      return;
+    }
+    const body: any = { name: form.name.trim(), description: form.description.trim() };
     if (isSuperAdmin && selectedBranch) body.branch = selectedBranch;
     dispatch({
       type: inventoryActions.CREATE_CATEGORY,
@@ -126,11 +144,19 @@ export default function CategoriesTab() {
 
   const handleUpdate = () => {
     if (!editTarget) return;
+    const errors: FieldErrors<"name"> = {
+      name: validateRequired(editTarget.name, "Category name"),
+    };
+    if (hasErrors(errors)) {
+      setEditErrors(errors);
+      toast.error(firstError(errors) || "Please fix validation errors.");
+      return;
+    }
     dispatch({
       type: inventoryActions.UPDATE_CATEGORY,
       method: "PATCH",
       endPoint: API.INVENTORY.CATEGORY_DETAIL(editTarget.id),
-      body: { name: editTarget.name, description: editTarget.description },
+      body: { name: editTarget.name.trim(), description: (editTarget.description || "").trim() },
       auth: true,
       setLoading: (v: boolean) => setEditLoading(v),
       getResponse: (res: any) => {
@@ -159,8 +185,11 @@ export default function CategoriesTab() {
       {isSuperAdmin && (
         <div className="flex items-center gap-2 p-3 bg-blue-50 border border-blue-200 rounded-lg">
           <Label className="text-xs whitespace-nowrap font-medium">Branch *</Label>
-          <Select value={selectedBranch} onValueChange={setSelectedBranch}>
-            <SelectTrigger className="h-9 text-sm w-56"><SelectValue placeholder="Select Branch" /></SelectTrigger>
+          <Select value={selectedBranch} onValueChange={(v) => {
+            setSelectedBranch(v);
+            if (createErrors.branch) setCreateErrors(prev => ({ ...prev, branch: undefined }));
+          }}>
+            <SelectTrigger className={errorInputClass(Boolean(createErrors.branch), "h-9 text-sm w-56")}><SelectValue placeholder="Select Branch" /></SelectTrigger>
             <SelectContent>
               {branches.map(b => <SelectItem key={b.id} value={b.id}>{b.name} — {b.city}</SelectItem>)}
             </SelectContent>
@@ -171,7 +200,7 @@ export default function CategoriesTab() {
 
       <div className="flex items-center justify-between">
         <p className="text-xs text-muted-foreground">{categoriesCount} categor{categoriesCount === 1 ? "y" : "ies"}</p>
-        <Button onClick={() => { setForm(blankForm()); setCreateOpen(true); }}
+        <Button onClick={() => { setForm(blankForm()); setCreateErrors({}); setCreateOpen(true); }}
           className="h-9 bg-primary hover:bg-primary/90 text-primary-foreground text-sm gap-1.5">
           <Plus className="w-4 h-4" /> Add Category
         </Button>
@@ -206,7 +235,7 @@ export default function CategoriesTab() {
                   <td className="px-4 py-3" onClick={e => e.stopPropagation()}>
                     <div className="flex items-center gap-1">
                       <Button variant="ghost" size="icon" className="w-7 h-7"
-                        onClick={() => { setEditTarget(cat); setEditOpen(true); }}>
+                        onClick={() => { setEditTarget(cat); setEditErrors({}); setEditOpen(true); }}>
                         <Pencil className="w-3.5 h-3.5" />
                       </Button>
                       <Button variant="ghost" size="icon" className="w-7 h-7"
@@ -229,25 +258,49 @@ export default function CategoriesTab() {
         </SheetContent>
       </Sheet>
 
-      <Dialog open={createOpen} onOpenChange={setCreateOpen}>
+      <Dialog open={createOpen} onOpenChange={(o) => { setCreateOpen(o); if (!o) setCreateErrors({}); }}>
         <DialogContent className="max-w-md">
           <DialogHeader><DialogTitle>Add Category</DialogTitle></DialogHeader>
           <div className="space-y-3 py-2">
+            {isSuperAdmin && (
+              <div>
+                <Label className="text-xs mb-1 block">Branch *</Label>
+                <Select value={selectedBranch} onValueChange={(v) => {
+                  setSelectedBranch(v);
+                  if (createErrors.branch) setCreateErrors(prev => ({ ...prev, branch: undefined }));
+                }}>
+                  <SelectTrigger className={errorInputClass(Boolean(createErrors.branch), "h-9 text-sm")}><SelectValue placeholder="Select Branch" /></SelectTrigger>
+                  <SelectContent>
+                    {branches.map(b => <SelectItem key={b.id} value={b.id}>{b.name} — {b.city}</SelectItem>)}
+                  </SelectContent>
+                </Select>
+                <FieldError message={createErrors.branch} />
+              </div>
+            )}
             <div>
               <Label className="text-xs mb-1 block">Category Name *</Label>
-              <Input value={form.name} onChange={e => setForm(f => ({ ...f, name: e.target.value }))}
-                placeholder="e.g. Uniforms" className="h-9 text-sm" />
+              <Input
+                maxLength={100}
+                value={form.name}
+                onChange={e => {
+                  setForm(f => ({ ...f, name: e.target.value }));
+                  if (createErrors.name) setCreateErrors(prev => ({ ...prev, name: undefined }));
+                }}
+                placeholder="e.g. Uniforms"
+                className={errorInputClass(Boolean(createErrors.name), "h-9 text-sm")}
+              />
+              <FieldError message={createErrors.name} />
             </div>
             <div>
               <Label className="text-xs mb-1 block">Description</Label>
-              <Textarea value={form.description} onChange={e => setForm(f => ({ ...f, description: e.target.value }))}
+              <Textarea maxLength={500} value={form.description} onChange={e => setForm(f => ({ ...f, description: e.target.value }))}
                 rows={3} placeholder="Optional description..." className="text-sm resize-none" />
             </div>
           </div>
           <DialogFooter>
             <Button variant="outline" onClick={() => setCreateOpen(false)} disabled={createLoading}>Cancel</Button>
             <Button onClick={handleCreate}
-              disabled={createLoading || !form.name.trim() || (isSuperAdmin && !selectedBranch)}
+              disabled={createLoading}
               className="bg-primary hover:bg-primary/90 text-primary-foreground">
               {createLoading ? "Creating…" : "Create Category"}
             </Button>
@@ -255,20 +308,27 @@ export default function CategoriesTab() {
         </DialogContent>
       </Dialog>
 
-      <Dialog open={editOpen} onOpenChange={o => { setEditOpen(o); if (!o) setEditTarget(null); }}>
+      <Dialog open={editOpen} onOpenChange={o => { setEditOpen(o); if (!o) { setEditTarget(null); setEditErrors({}); } }}>
         <DialogContent className="max-w-md">
           <DialogHeader><DialogTitle>Edit Category</DialogTitle></DialogHeader>
           {editTarget && (
             <div className="space-y-3 py-2">
               <div>
                 <Label className="text-xs mb-1 block">Category Name *</Label>
-                <Input value={editTarget.name}
-                  onChange={e => setEditTarget(p => p ? { ...p, name: e.target.value } : null)}
-                  className="h-9 text-sm" />
+                <Input
+                  maxLength={100}
+                  value={editTarget.name}
+                  onChange={e => {
+                    setEditTarget(p => p ? { ...p, name: e.target.value } : null);
+                    if (editErrors.name) setEditErrors({});
+                  }}
+                  className={errorInputClass(Boolean(editErrors.name), "h-9 text-sm")}
+                />
+                <FieldError message={editErrors.name} />
               </div>
               <div>
                 <Label className="text-xs mb-1 block">Description</Label>
-                <Textarea value={editTarget.description}
+                <Textarea maxLength={500} value={editTarget.description}
                   onChange={e => setEditTarget(p => p ? { ...p, description: e.target.value } : null)}
                   rows={3} className="text-sm resize-none" />
               </div>
@@ -276,7 +336,7 @@ export default function CategoriesTab() {
           )}
           <DialogFooter>
             <Button variant="outline" onClick={() => setEditOpen(false)} disabled={editLoading}>Cancel</Button>
-            <Button onClick={handleUpdate} disabled={editLoading || !editTarget?.name.trim()}
+            <Button onClick={handleUpdate} disabled={editLoading}
               className="bg-primary hover:bg-primary/90 text-primary-foreground">
               {editLoading ? "Saving…" : "Update"}
             </Button>

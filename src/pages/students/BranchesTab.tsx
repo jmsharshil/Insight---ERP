@@ -70,6 +70,19 @@ import { TableSkeleton, SheetSkeleton } from "@/components/common/Skeletons";
 import EmptyState from "@/components/common/EmptyState";
 import ConfirmDialog from "@/components/common/ConfirmDialog";
 import { Avatar, AvatarFallback, AvatarImage } from "@/components/ui/avatar";
+import {
+  type FieldErrors,
+  sanitizePhone,
+  sanitizePincode,
+  validateRequired,
+  validateEmail,
+  validatePhone,
+  validatePincode,
+  cleanErrors,
+  hasErrors,
+  firstError,
+} from "@/utils/formValidation";
+import { FieldError, errorInputClass } from "@/components/common/FieldError";
 
 export interface BranchRecord {
   id: string;
@@ -174,6 +187,7 @@ export default function BranchesTab() {
   const [selectedBranchLoading, setSelectedBranchLoading] = useState(false);
   const [updateLoading, setUpdateLoading] = useState(false);
   const [deleteLoading, setDeleteLoading] = useState(false);
+  const [fieldErrors, setFieldErrors] = useState<FieldErrors>({});
   const [editForm, setEditForm] = useState({
     name: "",
     address: "",
@@ -274,11 +288,29 @@ export default function BranchesTab() {
     });
     setLogoFile(null);
     setLogoPreview(null);
+    setFieldErrors({});
     setIsAdding(true);
     setIsSheetOpen(true);
   };
 
+  const validateBranchForm = () => {
+    const errors = cleanErrors({
+      name: validateRequired(editForm.name, "Branch name"),
+      email: validateEmail(editForm.email, false, "Email"),
+      phone: validatePhone(editForm.phone, false, "Phone number"),
+      pincode: validatePincode(editForm.pincode, false),
+    });
+    if (hasErrors(errors)) {
+      setFieldErrors(errors);
+      toast.error(firstError(errors) || "Please fix the highlighted errors.");
+      return false;
+    }
+    setFieldErrors({});
+    return true;
+  };
+
   const handleCreateBranch = () => {
+    if (!validateBranchForm()) return;
     setUpdateLoading(true);
 
     const formData = new FormData();
@@ -340,6 +372,7 @@ export default function BranchesTab() {
     });
     setLogoFile(null);
     setLogoPreview(selectedBranch.logo || null);
+    setFieldErrors({});
     setIsEditing(true);
   };
 
@@ -347,6 +380,7 @@ export default function BranchesTab() {
     setIsEditing(false);
     setLogoFile(null);
     setLogoPreview(null);
+    setFieldErrors({});
   };
 
   const handleLogoChange = (e: React.ChangeEvent<HTMLInputElement>) => {
@@ -361,6 +395,7 @@ export default function BranchesTab() {
 
   const handleUpdateBranch = () => {
     if (!selectedBranch) return;
+    if (!validateBranchForm()) return;
     setUpdateLoading(true);
 
     const formData = new FormData();
@@ -623,6 +658,7 @@ export default function BranchesTab() {
             setIsAdding(false);
             setLogoFile(null);
             setLogoPreview(null);
+            setFieldErrors({});
           }
         }}
       >
@@ -713,15 +749,20 @@ export default function BranchesTab() {
                   htmlFor="branch-name"
                   className="text-xs font-semibold uppercase tracking-wider text-muted-foreground"
                 >
-                  Branch Name
+                  Branch Name *
                 </Label>
                 <Input
                   id="branch-name"
+                  maxLength={120}
                   value={editForm.name}
-                  onChange={(e) => setEditForm({ ...editForm, name: e.target.value })}
+                  onChange={(e) => {
+                    setEditForm({ ...editForm, name: e.target.value });
+                    setFieldErrors((err) => ({ ...err, name: undefined }));
+                  }}
                   placeholder="e.g. Junagadh Insight"
-                  className="bg-background"
+                  className={errorInputClass(Boolean(fieldErrors.name), "bg-background")}
                 />
+                <FieldError message={fieldErrors.name} />
               </div>
 
               <div className="space-y-1">
@@ -733,6 +774,7 @@ export default function BranchesTab() {
                 </Label>
                 <Input
                   id="branch-principal"
+                  maxLength={100}
                   value={editForm.principal_name}
                   onChange={(e) => setEditForm({ ...editForm, principal_name: e.target.value })}
                   placeholder="e.g. Zeelsh Jatinbhai Sonagara"
@@ -751,11 +793,16 @@ export default function BranchesTab() {
                   <Input
                     id="branch-email"
                     type="email"
+                    maxLength={150}
                     value={editForm.email}
-                    onChange={(e) => setEditForm({ ...editForm, email: e.target.value })}
+                    onChange={(e) => {
+                      setEditForm({ ...editForm, email: e.target.value });
+                      setFieldErrors((err) => ({ ...err, email: undefined }));
+                    }}
                     placeholder="e.g. branch@example.com"
-                    className="bg-background"
+                    className={errorInputClass(Boolean(fieldErrors.email), "bg-background")}
                   />
+                  <FieldError message={fieldErrors.email} />
                 </div>
 
                 <div className="space-y-1">
@@ -767,11 +814,16 @@ export default function BranchesTab() {
                   </Label>
                   <Input
                     id="branch-phone"
+                    maxLength={10}
                     value={editForm.phone}
-                    onChange={(e) => setEditForm({ ...editForm, phone: e.target.value })}
+                    onChange={(e) => {
+                      setEditForm({ ...editForm, phone: sanitizePhone(e.target.value) });
+                      setFieldErrors((err) => ({ ...err, phone: undefined }));
+                    }}
                     placeholder="e.g. 9664838362"
-                    className="bg-background"
+                    className={errorInputClass(Boolean(fieldErrors.phone), "bg-background")}
                   />
+                  <FieldError message={fieldErrors.phone} />
                 </div>
               </div>
 
@@ -784,6 +836,7 @@ export default function BranchesTab() {
                 </Label>
                 <Input
                   id="branch-address"
+                  maxLength={250}
                   value={editForm.address}
                   onChange={(e) => setEditForm({ ...editForm, address: e.target.value })}
                   placeholder="e.g. Zanjarda Road"
@@ -801,6 +854,7 @@ export default function BranchesTab() {
                   </Label>
                   <Input
                     id="branch-city"
+                    maxLength={80}
                     value={editForm.city}
                     onChange={(e) => setEditForm({ ...editForm, city: e.target.value })}
                     placeholder="Junagadh"
@@ -817,6 +871,7 @@ export default function BranchesTab() {
                   </Label>
                   <Input
                     id="branch-state"
+                    maxLength={80}
                     value={editForm.state}
                     onChange={(e) => setEditForm({ ...editForm, state: e.target.value })}
                     placeholder="Gujarat"
@@ -833,11 +888,16 @@ export default function BranchesTab() {
                   </Label>
                   <Input
                     id="branch-pincode"
+                    maxLength={6}
                     value={editForm.pincode}
-                    onChange={(e) => setEditForm({ ...editForm, pincode: e.target.value })}
+                    onChange={(e) => {
+                      setEditForm({ ...editForm, pincode: sanitizePincode(e.target.value) });
+                      setFieldErrors((err) => ({ ...err, pincode: undefined }));
+                    }}
                     placeholder="362002"
-                    className="bg-background"
+                    className={errorInputClass(Boolean(fieldErrors.pincode), "bg-background")}
                   />
+                  <FieldError message={fieldErrors.pincode} />
                 </div>
               </div>
 

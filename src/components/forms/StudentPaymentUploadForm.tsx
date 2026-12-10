@@ -10,6 +10,16 @@ import { Input } from "@/components/ui/input";
 import { Label } from "@/components/ui/label";
 import { Button } from "@/components/ui/button";
 import { CheckCircle2, Upload, X, CreditCard, Banknote, Loader2, FileImage } from "lucide-react";
+import { FieldError, errorInputClass } from "@/components/common/FieldError";
+import {
+  FieldErrors,
+  cleanErrors,
+  firstError,
+  hasErrors,
+  sanitizeDecimal,
+  validatePositiveNumber,
+  validateRequired,
+} from "@/utils/formValidation";
 
 import { THEME } from "@/config/theme";
 
@@ -26,12 +36,14 @@ function FileUploadField({
   file,
   onFileChange,
   required = false,
+  error,
 }: {
   label: string;
   icon: React.ElementType;
   file: File | null;
   onFileChange: (file: File | null) => void;
   required?: boolean;
+  error?: string;
 }) {
   const inputRef = useRef<HTMLInputElement>(null);
 
@@ -41,8 +53,11 @@ function FileUploadField({
         {label} {required && <span style={{ color: T.error }}>*</span>}
       </Label>
       <div
-        className="relative rounded-xl border-2 border-dashed p-4 text-center transition-all duration-200 cursor-pointer hover:border-amber-400 hover:bg-amber-50/30"
-        style={{ borderColor: file ? T.success : T.border }}
+        className={errorInputClass(
+          Boolean(error),
+          "relative rounded-xl border-2 border-dashed p-4 text-center transition-all duration-200 cursor-pointer hover:border-amber-400 hover:bg-amber-50/30"
+        )}
+        style={{ borderColor: error ? undefined : file ? T.success : T.border }}
         onClick={() => inputRef.current?.click()}
       >
         <input
@@ -90,6 +105,7 @@ function FileUploadField({
           </div>
         )}
       </div>
+      <FieldError message={error} />
     </div>
   );
 }
@@ -108,10 +124,40 @@ export default function StudentPaymentUploadForm() {
   const [paymentAmount, setPaymentAmount] = useState("");
   const [paymentNote, setPaymentNote] = useState("");
   const [paymentScreenshot, setPaymentScreenshot] = useState<File | null>(null);
+  const [fieldErrors, setFieldErrors] = useState<
+    FieldErrors<"paymentScreenshot" | "transactionId" | "paymentAmount">
+  >({});
+
+  const validatePaymentFile = (file: File | null) => {
+    if (!file) {
+      setPaymentScreenshot(null);
+      return;
+    }
+    const allowedTypes = ["image/jpeg", "image/jpg", "image/png", "image/webp", "application/pdf"];
+    if (!allowedTypes.includes(file.type) && !/\.(jpe?g|png|webp|pdf)$/i.test(file.name)) {
+      const msg = "Only JPG, PNG, WEBP, or PDF files are allowed.";
+      setFieldErrors((prev) => ({ ...prev, paymentScreenshot: msg }));
+      toast.error(msg);
+      return;
+    }
+    if (file.size > 5 * 1024 * 1024) {
+      const msg = "File size must not exceed 5MB.";
+      setFieldErrors((prev) => ({ ...prev, paymentScreenshot: msg }));
+      toast.error(msg);
+      return;
+    }
+    setPaymentScreenshot(file);
+    setFieldErrors((prev) => ({ ...prev, paymentScreenshot: undefined }));
+  };
 
   // Validation
-  const isFormValid = () => {
-    return transactionId.trim() !== "" && paymentAmount.trim() !== "" && paymentScreenshot !== null;
+  const validateForm = () => {
+    const errors = cleanErrors<"paymentScreenshot" | "transactionId" | "paymentAmount">({
+      paymentScreenshot: paymentScreenshot ? undefined : "Payment screenshot is required.",
+      transactionId: validateRequired(transactionId, "Transaction ID"),
+      paymentAmount: validatePositiveNumber(paymentAmount, true, "Payment amount"),
+    });
+    return errors;
   };
 
   const handleSubmit = (e: React.FormEvent) => {
@@ -120,15 +166,18 @@ export default function StudentPaymentUploadForm() {
       toast.error("Invalid link. Admission ID is missing.");
       return;
     }
-    if (!isFormValid()) {
-      toast.error("Please fill in all required fields and upload the screenshot.");
+    const errors = validateForm();
+    if (hasErrors(errors)) {
+      setFieldErrors(errors);
+      toast.error(firstError(errors) || "Please fill in all required fields and upload the screenshot.");
       return;
     }
+    setFieldErrors({});
 
     const formData = new FormData();
-    formData.append("transaction_id", transactionId);
+    formData.append("transaction_id", transactionId.trim());
     formData.append("payment_amount", paymentAmount);
-    if (paymentNote.trim()) formData.append("payment_note", paymentNote);
+    if (paymentNote.trim()) formData.append("payment_note", paymentNote.trim());
     if (paymentScreenshot) formData.append("payment_screenshot", paymentScreenshot);
 
     dispatch({
@@ -209,7 +258,7 @@ export default function StudentPaymentUploadForm() {
             </p>
           </div>
         ) : (
-          <form onSubmit={handleSubmit} className="space-y-6">
+          <form onSubmit={handleSubmit} noValidate className="space-y-6">
             <div
               className="bg-white rounded-2xl border shadow-sm overflow-hidden"
               style={{ borderColor: T.border }}
@@ -228,8 +277,9 @@ export default function StudentPaymentUploadForm() {
                   label="Payment Screenshot"
                   icon={FileImage}
                   file={paymentScreenshot}
-                  onFileChange={setPaymentScreenshot}
+                  onFileChange={validatePaymentFile}
                   required
+                  error={fieldErrors.paymentScreenshot}
                 />
 
                 <div className="space-y-1.5">
@@ -239,10 +289,17 @@ export default function StudentPaymentUploadForm() {
                   <Input
                     placeholder="e.g. UTR / Ref No / UPI ID"
                     value={transactionId}
-                    onChange={(e) => setTransactionId(e.target.value)}
-                    className="bg-muted/10 h-11"
+                    maxLength={100}
+                    onChange={(e) => {
+                      setTransactionId(e.target.value);
+                      if (fieldErrors.transactionId) {
+                        setFieldErrors((prev) => ({ ...prev, transactionId: undefined }));
+                      }
+                    }}
+                    className={errorInputClass(Boolean(fieldErrors.transactionId), "bg-muted/10 h-11")}
                     required
                   />
+                  <FieldError message={fieldErrors.transactionId} />
                 </div>
 
                 <div className="space-y-1.5">
@@ -250,13 +307,21 @@ export default function StudentPaymentUploadForm() {
                     Payment Amount <span style={{ color: T.error }}>*</span>
                   </Label>
                   <Input
-                    type="number" min="0"
+                    type="text"
+                    inputMode="decimal"
+                    maxLength={12}
                     placeholder="e.g. 50000"
                     value={paymentAmount}
-                    onChange={(e) => setPaymentAmount(e.target.value)}
-                    className="bg-muted/10 h-11"
+                    onChange={(e) => {
+                      setPaymentAmount(sanitizeDecimal(e.target.value, 2));
+                      if (fieldErrors.paymentAmount) {
+                        setFieldErrors((prev) => ({ ...prev, paymentAmount: undefined }));
+                      }
+                    }}
+                    className={errorInputClass(Boolean(fieldErrors.paymentAmount), "bg-muted/10 h-11")}
                     required
                   />
+                  <FieldError message={fieldErrors.paymentAmount} />
                 </div>
 
                 <div className="space-y-1.5">
@@ -267,6 +332,7 @@ export default function StudentPaymentUploadForm() {
                   <Input
                     placeholder="Any additional details..."
                     value={paymentNote}
+                    maxLength={500}
                     onChange={(e) => setPaymentNote(e.target.value)}
                     className="bg-muted/10 h-11"
                   />
@@ -276,12 +342,12 @@ export default function StudentPaymentUploadForm() {
 
             <Button
               type="submit"
-              disabled={loading || !isFormValid()}
+              disabled={loading}
               className="w-full h-14 text-base font-semibold shadow-lg rounded-xl transition-all hover:-translate-y-0.5"
               style={{
                 background: `linear-gradient(135deg, ${T.primary} 0%, ${T.primaryDark} 100%)`,
                 color: T.textInverse,
-                opacity: loading || !isFormValid() ? 0.7 : 1,
+                opacity: loading ? 0.7 : 1,
               }}
             >
               {loading ? (

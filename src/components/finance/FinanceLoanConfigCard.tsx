@@ -98,7 +98,7 @@ export const FinanceLoanConfigCard: React.FC<FinanceLoanConfigCardProps> = ({
           </Label>
           <Select
             value={String(selectedTenure)}
-            onValueChange={(val) => onTenureChange(Number(val))}
+            onValueChange={(val) => onTenureChange?.(Number(val))}
             disabled={disabled}
           >
             <SelectTrigger className="h-10 text-xs sm:text-sm bg-background">
@@ -126,7 +126,7 @@ export const FinanceLoanConfigCard: React.FC<FinanceLoanConfigCardProps> = ({
             disabled={disabled}
             onChange={(e) => {
               const val = Math.max(0, Math.min(totalCourseFees, Number(e.target.value) || 0));
-              onDownPaymentChange(val);
+              onDownPaymentChange?.(val);
             }}
             placeholder="0"
             className="h-10 text-xs sm:text-sm bg-background"
@@ -145,7 +145,7 @@ export const FinanceLoanConfigCard: React.FC<FinanceLoanConfigCardProps> = ({
             disabled={disabled}
             onChange={(e) => {
               const val = Math.max(0, Math.min(selectedTenure - 1, Number(e.target.value) || 0));
-              onAdvanceEmiCountChange(val);
+              onAdvanceEmiCountChange?.(val);
             }}
             placeholder="0"
             className="h-10 text-xs sm:text-sm bg-background"

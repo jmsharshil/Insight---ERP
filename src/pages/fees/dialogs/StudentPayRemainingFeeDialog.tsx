@@ -1,4 +1,4 @@
-import React, { useState } from "react";
+import React, { useEffect, useState } from "react";
 import { useDispatch } from "react-redux";
 import {
   Dialog,
@@ -11,7 +11,6 @@ import {
 import { Button } from "@/components/ui/button";
 import { Input } from "@/components/ui/input";
 import { Label } from "@/components/ui/label";
-import { Textarea } from "@/components/ui/textarea";
 import { Badge } from "@/components/ui/badge";
 import {
   CreditCard,
@@ -22,16 +21,25 @@ import {
   Check,
   ShieldCheck,
   Upload,
-  AlertCircle,
-  HelpCircle,
   ArrowRight,
 } from "lucide-react";
 import { formatCurrency } from "@/lib/utils";
 import { useToast } from "@/hooks/useToast";
+import { FieldError, errorInputClass } from "@/components/common/FieldError";
+import {
+  type FieldErrors,
+  validateRequired,
+  cleanErrors,
+  hasErrors,
+  firstError,
+} from "@/utils/formValidation";
 import { feesActions } from "@/redux/actions";
 import { API } from "@/service/api";
 
 type PaymentMethodType = "online" | "cheque" | "cash";
+type RemainingFeeField = "transactionRef" | "proofFile" | "paymentNote";
+
+const MAX_PROOF_SIZE_BYTES = 5 * 1024 * 1024;
 
 interface StudentPayRemainingFeeDialogProps {
   open: boolean;
@@ -60,6 +68,17 @@ export function StudentPayRemainingFeeDialog({
   const [loading, setLoading] = useState(false);
   const [generatedLink, setGeneratedLink] = useState<string | null>(null);
   const [copied, setCopied] = useState(false);
+  const [fieldErrors, setFieldErrors] = useState<FieldErrors<RemainingFeeField>>({});
+
+  const clearError = (field: RemainingFeeField) => {
+    setFieldErrors((prev) => (prev[field] ? { ...prev, [field]: undefined } : prev));
+  };
+
+  useEffect(() => {
+    if (open) {
+      setFieldErrors({});
+    }
+  }, [open]);
 
   // Reset form when dialog opens/closes
   const handleDialogClose = () => {
@@ -69,6 +88,7 @@ export function StudentPayRemainingFeeDialog({
     setPaymentNote("");
     setProofFile(null);
     setMethod("online");
+    setFieldErrors({});
     onClose();
   };
 
@@ -127,20 +147,28 @@ export function StudentPayRemainingFeeDialog({
     }
 
     // Case 2: Cheque / Cash Full Payment (multipart/form-data)
-    if (!transactionRef.trim()) {
-      toast.error(
-        method === "cheque"
-          ? "Please enter the cheque number"
-          : "Please enter the cash transaction / receipt reference"
-      );
-      return;
-    }
-
+    let proofErr: string | undefined;
     if (method === "cheque" && !proofFile) {
-      toast.error("Please upload a photo or document proof of the cheque.");
+      proofErr = "Please upload a photo or document proof of the cheque.";
+    } else if (proofFile && proofFile.size > MAX_PROOF_SIZE_BYTES) {
+      proofErr = "Payment proof file must be 5 MB or smaller.";
+    }
+
+    const errors = cleanErrors<RemainingFeeField>({
+      transactionRef: validateRequired(
+        transactionRef,
+        method === "cheque" ? "Cheque number" : "Cash receipt reference"
+      ),
+      proofFile: proofErr,
+    });
+
+    if (hasErrors(errors)) {
+      setFieldErrors(errors);
+      toast.error(firstError(errors) || "Please fix the errors before submitting.");
       return;
     }
 
+    setFieldErrors({});
     const formData = new FormData();
     formData.append("payment_type", "full_payment");
     formData.append("payment_choice", method);
@@ -254,7 +282,10 @@ export function StudentPayRemainingFeeDialog({
                 {/* 1. Online Razorpay */}
                 <button
                   type="button"
-                  onClick={() => setMethod("online")}
+                  onClick={() => {
+                    setMethod("online");
+                    setFieldErrors({});
+                  }}
                   className={`p-3 rounded-xl border text-left flex flex-col justify-between transition-all cursor-pointer ${
                     method === "online"
                       ? "border-primary bg-primary/5 ring-1 ring-primary shadow-xs"
@@ -271,7 +302,10 @@ export function StudentPayRemainingFeeDialog({
                 {/* 2. Cheque */}
                 <button
                   type="button"
-                  onClick={() => setMethod("cheque")}
+                  onClick={() => {
+                    setMethod("cheque");
+                    setFieldErrors({});
+                  }}
                   className={`p-3 rounded-xl border text-left flex flex-col justify-between transition-all cursor-pointer ${
                     method === "cheque"
                       ? "border-primary bg-primary/5 ring-1 ring-primary shadow-xs"
@@ -288,7 +322,10 @@ export function StudentPayRemainingFeeDialog({
                 {/* 3. Cash */}
                 <button
                   type="button"
-                  onClick={() => setMethod("cash")}
+                  onClick={() => {
+                    setMethod("cash");
+                    setFieldErrors({});
+                  }}
                   className={`p-3 rounded-xl border text-left flex flex-col justify-between transition-all cursor-pointer ${
                     method === "cash"
                       ? "border-primary bg-primary/5 ring-1 ring-primary shadow-xs"
@@ -359,11 +396,15 @@ export function StudentPayRemainingFeeDialog({
                   <Input
                     id="tx-ref"
                     value={transactionRef}
-                    onChange={(e) => setTransactionRef(e.target.value)}
+                    maxLength={100}
+                    onChange={(e) => {
+                      setTransactionRef(e.target.value);
+                      clearError("transactionRef");
+                    }}
                     placeholder={method === "cheque" ? "e.g. CHQ-897512" : "e.g. REC-2026-0042"}
-                    className="h-9 text-xs font-mono"
-                    required
+                    className={errorInputClass(Boolean(fieldErrors.transactionRef), "h-9 text-xs font-mono")}
                   />
+                  <FieldError message={fieldErrors.transactionRef} />
                 </div>
 
                 {/* Payment Proof Upload */}
@@ -371,7 +412,12 @@ export function StudentPayRemainingFeeDialog({
                   <Label htmlFor="proof-file" className="text-xs font-medium">
                     Upload {method === "cheque" ? "Cheque Photo / Scan *" : "Deposit Slip / Receipt (Optional)"}
                   </Label>
-                  <div className="border border-dashed border-input rounded-xl p-3 flex flex-col items-center justify-center text-center hover:bg-muted/30 transition-colors">
+                  <div
+                    className={errorInputClass(
+                      Boolean(fieldErrors.proofFile),
+                      "border border-dashed border-input rounded-xl p-3 flex flex-col items-center justify-center text-center hover:bg-muted/30 transition-colors"
+                    )}
+                  >
                     <Upload className="w-5 h-5 text-muted-foreground mb-1" />
                     <input
                       id="proof-file"
@@ -379,7 +425,17 @@ export function StudentPayRemainingFeeDialog({
                       accept="image/*,application/pdf"
                       onChange={(e) => {
                         const file = e.target.files?.[0] || null;
+                        if (file && file.size > MAX_PROOF_SIZE_BYTES) {
+                          setFieldErrors((prev) => ({
+                            ...prev,
+                            proofFile: "Payment proof file must be 5 MB or smaller.",
+                          }));
+                          setProofFile(null);
+                          e.target.value = "";
+                          return;
+                        }
                         setProofFile(file);
+                        clearError("proofFile");
                       }}
                       className="text-xs text-muted-foreground file:mr-2 file:py-1 file:px-2.5 file:rounded-md file:border-0 file:text-xs file:font-semibold file:bg-primary/10 file:text-primary hover:file:bg-primary/20 cursor-pointer"
                     />
@@ -389,6 +445,7 @@ export function StudentPayRemainingFeeDialog({
                       </span>
                     )}
                   </div>
+                  <FieldError message={fieldErrors.proofFile} />
                 </div>
 
                 {/* Optional Note */}
@@ -399,10 +456,15 @@ export function StudentPayRemainingFeeDialog({
                   <Input
                     id="pay-note"
                     value={paymentNote}
-                    onChange={(e) => setPaymentNote(e.target.value)}
+                    maxLength={300}
+                    onChange={(e) => {
+                      setPaymentNote(e.target.value);
+                      clearError("paymentNote");
+                    }}
                     placeholder="e.g. Deposited at Central Branch reception desk"
-                    className="h-9 text-xs"
+                    className={errorInputClass(Boolean(fieldErrors.paymentNote), "h-9 text-xs")}
                   />
+                  <FieldError message={fieldErrors.paymentNote} />
                 </div>
               </div>
             )}

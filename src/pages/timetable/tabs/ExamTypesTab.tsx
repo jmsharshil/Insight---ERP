@@ -17,6 +17,13 @@ import { Badge } from "@/components/ui/badge";
 import { Dialog, DialogContent, DialogHeader, DialogTitle, DialogFooter } from "@/components/ui/dialog";
 import { Checkbox } from "@/components/ui/checkbox";
 import ConfirmDialog from "@/components/common/ConfirmDialog";
+import { FieldError, errorInputClass } from "@/components/common/FieldError";
+import {
+  FieldErrors,
+  validateRequired,
+  hasErrors,
+  firstError,
+} from "@/utils/formValidation";
 
 export default function ExamTypesTab() {
   const dispatch = useDispatch<AppDispatch>();
@@ -29,6 +36,7 @@ export default function ExamTypesTab() {
   const [deleteTarget, setDeleteTarget] = useState<any>(null);
   const [formLoading, setFormLoading] = useState(false);
   const [form, setForm] = useState({ name: "", description: "", is_active: true });
+  const [fieldErrors, setFieldErrors] = useState<FieldErrors<"name">>({});
 
   const canEdit = user && ["super_admin", "branch_manager", "admin_senior_exec", "admin"].includes(user.role ?? "");
 
@@ -47,16 +55,24 @@ export default function ExamTypesTab() {
   //   });
   // }, []);
 
-  const openCreate = () => { setEditing(null); setForm({ name: "", description: "", is_active: true }); setFormOpen(true); };
-  const openEdit = (et: any) => { setEditing(et); setForm({ name: et.name, description: et.description, is_active: et.is_active }); setFormOpen(true); };
+  const openCreate = () => { setEditing(null); setFieldErrors({}); setForm({ name: "", description: "", is_active: true }); setFormOpen(true); };
+  const openEdit = (et: any) => { setEditing(et); setFieldErrors({}); setForm({ name: et.name, description: et.description, is_active: et.is_active }); setFormOpen(true); };
 
   const handleSave = () => {
+    const errors: FieldErrors<"name"> = {
+      name: validateRequired(form.name, "Exam type name"),
+    };
+    if (hasErrors(errors)) {
+      setFieldErrors(errors);
+      toast.error(firstError(errors) || "Please fix validation errors.");
+      return;
+    }
     const isEdit = !!editing;
     dispatch({
       type: isEdit ? timetableActions.UPDATE_EXAM_TYPE : timetableActions.CREATE_EXAM_TYPE,
       method: isEdit ? "PATCH" : "POST",
       endPoint: isEdit ? API.TIMETABLE.EXAM_TYPE_DETAIL(editing.id) : API.TIMETABLE.EXAM_TYPES,
-      body: form,
+      body: { ...form, name: form.name.trim(), description: (form.description || "").trim() },
       auth: true,
       setLoading: (v: boolean) => setFormLoading(v),
       getResponse: (res: any) => {
@@ -135,17 +151,27 @@ export default function ExamTypesTab() {
       )}
 
       {/* Form Dialog */}
-      <Dialog open={formOpen} onOpenChange={o => { setFormOpen(o); }}>
+      <Dialog open={formOpen} onOpenChange={o => { setFormOpen(o); if (!o) setFieldErrors({}); }}>
         <DialogContent className="max-w-md">
           <DialogHeader><DialogTitle>{editing ? "Edit Exam Type" : "Create Exam Type"}</DialogTitle></DialogHeader>
           <div className="space-y-4 py-2">
             <div className="flex flex-col gap-1">
               <Label className="text-xs text-muted-foreground">Name <span className="text-red-500">*</span></Label>
-              <Input value={form.name} onChange={e => setForm(f => ({ ...f, name: e.target.value }))} placeholder="e.g. Internal Assessment" className="h-9 text-sm" />
+              <Input
+                maxLength={100}
+                value={form.name}
+                onChange={e => {
+                  setForm(f => ({ ...f, name: e.target.value }));
+                  if (fieldErrors.name) setFieldErrors(prev => ({ ...prev, name: undefined }));
+                }}
+                placeholder="e.g. Internal Assessment"
+                className={errorInputClass(Boolean(fieldErrors.name), "h-9 text-sm")}
+              />
+              <FieldError message={fieldErrors.name} />
             </div>
             <div className="flex flex-col gap-1">
               <Label className="text-xs text-muted-foreground">Description</Label>
-              <Textarea value={form.description} onChange={e => setForm(f => ({ ...f, description: e.target.value }))} rows={3} className="text-sm resize-none" placeholder="Optional description..." />
+              <Textarea maxLength={500} value={form.description} onChange={e => setForm(f => ({ ...f, description: e.target.value }))} rows={3} className="text-sm resize-none" placeholder="Optional description..." />
             </div>
             <div className="flex items-center gap-2">
               <Checkbox id="is_active" checked={form.is_active} onCheckedChange={v => setForm(f => ({ ...f, is_active: !!v }))} />
@@ -154,7 +180,7 @@ export default function ExamTypesTab() {
           </div>
           <DialogFooter>
             <Button variant="outline" onClick={() => setFormOpen(false)} disabled={formLoading}>Cancel</Button>
-            <Button onClick={handleSave} disabled={formLoading || !form.name.trim()} className="bg-primary hover:bg-primary/90 text-primary-foreground">
+            <Button onClick={handleSave} disabled={formLoading} className="bg-primary hover:bg-primary/90 text-primary-foreground">
               {formLoading ? "Saving…" : editing ? "Update" : "Create"}
             </Button>
           </DialogFooter>

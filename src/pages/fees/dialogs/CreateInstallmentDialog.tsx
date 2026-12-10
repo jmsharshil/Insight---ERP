@@ -18,6 +18,17 @@ import {
   SelectTrigger,
   SelectValue,
 } from "@/components/ui/select";
+import { useToast } from "@/hooks/useToast";
+import { FieldError, errorInputClass } from "@/components/common/FieldError";
+import {
+  type FieldErrors,
+  sanitizeDecimal,
+  validateRequired,
+  validatePositiveNumber,
+  cleanErrors,
+  hasErrors,
+  firstError,
+} from "@/utils/formValidation";
 import { cn, formatCurrency } from "@/lib/utils";
 import { type FeesStructure, type StudentFee } from "@/redux/slices/feesSlice";
 
@@ -45,10 +56,16 @@ export function CreateInstallmentDialog({
   feeStructure,
   loading,
 }: CreateInstallmentDialogProps) {
+  const toast = useToast();
   const [instStudentId, setInstStudentId] = useState("");
   const [instStudentFeeId, setInstStudentFeeId] = useState("");
   const [instTotalAmount, setInstTotalAmount] = useState(0);
   const [instItems, setInstItems] = useState<any[]>([]);
+  const [fieldErrors, setFieldErrors] = useState<FieldErrors<string>>({});
+
+  const clearError = (key: string) => {
+    setFieldErrors((prev) => (prev[key] ? { ...prev, [key]: undefined } : prev));
+  };
 
   useEffect(() => {
     if (open) {
@@ -56,8 +73,59 @@ export function CreateInstallmentDialog({
       setInstStudentFeeId("");
       setInstTotalAmount(0);
       setInstItems([]);
+      setFieldErrors({});
     }
   }, [open]);
+
+  const handleSubmit = () => {
+    const rawErrors: FieldErrors<string> = {
+      instStudentId: validateRequired(instStudentId, "Student"),
+      instStudentFeeId: instStudentId
+        ? validateRequired(instStudentFeeId, "Student fee record")
+        : undefined,
+    };
+
+    if (instStudentFeeId) {
+      if (instItems.length === 0) {
+        rawErrors.items_total = "Please add at least one installment.";
+      } else {
+        instItems.forEach((item, idx) => {
+          rawErrors[`item_amount_${idx}`] = validatePositiveNumber(
+            item.amount,
+            true,
+            `Installment ${idx + 1} amount`,
+          );
+          rawErrors[`item_due_${idx}`] = validateRequired(
+            item.due_date,
+            `Installment ${idx + 1} due date`,
+          );
+        });
+        const sum = instItems.reduce((acc, curr) => acc + toNumber(curr.amount), 0);
+        if (Math.abs(sum - instTotalAmount) >= 0.01) {
+          rawErrors.items_total = `Sum of installments (${formatCurrency(sum)}) must equal ${formatCurrency(instTotalAmount)}.`;
+        }
+      }
+    }
+
+    const errors = cleanErrors(rawErrors);
+    if (hasErrors(errors)) {
+      setFieldErrors(errors);
+      toast.error(firstError(errors) || "Please fix the errors before creating the plan.");
+      return;
+    }
+
+    setFieldErrors({});
+    const payload = {
+      student: instStudentId,
+      student_fee_id: instStudentFeeId,
+      total_amount: instTotalAmount,
+      items: instItems.map((it) => ({
+        amount: toNumber(it.amount),
+        due_date: it.due_date,
+      })),
+    };
+    onSubmit(payload);
+  };
 
   return (
     <Sheet open={open} onOpenChange={(o) => !o && onClose()}>
@@ -71,16 +139,17 @@ export function CreateInstallmentDialog({
 
         <div className="space-y-4 my-2 text-sm">
           <div>
-            <Label className="text-xs font-semibold">Select Student</Label>
+            <Label className="text-xs font-semibold">Select Student *</Label>
             <Select
               value={instStudentId}
               onValueChange={(val) => {
                 setInstStudentId(val);
                 setInstStudentFeeId("");
                 setInstItems([]);
+                setFieldErrors({});
               }}
             >
-              <SelectTrigger className="mt-1">
+              <SelectTrigger className={errorInputClass(Boolean(fieldErrors.instStudentId), "mt-1")}>
                 <SelectValue placeholder="Select a student" />
               </SelectTrigger>
               <SelectContent className="max-h-56 overflow-y-auto">
@@ -91,11 +160,12 @@ export function CreateInstallmentDialog({
                 ))}
               </SelectContent>
             </Select>
+            <FieldError message={fieldErrors.instStudentId} />
           </div>
 
           {instStudentId && (
             <div>
-              <Label className="text-xs font-semibold">Select Student Fee Record</Label>
+              <Label className="text-xs font-semibold">Select Student Fee Record *</Label>
               <Select
                 value={instStudentFeeId}
                 onValueChange={(val) => {
@@ -107,9 +177,10 @@ export function CreateInstallmentDialog({
                     { amount: String(Math.floor(totalDue / 2)), due_date: "" },
                     { amount: String(totalDue - Math.floor(totalDue / 2)), due_date: "" },
                   ]);
+                  setFieldErrors({});
                 }}
               >
-                <SelectTrigger className="mt-1">
+                <SelectTrigger className={errorInputClass(Boolean(fieldErrors.instStudentFeeId), "mt-1")}>
                   <SelectValue placeholder="Select assigned fee" />
                 </SelectTrigger>
                 <SelectContent className="max-h-56 overflow-y-auto">
@@ -126,6 +197,7 @@ export function CreateInstallmentDialog({
                     })}
                 </SelectContent>
               </Select>
+              <FieldError message={fieldErrors.instStudentFeeId} />
             </div>
           )}
 
@@ -156,6 +228,7 @@ export function CreateInstallmentDialog({
                       });
                       return newItems;
                     });
+                    clearError("items_total");
                   }}
                 >
                   <Plus className="w-3 h-3 mr-1" /> Add Installment
@@ -164,58 +237,67 @@ export function CreateInstallmentDialog({
 
               <div className="space-y-2 overflow-y-auto pr-1">
                 {instItems.map((item, idx) => (
-                  <div key={idx} className="flex gap-2 items-center">
-                    <div className="flex-1">
-                      <Label className="text-[10px] text-muted-foreground">Amount (₹)</Label>
-                      <Input
-                        type="number" min="0"
-                        placeholder="Amount"
-                        className="h-8 text-xs mt-0.5"
-                        value={item.amount}
-                        onChange={(e) => {
-                          const newItems = [...instItems];
-                          newItems[idx].amount = e.target.value;
-                          setInstItems(newItems);
-                        }}
-                      />
+                  <div key={idx} className="space-y-1">
+                    <div className="flex gap-2 items-start">
+                      <div className="flex-1">
+                        <Label className="text-[10px] text-muted-foreground">Amount (₹) *</Label>
+                        <Input
+                          type="text"
+                          inputMode="decimal"
+                          placeholder="Amount"
+                          className={errorInputClass(Boolean(fieldErrors[`item_amount_${idx}`]), "h-8 text-xs mt-0.5")}
+                          value={item.amount}
+                          onChange={(e) => {
+                            const newItems = [...instItems];
+                            newItems[idx].amount = sanitizeDecimal(e.target.value);
+                            setInstItems(newItems);
+                            clearError(`item_amount_${idx}`);
+                            clearError("items_total");
+                          }}
+                        />
+                        <FieldError message={fieldErrors[`item_amount_${idx}`]} />
+                      </div>
+                      <div className="flex-1">
+                        <Label className="text-[10px] text-muted-foreground">Due Date *</Label>
+                        <Input
+                          type="date"
+                          className={errorInputClass(Boolean(fieldErrors[`item_due_${idx}`]), "h-8 text-xs mt-0.5")}
+                          value={item.due_date}
+                          onChange={(e) => {
+                            const newItems = [...instItems];
+                            newItems[idx].due_date = e.target.value;
+                            setInstItems(newItems);
+                            clearError(`item_due_${idx}`);
+                          }}
+                        />
+                        <FieldError message={fieldErrors[`item_due_${idx}`]} />
+                      </div>
+                      {instItems.length > 1 && (
+                        <Button
+                          size="icon"
+                          variant="ghost"
+                          className="h-8 w-8 text-destructive mt-5"
+                          onClick={() => {
+                            setInstItems((prev) => {
+                              const newItems = prev.filter((_, i) => i !== idx);
+                              const newCount = newItems.length;
+                              if (newCount === 0) return newItems;
+                              const baseAmount = Math.floor(instTotalAmount / newCount);
+                              const remainder = instTotalAmount - baseAmount * newCount;
+                              return newItems.map((it, i) => ({
+                                ...it,
+                                amount: String(
+                                  baseAmount + (i === newCount - 1 ? remainder : 0)
+                                ),
+                              }));
+                            });
+                            setFieldErrors({});
+                          }}
+                        >
+                          <Trash2 className="w-4 h-4" />
+                        </Button>
+                      )}
                     </div>
-                    <div className="flex-1">
-                      <Label className="text-[10px] text-muted-foreground">Due Date</Label>
-                      <Input
-                        type="date"
-                        className="h-8 text-xs mt-0.5"
-                        value={item.due_date}
-                        onChange={(e) => {
-                          const newItems = [...instItems];
-                          newItems[idx].due_date = e.target.value;
-                          setInstItems(newItems);
-                        }}
-                      />
-                    </div>
-                    {instItems.length > 1 && (
-                      <Button
-                        size="icon"
-                        variant="ghost"
-                        className="h-8 w-8 text-destructive mt-4"
-                        onClick={() => {
-                          setInstItems((prev) => {
-                            const newItems = prev.filter((_, i) => i !== idx);
-                            const newCount = newItems.length;
-                            if (newCount === 0) return newItems;
-                            const baseAmount = Math.floor(instTotalAmount / newCount);
-                            const remainder = instTotalAmount - baseAmount * newCount;
-                            return newItems.map((item, i) => ({
-                              ...item,
-                              amount: String(
-                                baseAmount + (i === newCount - 1 ? remainder : 0)
-                              ),
-                            }));
-                          });
-                        }}
-                      >
-                        <Trash2 className="w-4 h-4" />
-                      </Button>
-                    )}
                   </div>
                 ))}
               </div>
@@ -224,16 +306,19 @@ export function CreateInstallmentDialog({
                 const sum = instItems.reduce((acc, curr) => acc + toNumber(curr.amount), 0);
                 const isCorrect = Math.abs(sum - instTotalAmount) < 0.01;
                 return (
-                  <div className="flex justify-between items-center text-xs mt-2 border-t pt-2">
-                    <span className="text-muted-foreground">Sum of installments:</span>
-                    <span
-                      className={cn(
-                        "font-bold",
-                        isCorrect ? "text-green-600" : "text-destructive",
-                      )}
-                    >
-                      {formatCurrency(sum)} / {formatCurrency(instTotalAmount)}
-                    </span>
+                  <div>
+                    <div className="flex justify-between items-center text-xs mt-2 border-t pt-2">
+                      <span className="text-muted-foreground">Sum of installments:</span>
+                      <span
+                        className={cn(
+                          "font-bold",
+                          isCorrect ? "text-green-600" : "text-destructive",
+                        )}
+                      >
+                        {formatCurrency(sum)} / {formatCurrency(instTotalAmount)}
+                      </span>
+                    </div>
+                    <FieldError message={fieldErrors.items_total} />
                   </div>
                 );
               })()}
@@ -246,28 +331,8 @@ export function CreateInstallmentDialog({
             Cancel
           </Button>
           <Button
-            disabled={
-              loading ||
-              !instStudentId ||
-              !instStudentFeeId ||
-              instItems.length === 0 ||
-              instItems.some((x) => !x.due_date || toNumber(x.amount) <= 0) ||
-              Math.abs(
-                instItems.reduce((acc, curr) => acc + toNumber(curr.amount), 0) - instTotalAmount,
-              ) >= 0.01
-            }
-            onClick={() => {
-              const payload = {
-                student: instStudentId,
-                student_fee_id: instStudentFeeId,
-                total_amount: instTotalAmount,
-                items: instItems.map((it) => ({
-                  amount: toNumber(it.amount),
-                  due_date: it.due_date,
-                })),
-              };
-              onSubmit(payload);
-            }}
+            disabled={loading}
+            onClick={handleSubmit}
           >
             {loading ? "Creating..." : "Create Plan"}
           </Button>

@@ -17,6 +17,18 @@ import {
   SelectValue,
 } from "@/components/ui/select";
 import { Button } from "@/components/ui/button";
+import { useToast } from "@/hooks/useToast";
+import { FieldError, errorInputClass } from "@/components/common/FieldError";
+import {
+  type FieldErrors,
+  sanitizeDecimal,
+  validateRequired,
+  validatePositiveNumber,
+  validateNonNegativeNumber,
+  cleanErrors,
+  hasErrors,
+  firstError,
+} from "@/utils/formValidation";
 import { formatCurrency } from "@/lib/utils";
 import { type FeesStructure } from "@/redux/slices/feesSlice";
 
@@ -29,6 +41,8 @@ interface AssignStudentFeeDialogProps {
   loading: boolean;
 }
 
+type AssignField = "studentId" | "feeStructureId" | "totalAmount" | "discount" | "discountReason" | "dueDate";
+
 export function AssignStudentFeeDialog({
   open,
   onClose,
@@ -37,18 +51,25 @@ export function AssignStudentFeeDialog({
   feeStructures,
   loading,
 }: AssignStudentFeeDialogProps) {
+  const toast = useToast();
   const [studentId, setStudentId] = useState("");
   const [feeStructureId, setFeeStructureId] = useState("");
   const [totalAmount, setTotalAmount] = useState("");
   const [discount, setDiscount] = useState("0");
   const [discountReason, setDiscountReason] = useState("");
   const [dueDate, setDueDate] = useState("");
+  const [fieldErrors, setFieldErrors] = useState<FieldErrors<AssignField>>({});
+
+  const clearError = (field: AssignField) => {
+    setFieldErrors((prev) => (prev[field] ? { ...prev, [field]: undefined } : prev));
+  };
 
   useEffect(() => {
     if (feeStructureId) {
       const selectedFs = feeStructures.find((fs) => fs.id === feeStructureId);
       if (selectedFs) {
         setTotalAmount(String(selectedFs.total_amount));
+        clearError("totalAmount");
       }
     } else {
       setTotalAmount("");
@@ -63,19 +84,39 @@ export function AssignStudentFeeDialog({
       setDiscount("0");
       setDiscountReason("");
       setDueDate("");
+      setFieldErrors({});
     }
   }, [open]);
 
   const handleSave = () => {
-    if (!studentId || !feeStructureId || !totalAmount || !dueDate) {
+    const numTotal = Number(totalAmount || 0);
+    const numDiscount = Number(discount || 0);
+    let discountErr = validateNonNegativeNumber(discount, false, "Discount amount");
+    if (!discountErr && numTotal > 0 && numDiscount > numTotal) {
+      discountErr = "Discount cannot exceed total amount.";
+    }
+
+    const errors = cleanErrors<AssignField>({
+      studentId: validateRequired(studentId, "Student"),
+      feeStructureId: validateRequired(feeStructureId, "Fee structure"),
+      totalAmount: validatePositiveNumber(totalAmount, true, "Total amount"),
+      discount: discountErr,
+      dueDate: validateRequired(dueDate, "Due date"),
+    });
+
+    if (hasErrors(errors)) {
+      setFieldErrors(errors);
+      toast.error(firstError(errors) || "Please fix the errors before assigning.");
       return;
     }
+
+    setFieldErrors({});
     onSubmit({
       student: studentId,
       fee_structure: feeStructureId,
       total_amount: parseFloat(totalAmount),
       discount: parseFloat(discount) || 0,
-      discount_reason: discountReason || undefined,
+      discount_reason: discountReason.trim() || undefined,
       due_date: dueDate,
     });
   };
@@ -92,9 +133,15 @@ export function AssignStudentFeeDialog({
 
         <div className="space-y-4 py-3">
           <div className="space-y-1.5">
-            <Label htmlFor="student">Student</Label>
-            <Select value={studentId} onValueChange={setStudentId}>
-              <SelectTrigger id="student">
+            <Label htmlFor="student">Student *</Label>
+            <Select
+              value={studentId}
+              onValueChange={(val) => {
+                setStudentId(val);
+                clearError("studentId");
+              }}
+            >
+              <SelectTrigger id="student" className={errorInputClass(Boolean(fieldErrors.studentId))}>
                 <SelectValue placeholder="Select student..." />
               </SelectTrigger>
               <SelectContent className="max-h-60 overflow-y-auto">
@@ -105,12 +152,19 @@ export function AssignStudentFeeDialog({
                 ))}
               </SelectContent>
             </Select>
+            <FieldError message={fieldErrors.studentId} />
           </div>
 
           <div className="space-y-1.5">
-            <Label htmlFor="fee_structure">Fee Structure</Label>
-            <Select value={feeStructureId} onValueChange={setFeeStructureId}>
-              <SelectTrigger id="fee_structure">
+            <Label htmlFor="fee_structure">Fee Structure *</Label>
+            <Select
+              value={feeStructureId}
+              onValueChange={(val) => {
+                setFeeStructureId(val);
+                clearError("feeStructureId");
+              }}
+            >
+              <SelectTrigger id="fee_structure" className={errorInputClass(Boolean(fieldErrors.feeStructureId))}>
                 <SelectValue placeholder="Select fee structure..." />
               </SelectTrigger>
               <SelectContent>
@@ -121,31 +175,43 @@ export function AssignStudentFeeDialog({
                 ))}
               </SelectContent>
             </Select>
+            <FieldError message={fieldErrors.feeStructureId} />
           </div>
 
           <div className="grid grid-cols-2 gap-4">
             <div className="space-y-1.5">
-              <Label htmlFor="total_amount">Total Amount</Label>
+              <Label htmlFor="total_amount">Total Amount *</Label>
               <Input
                 id="total_amount"
-                type="number" min="0"
-                step="0.01"
+                type="text"
+                inputMode="decimal"
                 placeholder="0.00"
                 value={totalAmount}
-                onChange={(e) => setTotalAmount(e.target.value)}
+                onChange={(e) => {
+                  setTotalAmount(sanitizeDecimal(e.target.value));
+                  clearError("totalAmount");
+                  clearError("discount");
+                }}
+                className={errorInputClass(Boolean(fieldErrors.totalAmount))}
               />
+              <FieldError message={fieldErrors.totalAmount} />
             </div>
 
             <div className="space-y-1.5">
               <Label htmlFor="discount">Discount Amount</Label>
               <Input
                 id="discount"
-                type="number" min="0"
-                step="0.01"
+                type="text"
+                inputMode="decimal"
                 placeholder="0.00"
                 value={discount}
-                onChange={(e) => setDiscount(e.target.value)}
+                onChange={(e) => {
+                  setDiscount(sanitizeDecimal(e.target.value));
+                  clearError("discount");
+                }}
+                className={errorInputClass(Boolean(fieldErrors.discount))}
               />
+              <FieldError message={fieldErrors.discount} />
             </div>
           </div>
 
@@ -155,19 +221,30 @@ export function AssignStudentFeeDialog({
               id="discount_reason"
               placeholder="e.g. Early bird discount, Scholarship"
               value={discountReason}
-              onChange={(e) => setDiscountReason(e.target.value)}
-              disabled={parseFloat(discount) <= 0}
+              maxLength={250}
+              onChange={(e) => {
+                setDiscountReason(e.target.value);
+                clearError("discountReason");
+              }}
+              disabled={parseFloat(discount || "0") <= 0}
+              className={errorInputClass(Boolean(fieldErrors.discountReason))}
             />
+            <FieldError message={fieldErrors.discountReason} />
           </div>
 
           <div className="space-y-1.5">
-            <Label htmlFor="due_date">Due Date</Label>
+            <Label htmlFor="due_date">Due Date *</Label>
             <Input
               id="due_date"
               type="date"
               value={dueDate}
-              onChange={(e) => setDueDate(e.target.value)}
+              onChange={(e) => {
+                setDueDate(e.target.value);
+                clearError("dueDate");
+              }}
+              className={errorInputClass(Boolean(fieldErrors.dueDate))}
             />
+            <FieldError message={fieldErrors.dueDate} />
           </div>
         </div>
 
@@ -177,7 +254,7 @@ export function AssignStudentFeeDialog({
           </Button>
           <Button
             onClick={handleSave}
-            disabled={loading || !studentId || !feeStructureId || !totalAmount || !dueDate}
+            disabled={loading}
             className="bg-primary hover:bg-primary-dark text-primary-foreground"
           >
             {loading ? "Assigning..." : "Assign Fee"}

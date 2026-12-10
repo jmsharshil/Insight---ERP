@@ -11,6 +11,13 @@ import { toast } from "sonner";
 import { format } from "date-fns";
 import { useAuth } from "@/hooks/useAuth";
 import { ReportsSkeleton } from "@/components/common/Skeletons";
+import { FieldError, errorInputClass } from "@/components/common/FieldError";
+import {
+  FieldErrors,
+  validateRequired,
+  hasErrors,
+  firstError,
+} from "@/utils/formValidation";
 
 interface TicketDetailDrawerProps {
   ticketId: string | null;
@@ -26,6 +33,7 @@ export function TicketDetailDrawer({ ticketId, onClose, onResolved }: TicketDeta
   const [resolveMessage, setResolveMessage] = useState("");
   const [resolveFile, setResolveFile] = useState<File | null>(null);
   const [resolving, setResolving] = useState(false);
+  const [fieldErrors, setFieldErrors] = useState<FieldErrors<"resolveMessage">>({});
   const fileInputRef = useRef<HTMLInputElement>(null);
 
   const fetchTicket = async (id: string) => {
@@ -56,12 +64,21 @@ export function TicketDetailDrawer({ ticketId, onClose, onResolved }: TicketDeta
       setData(null);
       setResolveMessage("");
       setResolveFile(null);
+      setFieldErrors({});
     }
   }, [ticketId]);
 
   const handleResolve = async (e: React.FormEvent) => {
     e.preventDefault();
-    if (!ticketId || !resolveMessage.trim()) return;
+    if (!ticketId) return;
+    const errors: FieldErrors<"resolveMessage"> = {
+      resolveMessage: validateRequired(resolveMessage, "Resolution message"),
+    };
+    if (hasErrors(errors)) {
+      setFieldErrors(errors);
+      toast.error(firstError(errors) || "Please provide a resolution message.");
+      return;
+    }
 
     setResolving(true);
     try {
@@ -70,7 +87,7 @@ export function TicketDetailDrawer({ ticketId, onClose, onResolved }: TicketDeta
       const baseUrl = import.meta.env.VITE_APP_BASE_URL || "";
 
       const formData = new FormData();
-      formData.append("message", resolveMessage);
+      formData.append("message", resolveMessage.trim());
       if (resolveFile) {
         formData.append("attachment", resolveFile);
       }
@@ -193,14 +210,20 @@ export function TicketDetailDrawer({ ticketId, onClose, onResolved }: TicketDeta
                     <CheckCircle2 className="w-4 h-4 text-green-500" />
                     Resolve Ticket
                   </Label>
-                  <Textarea 
-                    placeholder="Provide the resolution message..."
-                    value={resolveMessage}
-                    onChange={(e) => setResolveMessage(e.target.value)}
-                    className="min-h-[80px] resize-none"
-                    disabled={resolving}
-                    required
-                  />
+                  <div>
+                    <Textarea 
+                      maxLength={2000}
+                      placeholder="Provide the resolution message..."
+                      value={resolveMessage}
+                      onChange={(e) => {
+                        setResolveMessage(e.target.value);
+                        if (fieldErrors.resolveMessage) setFieldErrors({});
+                      }}
+                      className={errorInputClass(Boolean(fieldErrors.resolveMessage), "min-h-[80px] resize-none")}
+                      disabled={resolving}
+                    />
+                    <FieldError message={fieldErrors.resolveMessage} />
+                  </div>
                   <div className="flex items-center justify-between">
                     <div className="flex items-center gap-2">
                       <input 
@@ -226,7 +249,7 @@ export function TicketDetailDrawer({ ticketId, onClose, onResolved }: TicketDeta
                         </span>
                       )}
                     </div>
-                    <Button type="submit" disabled={resolving || !resolveMessage.trim()}>
+                    <Button type="submit" disabled={resolving}>
                       {resolving ? <Loader2 className="w-4 h-4 mr-2 animate-spin" /> : <Send className="w-4 h-4 mr-2" />}
                       Mark Resolved
                     </Button>

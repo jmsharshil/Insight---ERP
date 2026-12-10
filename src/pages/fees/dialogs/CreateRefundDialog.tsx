@@ -18,6 +18,17 @@ import {
   SelectValue,
 } from "@/components/ui/select";
 import { Button } from "@/components/ui/button";
+import { useToast } from "@/hooks/useToast";
+import { FieldError, errorInputClass } from "@/components/common/FieldError";
+import {
+  type FieldErrors,
+  sanitizeDecimal,
+  validateRequired,
+  validatePositiveNumber,
+  cleanErrors,
+  hasErrors,
+  firstError,
+} from "@/utils/formValidation";
 import { formatCurrency } from "@/lib/utils";
 import { axiosRequest } from "@/service/axiosRequest";
 import { API } from "@/service/api";
@@ -31,6 +42,8 @@ interface CreateRefundDialogProps {
   loading: boolean;
 }
 
+type RefundField = "selectedAdmissionId" | "paymentId" | "amount" | "reason";
+
 export function CreateRefundDialog({
   open,
   onClose,
@@ -39,12 +52,18 @@ export function CreateRefundDialog({
   students,
   loading,
 }: CreateRefundDialogProps) {
+  const toast = useToast();
   const [selectedAdmissionId, setSelectedAdmissionId] = useState("");
   const [admissionPayments, setAdmissionPayments] = useState<any[]>([]);
   const [loadingAdmissionPayments, setLoadingAdmissionPayments] = useState(false);
   const [paymentId, setPaymentId] = useState("");
   const [amount, setAmount] = useState("");
   const [reason, setReason] = useState("");
+  const [fieldErrors, setFieldErrors] = useState<FieldErrors<RefundField>>({});
+
+  const clearError = (field: RefundField) => {
+    setFieldErrors((prev) => (prev[field] ? { ...prev, [field]: undefined } : prev));
+  };
 
   const isGroupedMode = useMemo(() => {
     return payments.length > 0 && payments.some((p) => p.admission_id && !p.id);
@@ -98,6 +117,7 @@ export function CreateRefundDialog({
   useEffect(() => {
     if (selectedPayment) {
       setAmount(maxRefundable.toFixed(2));
+      clearError("amount");
     } else {
       setAmount("");
     }
@@ -110,16 +130,37 @@ export function CreateRefundDialog({
       setPaymentId("");
       setAmount("");
       setReason("");
+      setFieldErrors({});
     }
   }, [open]);
 
   const handleSubmit = () => {
-    if (!paymentId || !amount || !reason.trim()) return;
-    const numAmount = Number(amount);
-    if (isNaN(numAmount) || numAmount <= 0) return;
+    let amountErr = selectedPayment
+      ? validatePositiveNumber(amount, true, "Refund amount")
+      : undefined;
+    if (!amountErr && selectedPayment && Number(amount) > maxRefundable + 0.001) {
+      amountErr = `Refund amount cannot exceed 90% (${formatCurrency(maxRefundable)}).`;
+    }
+
+    const errors = cleanErrors<RefundField>({
+      selectedAdmissionId: isGroupedMode
+        ? validateRequired(selectedAdmissionId, "Admission / Student")
+        : undefined,
+      paymentId: validateRequired(paymentId, "Payment"),
+      amount: amountErr,
+      reason: validateRequired(reason, "Reason for refund"),
+    });
+
+    if (hasErrors(errors)) {
+      setFieldErrors(errors);
+      toast.error(firstError(errors) || "Please fix the errors before submitting.");
+      return;
+    }
+
+    setFieldErrors({});
     onSubmit({
       payment: paymentId,
-      amount: numAmount,
+      amount: Number(amount),
       reason: reason.trim(),
     });
   };
@@ -143,9 +184,14 @@ export function CreateRefundDialog({
                 onValueChange={(val) => {
                   setSelectedAdmissionId(val);
                   setPaymentId("");
+                  clearError("selectedAdmissionId");
+                  clearError("paymentId");
                 }}
               >
-                <SelectTrigger id="refund-admission" className="mt-1">
+                <SelectTrigger
+                  id="refund-admission"
+                  className={errorInputClass(Boolean(fieldErrors.selectedAdmissionId), "mt-1")}
+                >
                   <SelectValue placeholder="Select an admission" />
                 </SelectTrigger>
                 <SelectContent className="max-h-56 overflow-y-auto">
@@ -156,6 +202,7 @@ export function CreateRefundDialog({
                   ))}
                 </SelectContent>
               </Select>
+              <FieldError message={fieldErrors.selectedAdmissionId} />
             </div>
           )}
 
@@ -163,10 +210,16 @@ export function CreateRefundDialog({
             <Label htmlFor="refund-payment">Select Verified / Approved Payment *</Label>
             <Select
               value={paymentId}
-              onValueChange={setPaymentId}
+              onValueChange={(val) => {
+                setPaymentId(val);
+                clearError("paymentId");
+              }}
               disabled={isGroupedMode && (!selectedAdmissionId || loadingAdmissionPayments)}
             >
-              <SelectTrigger id="refund-payment" className="mt-1">
+              <SelectTrigger
+                id="refund-payment"
+                className={errorInputClass(Boolean(fieldErrors.paymentId), "mt-1")}
+              >
                 <SelectValue
                   placeholder={
                     isGroupedMode && !selectedAdmissionId
@@ -189,6 +242,7 @@ export function CreateRefundDialog({
                 })}
               </SelectContent>
             </Select>
+            <FieldError message={fieldErrors.paymentId} />
           </div>
 
           {selectedPayment && (
@@ -198,15 +252,17 @@ export function CreateRefundDialog({
               </Label>
               <Input
                 id="refund-amount"
-                type="number"
-                step="0.01"
-                min="0.01"
-                max={maxRefundable}
-                className="mt-1 font-mono"
+                type="text"
+                inputMode="decimal"
+                className={errorInputClass(Boolean(fieldErrors.amount), "mt-1 font-mono")}
                 value={amount}
-                onChange={(e) => setAmount(e.target.value)}
+                onChange={(e) => {
+                  setAmount(sanitizeDecimal(e.target.value));
+                  clearError("amount");
+                }}
                 placeholder="0.00"
               />
+              <FieldError message={fieldErrors.amount} />
             </div>
           )}
 
@@ -214,12 +270,17 @@ export function CreateRefundDialog({
             <Label htmlFor="refund-reason">Reason for Refund *</Label>
             <Textarea
               id="refund-reason"
-              className="mt-1"
+              className={errorInputClass(Boolean(fieldErrors.reason), "mt-1")}
               value={reason}
-              onChange={(e) => setReason(e.target.value)}
+              maxLength={500}
+              onChange={(e) => {
+                setReason(e.target.value);
+                clearError("reason");
+              }}
               placeholder="e.g. Overcharged amount, student withdrew, etc."
               rows={3}
             />
+            <FieldError message={fieldErrors.reason} />
           </div>
         </div>
 
@@ -229,14 +290,7 @@ export function CreateRefundDialog({
           </Button>
           <Button
             onClick={handleSubmit}
-            disabled={
-              loading ||
-              !paymentId ||
-              !amount ||
-              !reason.trim() ||
-              Number(amount) <= 0 ||
-              (selectedPayment && Number(amount) > maxRefundable)
-            }
+            disabled={loading}
             className="bg-primary hover:bg-primary-dark text-primary-foreground font-semibold"
           >
             {loading ? "Creating..." : "Submit Refund"}

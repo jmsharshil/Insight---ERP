@@ -18,6 +18,17 @@ import { Select, SelectContent, SelectItem, SelectTrigger, SelectValue } from "@
 import { Dialog, DialogContent, DialogHeader, DialogTitle, DialogFooter } from "@/components/ui/dialog";
 import { Sheet, SheetContent, SheetHeader, SheetTitle } from "@/components/ui/sheet";
 import ConfirmDialog from "@/components/common/ConfirmDialog";
+import { FieldError, errorInputClass } from "@/components/common/FieldError";
+import {
+  FieldErrors,
+  sanitizeDigits,
+  sanitizeDecimal,
+  validateRequired,
+  validatePositiveNumber,
+  validateNonNegativeNumber,
+  hasErrors,
+  firstError,
+} from "@/utils/formValidation";
 
 const TRANSACTION_TYPES = [
   { value: "purchase",   label: "Purchase / Inward" },
@@ -93,6 +104,9 @@ export default function ItemsTab() {
   const [stockOpen, setStockOpen]           = useState(false);
   const [stockLoading, setStockLoading]     = useState(false);
   const [txnForm, setTxnForm]               = useState(blankTxnForm());
+  const [createErrors, setCreateErrors]     = useState<FieldErrors<"category" | "name" | "reorder_level" | "unit_price">>({});
+  const [editErrors, setEditErrors]         = useState<FieldErrors<"name" | "reorder_level" | "unit_price">>({});
+  const [stockErrors, setStockErrors]       = useState<FieldErrors<"transaction_type" | "quantity">>({});
 
   const fetchItems = () => {
     const params = new URLSearchParams();
@@ -135,11 +149,28 @@ export default function ItemsTab() {
   };
 
   const handleCreate = () => {
+    const errors: FieldErrors<"category" | "name" | "reorder_level" | "unit_price"> = {
+      category: validateRequired(form.category, "Category"),
+      name: validateRequired(form.name, "Item name"),
+      reorder_level: validateNonNegativeNumber(form.reorder_level, true, "Reorder level"),
+      unit_price: validatePositiveNumber(form.unit_price, true, "Unit price"),
+    };
+    if (hasErrors(errors)) {
+      setCreateErrors(errors);
+      toast.error(firstError(errors) || "Please fix validation errors.");
+      return;
+    }
     dispatch({
       type: inventoryActions.CREATE_ITEM,
       method: "POST",
       endPoint: API.INVENTORY.ITEMS,
-      body: { ...form, reorder_level: Number(form.reorder_level) },
+      body: {
+        ...form,
+        name: form.name.trim(),
+        size: form.size.trim(),
+        description: form.description.trim(),
+        reorder_level: Number(form.reorder_level),
+      },
       auth: true,
       setLoading: (v: boolean) => setCreateLoading(v),
       getResponse: (res: any) => {
@@ -157,13 +188,25 @@ export default function ItemsTab() {
 
   const handleUpdate = () => {
     if (!editTarget) return;
+    const errors: FieldErrors<"name" | "reorder_level" | "unit_price"> = {
+      name: validateRequired(editTarget.name, "Item name"),
+      reorder_level: validateNonNegativeNumber(editTarget.reorder_level, true, "Reorder level"),
+      unit_price: validatePositiveNumber(editTarget.unit_price, true, "Unit price"),
+    };
+    if (hasErrors(errors)) {
+      setEditErrors(errors);
+      toast.error(firstError(errors) || "Please fix validation errors.");
+      return;
+    }
     dispatch({
       type: inventoryActions.UPDATE_ITEM,
       method: "PATCH",
       endPoint: API.INVENTORY.ITEM_DETAIL(editTarget.id),
       body: {
-        name: editTarget.name, description: editTarget.description,
-        size: editTarget.size, reorder_level: editTarget.reorder_level,
+        name: editTarget.name.trim(),
+        description: (editTarget.description || "").trim(),
+        size: (editTarget.size || "").trim(),
+        reorder_level: Number(editTarget.reorder_level),
         unit_price: editTarget.unit_price,
       },
       auth: true,
@@ -191,6 +234,19 @@ export default function ItemsTab() {
 
   const handleAddStock = () => {
     if (!stockTarget) return;
+    let qtyErr = validatePositiveNumber(txnForm.quantity, true, "Quantity");
+    if (!qtyErr && txnForm.transaction_type === "damage" && Number(txnForm.quantity) > stockTarget.total_stock) {
+      qtyErr = `Damage quantity cannot exceed current stock (${stockTarget.total_stock}).`;
+    }
+    const errors: FieldErrors<"transaction_type" | "quantity"> = {
+      transaction_type: validateRequired(txnForm.transaction_type, "Transaction type"),
+      quantity: qtyErr,
+    };
+    if (hasErrors(errors)) {
+      setStockErrors(errors);
+      toast.error(firstError(errors) || "Please fix validation errors.");
+      return;
+    }
     dispatch({
       type: inventoryActions.CREATE_TRANSACTION,
       method: "POST",
@@ -199,8 +255,8 @@ export default function ItemsTab() {
         item:             stockTarget.id,
         transaction_type: txnForm.transaction_type,
         quantity:         Number(txnForm.quantity),
-        ...(txnForm.reference   ? { reference:   txnForm.reference }   : {}),
-        ...(txnForm.notes       ? { notes:       txnForm.notes }       : {}),
+        ...(txnForm.reference.trim() ? { reference: txnForm.reference.trim() } : {}),
+        ...(txnForm.notes.trim()     ? { notes:     txnForm.notes.trim() }     : {}),
       },
       auth: true,
       setLoading: (v: boolean) => setStockLoading(v),
@@ -243,7 +299,7 @@ export default function ItemsTab() {
             onClick={() => { setSearch(""); setCategoryFilter(""); fetchItems(); }}>Clear</Button>
           <Button variant="outline" className="h-9 text-sm" onClick={fetchItems}>Search</Button>
         </div>
-        <Button onClick={() => { setForm(blankItemForm()); setCreateOpen(true); }}
+        <Button onClick={() => { setForm(blankItemForm()); setCreateErrors({}); setCreateOpen(true); }}
           className="h-9 bg-primary hover:bg-primary/90 text-primary-foreground text-sm gap-1.5">
           <Plus className="w-4 h-4" /> Add Item
         </Button>
@@ -283,12 +339,12 @@ export default function ItemsTab() {
                   <td className="px-4 py-3" onClick={e => e.stopPropagation()}>
                     <div className="flex items-center gap-1">
                       <Button variant="ghost" size="icon" className="w-7 h-7 text-green-600 hover:text-green-700"
-                        onClick={() => { setStockTarget(item); setTxnForm(blankTxnForm()); setStockOpen(true); }}
+                        onClick={() => { setStockTarget(item); setTxnForm(blankTxnForm()); setStockErrors({}); setStockOpen(true); }}
                         title="Record Stock Transaction">
                         <PackagePlus className="w-4 h-4" />
                       </Button>
                       <Button variant="ghost" size="icon" className="w-7 h-7"
-                        onClick={() => { setEditTarget(item); setEditOpen(true); }}>
+                        onClick={() => { setEditTarget(item); setEditErrors({}); setEditOpen(true); }}>
                         <Pencil className="w-3.5 h-3.5" />
                       </Button>
                       <Button variant="ghost" size="icon" className="w-7 h-7"
@@ -317,55 +373,71 @@ export default function ItemsTab() {
       </Sheet>
 
       {/* Create Item Dialog */}
-      <Dialog open={createOpen} onOpenChange={setCreateOpen}>
+      <Dialog open={createOpen} onOpenChange={(o) => { setCreateOpen(o); if (!o) setCreateErrors({}); }}>
         <DialogContent className="max-w-lg">
           <DialogHeader><DialogTitle>Add Inventory Item</DialogTitle></DialogHeader>
           <div className="space-y-3 py-2">
             <div>
               <Label className="text-xs mb-1 block">Category *</Label>
-              <Select value={form.category} onValueChange={v => setForm(f => ({ ...f, category: v }))}>
-                <SelectTrigger className="h-9 text-sm"><SelectValue placeholder="Select category" /></SelectTrigger>
+              <Select value={form.category} onValueChange={v => {
+                setForm(f => ({ ...f, category: v }));
+                if (createErrors.category) setCreateErrors(prev => ({ ...prev, category: undefined }));
+              }}>
+                <SelectTrigger className={errorInputClass(Boolean(createErrors.category), "h-9 text-sm")}><SelectValue placeholder="Select category" /></SelectTrigger>
                 <SelectContent>
                   {categories.map(c => <SelectItem key={c.id} value={c.id}>{c.name}</SelectItem>)}
                 </SelectContent>
               </Select>
+              <FieldError message={createErrors.category} />
             </div>
             <div className="grid grid-cols-1 gap-3">
               <div>
                 <Label className="text-xs mb-1 block">Item Name *</Label>
-                <Input value={form.name} onChange={e => setForm(f => ({ ...f, name: e.target.value }))}
-                  placeholder="e.g. Uniform Shirt" className="h-9 text-sm" />
+                <Input maxLength={120} value={form.name} onChange={e => {
+                  setForm(f => ({ ...f, name: e.target.value }));
+                  if (createErrors.name) setCreateErrors(prev => ({ ...prev, name: undefined }));
+                }}
+                  placeholder="e.g. Uniform Shirt" className={errorInputClass(Boolean(createErrors.name), "h-9 text-sm")} />
+                <FieldError message={createErrors.name} />
               </div>
             </div>
             <div className="grid grid-cols-3 gap-3">
               <div>
                 <Label className="text-xs mb-1 block">Size</Label>
-                <Input value={form.size} onChange={e => setForm(f => ({ ...f, size: e.target.value }))}
+                <Input maxLength={30} value={form.size} onChange={e => setForm(f => ({ ...f, size: e.target.value }))}
                   placeholder="S / M / L" className="h-9 text-sm" />
               </div>
               <div>
                 <Label className="text-xs mb-1 block">Reorder Level *</Label>
                 <Input type="number" min="0" value={form.reorder_level}
-                  onChange={e => setForm(f => ({ ...f, reorder_level: e.target.value }))}
-                  placeholder="10" className="h-9 text-sm" />
+                  onChange={e => {
+                    setForm(f => ({ ...f, reorder_level: sanitizeDigits(e.target.value, 6) }));
+                    if (createErrors.reorder_level) setCreateErrors(prev => ({ ...prev, reorder_level: undefined }));
+                  }}
+                  placeholder="10" className={errorInputClass(Boolean(createErrors.reorder_level), "h-9 text-sm")} />
+                <FieldError message={createErrors.reorder_level} />
               </div>
               <div>
                 <Label className="text-xs mb-1 block">Unit Price (₹) *</Label>
-                <Input type="number" min="0" step="0.01" value={form.unit_price}
-                  onChange={e => setForm(f => ({ ...f, unit_price: e.target.value }))}
-                  placeholder="250.00" className="h-9 text-sm" />
+                <Input type="number" min="0.01" step="0.01" value={form.unit_price}
+                  onChange={e => {
+                    setForm(f => ({ ...f, unit_price: sanitizeDecimal(e.target.value, 2) }));
+                    if (createErrors.unit_price) setCreateErrors(prev => ({ ...prev, unit_price: undefined }));
+                  }}
+                  placeholder="250.00" className={errorInputClass(Boolean(createErrors.unit_price), "h-9 text-sm")} />
+                <FieldError message={createErrors.unit_price} />
               </div>
             </div>
             <div>
               <Label className="text-xs mb-1 block">Description</Label>
-              <Textarea value={form.description} onChange={e => setForm(f => ({ ...f, description: e.target.value }))}
+              <Textarea maxLength={1000} value={form.description} onChange={e => setForm(f => ({ ...f, description: e.target.value }))}
                 rows={2} placeholder="Optional..." className="text-sm resize-none" />
             </div>
           </div>
           <DialogFooter>
             <Button variant="outline" onClick={() => setCreateOpen(false)} disabled={createLoading}>Cancel</Button>
             <Button onClick={handleCreate}
-              disabled={createLoading || !form.name.trim() || !form.category || !form.reorder_level || !form.unit_price}
+              disabled={createLoading}
               className="bg-primary hover:bg-primary/90 text-primary-foreground">
               {createLoading ? "Creating…" : "Create Item"}
             </Button>
@@ -374,40 +446,53 @@ export default function ItemsTab() {
       </Dialog>
 
       {/* Edit Item Dialog */}
-      <Dialog open={editOpen} onOpenChange={o => { setEditOpen(o); if (!o) setEditTarget(null); }}>
+      <Dialog open={editOpen} onOpenChange={o => { setEditOpen(o); if (!o) { setEditTarget(null); setEditErrors({}); } }}>
         <DialogContent className="max-w-lg">
           <DialogHeader><DialogTitle>Edit Item — {editTarget?.name}</DialogTitle></DialogHeader>
           {editTarget && (
             <div className="space-y-3 py-2">
               <div>
                 <Label className="text-xs mb-1 block">Item Name *</Label>
-                <Input value={editTarget.name}
-                  onChange={e => setEditTarget(p => p ? { ...p, name: e.target.value } : null)}
-                  className="h-9 text-sm" />
+                <Input maxLength={120} value={editTarget.name}
+                  onChange={e => {
+                    setEditTarget(p => p ? { ...p, name: e.target.value } : null);
+                    if (editErrors.name) setEditErrors(prev => ({ ...prev, name: undefined }));
+                  }}
+                  className={errorInputClass(Boolean(editErrors.name), "h-9 text-sm")} />
+                <FieldError message={editErrors.name} />
               </div>
               <div className="grid grid-cols-3 gap-3">
                 <div>
                   <Label className="text-xs mb-1 block">Size</Label>
-                  <Input value={editTarget.size}
+                  <Input maxLength={30} value={editTarget.size}
                     onChange={e => setEditTarget(p => p ? { ...p, size: e.target.value } : null)}
                     className="h-9 text-sm" />
                 </div>
                 <div>
-                  <Label className="text-xs mb-1 block">Reorder Level</Label>
+                  <Label className="text-xs mb-1 block">Reorder Level *</Label>
                   <Input type="number" min="0" value={editTarget.reorder_level}
-                    onChange={e => setEditTarget(p => p ? { ...p, reorder_level: Number(e.target.value) } : null)}
-                    className="h-9 text-sm" />
+                    onChange={e => {
+                      const val = sanitizeDigits(e.target.value, 6);
+                      setEditTarget(p => p ? { ...p, reorder_level: val === "" ? 0 : Number(val) } : null);
+                      if (editErrors.reorder_level) setEditErrors(prev => ({ ...prev, reorder_level: undefined }));
+                    }}
+                    className={errorInputClass(Boolean(editErrors.reorder_level), "h-9 text-sm")} />
+                  <FieldError message={editErrors.reorder_level} />
                 </div>
                 <div>
-                  <Label className="text-xs mb-1 block">Unit Price (₹)</Label>
-                  <Input type="number" min="0" step="0.01" value={editTarget.unit_price}
-                    onChange={e => setEditTarget(p => p ? { ...p, unit_price: e.target.value } : null)}
-                    className="h-9 text-sm" />
+                  <Label className="text-xs mb-1 block">Unit Price (₹) *</Label>
+                  <Input type="number" min="0.01" step="0.01" value={editTarget.unit_price}
+                    onChange={e => {
+                      setEditTarget(p => p ? { ...p, unit_price: sanitizeDecimal(e.target.value, 2) } : null);
+                      if (editErrors.unit_price) setEditErrors(prev => ({ ...prev, unit_price: undefined }));
+                    }}
+                    className={errorInputClass(Boolean(editErrors.unit_price), "h-9 text-sm")} />
+                  <FieldError message={editErrors.unit_price} />
                 </div>
               </div>
               <div>
                 <Label className="text-xs mb-1 block">Description</Label>
-                <Textarea value={editTarget.description}
+                <Textarea maxLength={1000} value={editTarget.description}
                   onChange={e => setEditTarget(p => p ? { ...p, description: e.target.value } : null)}
                   rows={2} className="text-sm resize-none" />
               </div>
@@ -415,7 +500,7 @@ export default function ItemsTab() {
           )}
           <DialogFooter>
             <Button variant="outline" onClick={() => setEditOpen(false)} disabled={editLoading}>Cancel</Button>
-            <Button onClick={handleUpdate} disabled={editLoading || !editTarget?.name.trim()}
+            <Button onClick={handleUpdate} disabled={editLoading}
               className="bg-primary hover:bg-primary/90 text-primary-foreground">
               {editLoading ? "Saving…" : "Update Item"}
             </Button>
@@ -424,7 +509,7 @@ export default function ItemsTab() {
       </Dialog>
 
       {/* Add Stock Dialog */}
-      <Dialog open={stockOpen} onOpenChange={o => { setStockOpen(o); if (!o) setStockTarget(null); }}>
+      <Dialog open={stockOpen} onOpenChange={o => { setStockOpen(o); if (!o) { setStockTarget(null); setStockErrors({}); } }}>
         <DialogContent className="max-w-md">
           <DialogHeader>
             <DialogTitle>Record Stock Transaction</DialogTitle>
@@ -438,12 +523,16 @@ export default function ItemsTab() {
           <div className="space-y-3 py-2">
             <div>
               <Label className="text-xs mb-1 block">Transaction Type *</Label>
-              <Select value={txnForm.transaction_type} onValueChange={v => setTxnForm(f => ({ ...f, transaction_type: v }))}>
-                <SelectTrigger className="h-9 text-sm"><SelectValue /></SelectTrigger>
+              <Select value={txnForm.transaction_type} onValueChange={v => {
+                setTxnForm(f => ({ ...f, transaction_type: v }));
+                if (stockErrors.transaction_type || stockErrors.quantity) setStockErrors({});
+              }}>
+                <SelectTrigger className={errorInputClass(Boolean(stockErrors.transaction_type), "h-9 text-sm")}><SelectValue /></SelectTrigger>
                 <SelectContent>
                   {TRANSACTION_TYPES.map(t => <SelectItem key={t.value} value={t.value}>{t.label}</SelectItem>)}
                 </SelectContent>
               </Select>
+              <FieldError message={stockErrors.transaction_type} />
               <p className="text-xs text-muted-foreground mt-1">
                 {txnForm.transaction_type === "purchase"   && "➕ Increases total stock"}
                 {txnForm.transaction_type === "damage"     && "➖ Decreases total stock"}
@@ -453,26 +542,30 @@ export default function ItemsTab() {
             <div className="grid grid-cols-1 gap-3">
               <div>
                 <Label className="text-xs mb-1 block">Quantity *</Label>
-                <Input type="number" min="0" value={txnForm.quantity}
-                  onChange={e => setTxnForm(f => ({ ...f, quantity: e.target.value }))}
-                  placeholder="100" className="h-9 text-sm" />
+                <Input type="number" min="1" value={txnForm.quantity}
+                  onChange={e => {
+                    setTxnForm(f => ({ ...f, quantity: sanitizeDigits(e.target.value, 6) }));
+                    if (stockErrors.quantity) setStockErrors(prev => ({ ...prev, quantity: undefined }));
+                  }}
+                  placeholder="100" className={errorInputClass(Boolean(stockErrors.quantity), "h-9 text-sm")} />
+                <FieldError message={stockErrors.quantity} />
               </div>
             </div>
             <div>
               <Label className="text-xs mb-1 block">Reference / Invoice No.</Label>
-              <Input value={txnForm.reference} onChange={e => setTxnForm(f => ({ ...f, reference: e.target.value }))}
+              <Input maxLength={100} value={txnForm.reference} onChange={e => setTxnForm(f => ({ ...f, reference: e.target.value }))}
                 placeholder="e.g. INV-10293" className="h-9 text-sm" />
             </div>
             <div>
               <Label className="text-xs mb-1 block">Notes</Label>
-              <Textarea value={txnForm.notes} onChange={e => setTxnForm(f => ({ ...f, notes: e.target.value }))}
+              <Textarea maxLength={500} value={txnForm.notes} onChange={e => setTxnForm(f => ({ ...f, notes: e.target.value }))}
                 rows={2} placeholder="Optional..." className="text-sm resize-none" />
             </div>
           </div>
           <DialogFooter>
             <Button variant="outline" onClick={() => setStockOpen(false)} disabled={stockLoading}>Cancel</Button>
             <Button onClick={handleAddStock}
-              disabled={stockLoading || !txnForm.quantity || Number(txnForm.quantity) <= 0}
+              disabled={stockLoading}
               className="bg-primary hover:bg-primary/90 text-primary-foreground">
               {stockLoading ? "Recording…" : "Record Transaction"}
             </Button>

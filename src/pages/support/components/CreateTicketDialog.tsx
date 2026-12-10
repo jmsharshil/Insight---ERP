@@ -1,4 +1,4 @@
-import { useState, useRef } from "react";
+import { useState, useRef, useEffect } from "react";
 import { Dialog, DialogContent, DialogHeader, DialogTitle, DialogDescription, DialogFooter } from "@/components/ui/dialog";
 import { Button } from "@/components/ui/button";
 import { Input } from "@/components/ui/input";
@@ -7,6 +7,13 @@ import { Textarea } from "@/components/ui/textarea";
 import { UploadCloud, X } from "lucide-react";
 import { axiosRequest } from "@/service/axiosRequest";
 import { toast } from "sonner";
+import { FieldError, errorInputClass } from "@/components/common/FieldError";
+import {
+  FieldErrors,
+  validateRequired,
+  hasErrors,
+  firstError,
+} from "@/utils/formValidation";
 
 interface CreateTicketDialogProps {
   open: boolean;
@@ -19,12 +26,24 @@ export function CreateTicketDialog({ open, onOpenChange, onSuccess }: CreateTick
   const [description, setDescription] = useState("");
   const [file, setFile] = useState<File | null>(null);
   const [loading, setLoading] = useState(false);
+  const [fieldErrors, setFieldErrors] = useState<FieldErrors<"title" | "description">>({});
   const fileInputRef = useRef<HTMLInputElement>(null);
+
+  useEffect(() => {
+    if (!open) {
+      setFieldErrors({});
+    }
+  }, [open]);
 
   const handleSubmit = async (e: React.FormEvent) => {
     e.preventDefault();
-    if (!title.trim() || !description.trim()) {
-      toast.error("Please fill in all required fields.");
+    const errors: FieldErrors<"title" | "description"> = {
+      title: validateRequired(title, "Title"),
+      description: validateRequired(description, "Description"),
+    };
+    if (hasErrors(errors)) {
+      setFieldErrors(errors);
+      toast.error(firstError(errors) || "Please fill in all required fields.");
       return;
     }
 
@@ -35,8 +54,8 @@ export function CreateTicketDialog({ open, onOpenChange, onSuccess }: CreateTick
       const baseUrl = import.meta.env.VITE_APP_BASE_URL || "";
 
       const formData = new FormData();
-      formData.append("title", title);
-      formData.append("description", description);
+      formData.append("title", title.trim());
+      formData.append("description", description.trim());
       if (file) {
         formData.append("attachment", file);
       }
@@ -78,24 +97,34 @@ export function CreateTicketDialog({ open, onOpenChange, onSuccess }: CreateTick
             <Label htmlFor="title">Title <span className="text-red-500">*</span></Label>
             <Input 
               id="title" 
+              maxLength={150}
               placeholder="e.g., Cannot access specific course" 
               value={title}
-              onChange={(e) => setTitle(e.target.value)}
+              onChange={(e) => {
+                setTitle(e.target.value);
+                if (fieldErrors.title) setFieldErrors((prev) => ({ ...prev, title: undefined }));
+              }}
               disabled={loading}
-              required
+              className={errorInputClass(Boolean(fieldErrors.title))}
             />
+            <FieldError message={fieldErrors.title} />
           </div>
           <div className="space-y-2">
             <Label htmlFor="description">Description <span className="text-red-500">*</span></Label>
             <Textarea 
               id="description" 
+              maxLength={2000}
               placeholder="Provide a detailed explanation..." 
               value={description}
-              onChange={(e) => setDescription(e.target.value)}
+              onChange={(e) => {
+                setDescription(e.target.value);
+                if (fieldErrors.description) setFieldErrors((prev) => ({ ...prev, description: undefined }));
+              }}
               disabled={loading}
               rows={4}
-              required
+              className={errorInputClass(Boolean(fieldErrors.description))}
             />
+            <FieldError message={fieldErrors.description} />
           </div>
           <div className="space-y-2">
             <Label>Attachment (Optional)</Label>
@@ -134,7 +163,7 @@ export function CreateTicketDialog({ open, onOpenChange, onSuccess }: CreateTick
             <Button type="button" variant="outline" onClick={() => onOpenChange(false)} disabled={loading}>
               Cancel
             </Button>
-            <Button type="submit" disabled={loading || !title || !description}>
+            <Button type="submit" disabled={loading}>
               {loading ? "Submitting..." : "Submit Ticket"}
             </Button>
           </DialogFooter>

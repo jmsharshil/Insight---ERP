@@ -68,6 +68,19 @@ import FacultyDetailSheet from "./components/FacultyDetailSheet";
 import SessionDetailSheet from "./components/SessionDetailSheet";
 import { useUI } from "@/hooks/useUI";
 import { FacultySummarySkeleton } from "@/components/common/Skeletons";
+import {
+  type FieldErrors,
+  sanitizeDigits,
+  sanitizeDecimal,
+  validateRequired,
+  validateNonNegativeNumber,
+  validatePercentage,
+  validateTimeRange,
+  cleanErrors,
+  hasErrors,
+  firstError,
+} from "@/utils/formValidation";
+import { FieldError, errorInputClass } from "@/components/common/FieldError";
 
 const MONTHS = ["Mar 2024", "Apr 2024", "May 2024"];
 
@@ -111,6 +124,7 @@ export default function FacultyPage() {
   const [latePolicyDialogOpen, setLatePolicyDialogOpen] = useState(false);
   const [latePolicyFetching, setLatePolicyFetching] = useState(false);
   const [latePolicySaving, setLatePolicySaving] = useState(false);
+  const [latePolicyErrors, setLatePolicyErrors] = useState<FieldErrors>({});
   const [deletePolicyId, setDeletePolicyId] = useState<string | null>(null);
   const [allLatePolicies, setAllLatePolicies] = useState<any[]>([]);
   const [branches, setBranches] = useState<any[]>([]);
@@ -133,6 +147,7 @@ export default function FacultyPage() {
     notes: "",
   });
   const [submittingSession, setSubmittingSession] = useState(false);
+  const [sessionErrors, setSessionErrors] = useState<FieldErrors>({});
   const [chapters, setChapters] = useState<any[]>([]);
   const [chaptersLoading, setChaptersLoading] = useState(false);
 
@@ -299,10 +314,43 @@ export default function FacultyPage() {
   };
 
   const handleSaveLatePolicy = () => {
-    if (user?.role === "super_admin" && !latePolicyForm.branch_id) {
-      toast.error("Please select a branch to save the late policy.");
+    const errors = cleanErrors({
+      branch_id:
+        user?.role === "super_admin"
+          ? validateRequired(latePolicyForm.branch_id, "Branch")
+          : undefined,
+      grace_period_minutes: validateNonNegativeNumber(
+        latePolicyForm.grace_period_minutes,
+        true,
+        "Grace period"
+      ),
+      deduction_per_minute: validateNonNegativeNumber(
+        latePolicyForm.deduction_per_minute,
+        true,
+        "Deduction per minute"
+      ),
+      max_deduction_per_session: validateNonNegativeNumber(
+        latePolicyForm.max_deduction_per_session,
+        true,
+        "Max deduction per session"
+      ),
+      absence_deduction_per_day: validateNonNegativeNumber(
+        latePolicyForm.absence_deduction_per_day,
+        true,
+        "Absence deduction per day"
+      ),
+      late_entry_threshold: validateNonNegativeNumber(
+        latePolicyForm.late_entry_threshold,
+        true,
+        "Late entry threshold"
+      ),
+    });
+    if (hasErrors(errors)) {
+      setLatePolicyErrors(errors);
+      toast.error(firstError(errors) || "Please fix the highlighted errors.");
       return;
     }
+    setLatePolicyErrors({});
     setLatePolicySaving(true);
     const payload = { ...latePolicyForm };
     if (!payload.branch_id) {
@@ -397,6 +445,7 @@ export default function FacultyPage() {
   const [assignLoading, setAssignLoading] = useState(false);
   const [selectedBatchId, setSelectedBatchId] = useState<string>("");
   const [selectedSubjectId, setSelectedSubjectId] = useState<string>("");
+  const [assignErrors, setAssignErrors] = useState<FieldErrors>({});
 
   const batchesLoading = dropdownsLoading;
   const subjectsLoading = dropdownsLoading;
@@ -443,14 +492,31 @@ export default function FacultyPage() {
   }, [sessionReportForm.subject_id, subjects]);
 
   const handleSubmitSessionReport = () => {
-    if (!sessionReportForm.batch_id || !sessionReportForm.subject_id) {
-      toast.error("Batch and Subject are required.");
+    const startHHMM = (sessionReportForm.start_time || "").slice(0, 5);
+    const endHHMM = (sessionReportForm.end_time || "").slice(0, 5);
+    const errors = cleanErrors({
+      faculty_id: !isFaculty
+        ? validateRequired(sessionReportForm.faculty_id, "Faculty")
+        : undefined,
+      batch_id: validateRequired(sessionReportForm.batch_id, "Batch"),
+      subject_id: validateRequired(sessionReportForm.subject_id, "Subject"),
+      session_date: validateRequired(sessionReportForm.session_date, "Date"),
+      start_time: validateRequired(sessionReportForm.start_time, "Start time"),
+      end_time:
+        validateRequired(sessionReportForm.end_time, "End time") ||
+        (startHHMM && endHHMM ? validateTimeRange(startHHMM, endHHMM) : undefined),
+      completion_percentage: validatePercentage(
+        sessionReportForm.completion_percentage,
+        true,
+        "Completion %"
+      ),
+    });
+    if (hasErrors(errors)) {
+      setSessionErrors(errors);
+      toast.error(firstError(errors) || "Please fix the highlighted errors.");
       return;
     }
-    if (!sessionReportForm.faculty_id && !isFaculty) {
-      toast.error("Faculty is required.");
-      return;
-    }
+    setSessionErrors({});
     setSubmittingSession(true);
     const start_time =
       sessionReportForm.start_time.length === 5
@@ -523,11 +589,19 @@ export default function FacultyPage() {
     setAssignModalOpen(true);
     setSelectedBatchId("");
     setSelectedSubjectId("");
+    setAssignErrors({});
     fetchFacultyDetails(faculty.id);
   };
 
   const handleAssignFacultyToBatch = () => {
-    if (!selectedFacultyForAssign || !selectedBatchId) return;
+    if (!selectedFacultyForAssign) return;
+    const batchErr = validateRequired(selectedBatchId, "Batch");
+    if (batchErr) {
+      setAssignErrors({ batch: batchErr });
+      toast.error(batchErr);
+      return;
+    }
+    setAssignErrors({});
 
     setAssignLoading(true);
     const apiSubjectId =
@@ -965,6 +1039,7 @@ export default function FacultyPage() {
                   end_time: "12:00",
                   notes: "",
                 });
+                setSessionErrors({});
                 setSessionDialogOpen(true);
               }}
             >
@@ -1260,6 +1335,7 @@ export default function FacultyPage() {
                   end_time: "12:00",
                   notes: "",
                 });
+                setSessionErrors({});
                 setSessionDialogOpen(true);
               }}
             >
@@ -1508,6 +1584,7 @@ export default function FacultyPage() {
                     late_entry_threshold: 3,
                     auto_halfday_deduction: true,
                   });
+                  setLatePolicyErrors({});
                   setLatePolicyDialogOpen(true);
                 }}
               >
@@ -1547,6 +1624,7 @@ export default function FacultyPage() {
                             late_entry_threshold: r.late_entry_threshold ?? 3,
                             auto_halfday_deduction: r.auto_halfday_deduction ?? true,
                           });
+                          setLatePolicyErrors({});
                           setLatePolicyDialogOpen(true);
                         }}
                       >
@@ -1580,7 +1658,7 @@ export default function FacultyPage() {
         }}
       />
 
-      <Dialog open={latePolicyDialogOpen} onOpenChange={setLatePolicyDialogOpen}>
+      <Dialog open={latePolicyDialogOpen} onOpenChange={(o) => { setLatePolicyDialogOpen(o); if (!o) setLatePolicyErrors({}); }}>
         <DialogContent className="sm:max-w-[425px]">
           <DialogHeader>
             <DialogTitle>Late Policy Settings</DialogTitle>
@@ -1589,18 +1667,19 @@ export default function FacultyPage() {
             {user?.role === "super_admin" && (
               <div className="space-y-1">
                 <Label className="text-xs font-semibold uppercase tracking-wider text-muted-foreground">
-                  Branch
+                  Branch *
                 </Label>
                 <Select
                   value={latePolicyForm.branch_id || ""}
-                  onValueChange={(val) =>
+                  onValueChange={(val) => {
                     setLatePolicyForm({
                       ...latePolicyForm,
                       branch_id: val,
-                    })
-                  }
+                    });
+                    setLatePolicyErrors((err) => ({ ...err, branch_id: undefined }));
+                  }}
                 >
-                  <SelectTrigger className="w-full">
+                  <SelectTrigger className={errorInputClass(Boolean(latePolicyErrors.branch_id), "w-full")}>
                     <SelectValue
                       placeholder={branchesLoading ? "Loading branches..." : "Select Branch"}
                     />
@@ -1613,6 +1692,7 @@ export default function FacultyPage() {
                     ))}
                   </SelectContent>
                 </Select>
+                <FieldError message={latePolicyErrors.branch_id} />
               </div>
             )}
 
@@ -1623,14 +1703,18 @@ export default function FacultyPage() {
               <Input
                 type="number" min="0"
                 value={latePolicyForm.grace_period_minutes}
-                onChange={(e) =>
+                onChange={(e) => {
+                  const clean = sanitizeDigits(e.target.value, 4);
                   setLatePolicyForm({
                     ...latePolicyForm,
-                    grace_period_minutes: parseInt(e.target.value) || 0,
-                  })
-                }
+                    grace_period_minutes: clean === "" ? ("" as any) : parseInt(clean, 10),
+                  });
+                  setLatePolicyErrors((err) => ({ ...err, grace_period_minutes: undefined }));
+                }}
                 placeholder="e.g. 5"
+                className={errorInputClass(Boolean(latePolicyErrors.grace_period_minutes))}
               />
+              <FieldError message={latePolicyErrors.grace_period_minutes} />
             </div>
 
             <div className="space-y-1">
@@ -1641,14 +1725,17 @@ export default function FacultyPage() {
                 type="number" min="0"
                 step="0.01"
                 value={latePolicyForm.deduction_per_minute}
-                onChange={(e) =>
+                onChange={(e) => {
                   setLatePolicyForm({
                     ...latePolicyForm,
-                    deduction_per_minute: e.target.value,
-                  })
-                }
+                    deduction_per_minute: sanitizeDecimal(e.target.value, 2),
+                  });
+                  setLatePolicyErrors((err) => ({ ...err, deduction_per_minute: undefined }));
+                }}
                 placeholder="e.g. 10.00"
+                className={errorInputClass(Boolean(latePolicyErrors.deduction_per_minute))}
               />
+              <FieldError message={latePolicyErrors.deduction_per_minute} />
             </div>
 
             <div className="space-y-1">
@@ -1659,14 +1746,17 @@ export default function FacultyPage() {
                 type="number" min="0"
                 step="0.01"
                 value={latePolicyForm.max_deduction_per_session}
-                onChange={(e) =>
+                onChange={(e) => {
                   setLatePolicyForm({
                     ...latePolicyForm,
-                    max_deduction_per_session: e.target.value,
-                  })
-                }
+                    max_deduction_per_session: sanitizeDecimal(e.target.value, 2),
+                  });
+                  setLatePolicyErrors((err) => ({ ...err, max_deduction_per_session: undefined }));
+                }}
                 placeholder="e.g. 200.00"
+                className={errorInputClass(Boolean(latePolicyErrors.max_deduction_per_session))}
               />
+              <FieldError message={latePolicyErrors.max_deduction_per_session} />
             </div>
 
             <div className="space-y-1">
@@ -1677,14 +1767,17 @@ export default function FacultyPage() {
                 type="number" min="0"
                 step="0.01"
                 value={latePolicyForm.absence_deduction_per_day}
-                onChange={(e) =>
+                onChange={(e) => {
                   setLatePolicyForm({
                     ...latePolicyForm,
-                    absence_deduction_per_day: e.target.value,
-                  })
-                }
+                    absence_deduction_per_day: sanitizeDecimal(e.target.value, 2),
+                  });
+                  setLatePolicyErrors((err) => ({ ...err, absence_deduction_per_day: undefined }));
+                }}
                 placeholder="e.g. 500.00"
+                className={errorInputClass(Boolean(latePolicyErrors.absence_deduction_per_day))}
               />
+              <FieldError message={latePolicyErrors.absence_deduction_per_day} />
             </div>
 
             <div className="space-y-1">
@@ -1694,14 +1787,18 @@ export default function FacultyPage() {
               <Input
                 type="number" min="0"
                 value={latePolicyForm.late_entry_threshold}
-                onChange={(e) =>
+                onChange={(e) => {
+                  const clean = sanitizeDigits(e.target.value, 3);
                   setLatePolicyForm({
                     ...latePolicyForm,
-                    late_entry_threshold: parseInt(e.target.value) || 0,
-                  })
-                }
+                    late_entry_threshold: clean === "" ? ("" as any) : parseInt(clean, 10),
+                  });
+                  setLatePolicyErrors((err) => ({ ...err, late_entry_threshold: undefined }));
+                }}
                 placeholder="e.g. 3"
+                className={errorInputClass(Boolean(latePolicyErrors.late_entry_threshold))}
               />
+              <FieldError message={latePolicyErrors.late_entry_threshold} />
             </div>
 
             <div className="flex items-center justify-between rounded-lg border border-border px-3 py-2 bg-muted/30">
@@ -1746,7 +1843,7 @@ export default function FacultyPage() {
         sessionId={selectedSessionId}
       />
 
-      <Dialog open={assignModalOpen} onOpenChange={setAssignModalOpen}>
+      <Dialog open={assignModalOpen} onOpenChange={(o) => { setAssignModalOpen(o); if (!o) setAssignErrors({}); }}>
         <DialogContent className="sm:max-w-[425px]">
           <DialogHeader>
             <DialogTitle>Assign Batch</DialogTitle>
@@ -1814,10 +1911,16 @@ export default function FacultyPage() {
               {/* Assign New Batch Selector */}
               <div className="space-y-2">
                 <label className="text-xs font-semibold uppercase tracking-wider text-muted-foreground block">
-                  Assign to Batch
+                  Assign to Batch *
                 </label>
-                <Select value={selectedBatchId} onValueChange={setSelectedBatchId}>
-                  <SelectTrigger className="w-full bg-muted/10">
+                <Select
+                  value={selectedBatchId}
+                  onValueChange={(v) => {
+                    setSelectedBatchId(v);
+                    setAssignErrors((err) => ({ ...err, batch: undefined }));
+                  }}
+                >
+                  <SelectTrigger className={errorInputClass(Boolean(assignErrors.batch), "w-full bg-muted/10")}>
                     <SelectValue
                       placeholder={batchesLoading ? "Loading batches..." : "Select a batch"}
                     />
@@ -1836,6 +1939,7 @@ export default function FacultyPage() {
                     )}
                   </SelectContent>
                 </Select>
+                <FieldError message={assignErrors.batch} />
               </div>
 
               {/* Assign New Subject Selector (Optional) */}
@@ -1873,7 +1977,7 @@ export default function FacultyPage() {
             </Button>
             <Button
               onClick={handleAssignFacultyToBatch}
-              disabled={!selectedBatchId || assignLoading}
+              disabled={assignLoading}
               className="bg-primary hover:bg-primary-dark"
             >
               {assignLoading ? "Assigning..." : "Assign"}
@@ -1882,7 +1986,7 @@ export default function FacultyPage() {
         </DialogContent>
       </Dialog>
 
-      <Sheet open={sessionDialogOpen} onOpenChange={setSessionDialogOpen}>
+      <Sheet open={sessionDialogOpen} onOpenChange={(o) => { setSessionDialogOpen(o); if (!o) setSessionErrors({}); }}>
         <SheetContent className="w-full sm:max-w-xl overflow-y-auto">
           <SheetHeader className="mb-6 mt-2">
             <SheetTitle>New Session Report</SheetTitle>
@@ -1891,15 +1995,16 @@ export default function FacultyPage() {
             {!isFaculty && (
               <div className="col-span-2 sm:col-span-1 space-y-1">
                 <Label className="text-xs font-semibold uppercase text-muted-foreground">
-                  Faculty
+                  Faculty *
                 </Label>
                 <Select
                   value={sessionReportForm.faculty_id}
-                  onValueChange={(val) =>
-                    setSessionReportForm({ ...sessionReportForm, faculty_id: val })
-                  }
+                  onValueChange={(val) => {
+                    setSessionReportForm({ ...sessionReportForm, faculty_id: val });
+                    setSessionErrors((err) => ({ ...err, faculty_id: undefined }));
+                  }}
                 >
-                  <SelectTrigger>
+                  <SelectTrigger className={errorInputClass(Boolean(sessionErrors.faculty_id))}>
                     <SelectValue placeholder="Select faculty" />
                   </SelectTrigger>
                   <SelectContent>
@@ -1910,17 +2015,19 @@ export default function FacultyPage() {
                     ))}
                   </SelectContent>
                 </Select>
+                <FieldError message={sessionErrors.faculty_id} />
               </div>
             )}
             <div className="col-span-2 sm:col-span-1 space-y-1">
-              <Label className="text-xs font-semibold uppercase text-muted-foreground">Batch</Label>
+              <Label className="text-xs font-semibold uppercase text-muted-foreground">Batch *</Label>
               <Select
                 value={sessionReportForm.batch_id}
-                onValueChange={(val) =>
-                  setSessionReportForm({ ...sessionReportForm, batch_id: val })
-                }
+                onValueChange={(val) => {
+                  setSessionReportForm({ ...sessionReportForm, batch_id: val });
+                  setSessionErrors((err) => ({ ...err, batch_id: undefined }));
+                }}
               >
-                <SelectTrigger>
+                <SelectTrigger className={errorInputClass(Boolean(sessionErrors.batch_id))}>
                   <SelectValue placeholder="Select batch" />
                 </SelectTrigger>
                 <SelectContent>
@@ -1931,18 +2038,20 @@ export default function FacultyPage() {
                   ))}
                 </SelectContent>
               </Select>
+              <FieldError message={sessionErrors.batch_id} />
             </div>
             <div className="col-span-2 sm:col-span-1 space-y-1">
               <Label className="text-xs font-semibold uppercase text-muted-foreground">
-                Subject
+                Subject *
               </Label>
               <Select
                 value={sessionReportForm.subject_id}
-                onValueChange={(val) =>
-                  setSessionReportForm({ ...sessionReportForm, subject_id: val })
-                }
+                onValueChange={(val) => {
+                  setSessionReportForm({ ...sessionReportForm, subject_id: val });
+                  setSessionErrors((err) => ({ ...err, subject_id: undefined }));
+                }}
               >
-                <SelectTrigger>
+                <SelectTrigger className={errorInputClass(Boolean(sessionErrors.subject_id))}>
                   <SelectValue placeholder="Select subject" />
                 </SelectTrigger>
                 <SelectContent>
@@ -1953,16 +2062,20 @@ export default function FacultyPage() {
                   ))}
                 </SelectContent>
               </Select>
+              <FieldError message={sessionErrors.subject_id} />
             </div>
             <div className="col-span-2 sm:col-span-1 space-y-1">
-              <Label className="text-xs font-semibold uppercase text-muted-foreground">Date</Label>
+              <Label className="text-xs font-semibold uppercase text-muted-foreground">Date *</Label>
               <Input
                 type="date"
                 value={sessionReportForm.session_date}
-                onChange={(e) =>
-                  setSessionReportForm({ ...sessionReportForm, session_date: e.target.value })
-                }
+                onChange={(e) => {
+                  setSessionReportForm({ ...sessionReportForm, session_date: e.target.value });
+                  setSessionErrors((err) => ({ ...err, session_date: undefined }));
+                }}
+                className={errorInputClass(Boolean(sessionErrors.session_date))}
               />
+              <FieldError message={sessionErrors.session_date} />
             </div>
             <div className="col-span-2 sm:col-span-1 space-y-1">
               <Label className="text-xs font-semibold uppercase text-muted-foreground">
@@ -1983,27 +2096,33 @@ export default function FacultyPage() {
             </div>
             <div className="col-span-2 sm:col-span-1 space-y-1">
               <Label className="text-xs font-semibold uppercase text-muted-foreground">
-                Start Time
+                Start Time *
               </Label>
               <Input
                 type="time"
                 value={sessionReportForm.start_time}
-                onChange={(e) =>
-                  setSessionReportForm({ ...sessionReportForm, start_time: e.target.value })
-                }
+                onChange={(e) => {
+                  setSessionReportForm({ ...sessionReportForm, start_time: e.target.value });
+                  setSessionErrors((err) => ({ ...err, start_time: undefined, end_time: undefined }));
+                }}
+                className={errorInputClass(Boolean(sessionErrors.start_time))}
               />
+              <FieldError message={sessionErrors.start_time} />
             </div>
             <div className="col-span-2 sm:col-span-1 space-y-1">
               <Label className="text-xs font-semibold uppercase text-muted-foreground">
-                End Time
+                End Time *
               </Label>
               <Input
                 type="time"
                 value={sessionReportForm.end_time}
-                onChange={(e) =>
-                  setSessionReportForm({ ...sessionReportForm, end_time: e.target.value })
-                }
+                onChange={(e) => {
+                  setSessionReportForm({ ...sessionReportForm, end_time: e.target.value });
+                  setSessionErrors((err) => ({ ...err, end_time: undefined }));
+                }}
+                className={errorInputClass(Boolean(sessionErrors.end_time))}
               />
+              <FieldError message={sessionErrors.end_time} />
             </div>
             <div className="col-span-2 space-y-1">
               <Label className="text-xs font-semibold uppercase text-muted-foreground">
@@ -2037,6 +2156,7 @@ export default function FacultyPage() {
                 Topics Covered
               </Label>
               <Input
+                maxLength={500}
                 placeholder="e.g. QuerySet, Filters"
                 value={sessionReportForm.topics_covered}
                 onChange={(e) =>
@@ -2053,19 +2173,24 @@ export default function FacultyPage() {
                 min="0"
                 max="100"
                 value={sessionReportForm.completion_percentage}
-                onChange={(e) =>
+                onChange={(e) => {
+                  const clean = sanitizeDigits(e.target.value, 3);
                   setSessionReportForm({
                     ...sessionReportForm,
-                    completion_percentage: parseInt(e.target.value) || 0,
-                  })
-                }
+                    completion_percentage: clean === "" ? ("" as any) : parseInt(clean, 10),
+                  });
+                  setSessionErrors((err) => ({ ...err, completion_percentage: undefined }));
+                }}
+                className={errorInputClass(Boolean(sessionErrors.completion_percentage))}
               />
+              <FieldError message={sessionErrors.completion_percentage} />
             </div>
             <div className="col-span-2 space-y-1">
               <Label className="text-xs font-semibold uppercase text-muted-foreground">
                 Notes/Remarks
               </Label>
               <Textarea
+                maxLength={1000}
                 placeholder="Any additional notes..."
                 value={sessionReportForm.notes}
                 onChange={(e) =>
