@@ -17,30 +17,27 @@ import {
   CreditCard,
   Building2,
   Banknote,
-  FileText,
   ExternalLink,
   Copy,
   Check,
   ShieldCheck,
-  Clock,
   Upload,
   AlertCircle,
   HelpCircle,
   ArrowRight,
 } from "lucide-react";
-import { formatCurrency, formatDate } from "@/lib/utils";
+import { formatCurrency } from "@/lib/utils";
 import { useToast } from "@/hooks/useToast";
 import { feesActions } from "@/redux/actions";
 import { API } from "@/service/api";
 
-type PaymentMethodType = "online" | "cheque" | "cash" | "finance";
+type PaymentMethodType = "online" | "cheque" | "cash";
 
 interface StudentPayRemainingFeeDialogProps {
   open: boolean;
   onClose: () => void;
   amountDue: number;
   remainingFeeOptions?: any;
-  financeNotice?: any;
   bankAccounts?: any[];
   onSuccess: () => void;
 }
@@ -50,7 +47,6 @@ export function StudentPayRemainingFeeDialog({
   onClose,
   amountDue,
   remainingFeeOptions,
-  financeNotice,
   bankAccounts = [],
   onSuccess,
 }: StudentPayRemainingFeeDialogProps) {
@@ -130,40 +126,6 @@ export function StudentPayRemainingFeeDialog({
       return;
     }
 
-    if (method === "finance") {
-      // Case 3: Finance Selection (No Immediate Payment)
-      setLoading(true);
-      dispatch({
-        type: feesActions.PAY_MY_FEES,
-        method: "POST",
-        endPoint: API.FEES.MY_FEES,
-        body: {
-          payment_type: "finance",
-        },
-        auth: true,
-        setLoading: (l: boolean) => setLoading(l),
-        getResponse: (res: any) => {
-          setLoading(false);
-          toast.success(
-            res?.message ||
-              "Finance option registered! Our admissions finance desk will assist you with loan/EMI procedures."
-          );
-          onSuccess();
-          handleDialogClose();
-        },
-        getError: (err: any) => {
-          setLoading(false);
-          const msg =
-            err?.response?.data?.message ||
-            err?.response?.data?.error ||
-            err?.message ||
-            "Failed to select finance option";
-          toast.error(msg);
-        },
-      });
-      return;
-    }
-
     // Case 2: Cheque / Cash Full Payment (multipart/form-data)
     if (!transactionRef.trim()) {
       toast.error(
@@ -232,7 +194,7 @@ export function StudentPayRemainingFeeDialog({
             </Badge>
           </div>
           <DialogDescription className="text-xs">
-            Complete your fee payment or opt for loan/EMI financing under the 15-day policy.
+            Complete your remaining fee payment online or submit offline payment proof.
           </DialogDescription>
         </DialogHeader>
 
@@ -283,30 +245,12 @@ export function StudentPayRemainingFeeDialog({
           </div>
         ) : (
           <form onSubmit={handleSubmit} className="space-y-4 py-2">
-            {/* 15-Day Policy Banner in Modal */}
-            {financeNotice && !financeNotice.is_moved_to_finance && financeNotice.days_left !== undefined && (
-              <div className="bg-amber-50/80 border border-amber-200/80 rounded-xl p-3 flex items-start gap-2.5 text-xs text-amber-900">
-                <Clock className="w-4 h-4 text-amber-600 shrink-0 mt-0.5" />
-                <div className="space-y-0.5 leading-snug">
-                  <div className="font-semibold text-amber-950 flex items-center gap-2">
-                    <span>15-Day Policy Window Active</span>
-                    <Badge className="bg-amber-100 text-amber-800 border-amber-300 text-[10px] h-4 px-1.5 font-mono">
-                      {financeNotice.days_left} day(s) left
-                    </Badge>
-                  </div>
-                  <p className="text-[11px] text-amber-900/80">
-                    Deadline: <strong>{financeNotice.deadline_date_display || formatDate(financeNotice.deadline_date)}</strong>. Pay before the deadline or select Finance Assistance below.
-                  </p>
-                </div>
-              </div>
-            )}
-
             {/* Payment Method Selector Grid */}
             <div className="space-y-2">
               <Label className="text-xs font-semibold text-foreground">
                 Select Payment Mode / Route
               </Label>
-              <div className="grid grid-cols-2 sm:grid-cols-4 gap-2">
+              <div className="grid grid-cols-3 gap-2">
                 {/* 1. Online Razorpay */}
                 <button
                   type="button"
@@ -357,23 +301,6 @@ export function StudentPayRemainingFeeDialog({
                     <div className="text-[10px] text-muted-foreground">Branch Desk Ref</div>
                   </div>
                 </button>
-
-                {/* 4. Finance */}
-                <button
-                  type="button"
-                  onClick={() => setMethod("finance")}
-                  className={`p-3 rounded-xl border text-left flex flex-col justify-between transition-all cursor-pointer ${
-                    method === "finance"
-                      ? "border-purple-600 bg-purple-50 ring-1 ring-purple-600 shadow-xs"
-                      : "border-border hover:bg-muted/40"
-                  }`}
-                >
-                  <FileText className={`w-4 h-4 ${method === "finance" ? "text-purple-600" : "text-muted-foreground"}`} />
-                  <div className="mt-2">
-                    <div className="text-xs font-semibold text-foreground">Finance</div>
-                    <div className="text-[10px] text-purple-700 font-medium">Loan / EMI Route</div>
-                  </div>
-                </button>
               </div>
             </div>
 
@@ -390,27 +317,6 @@ export function StudentPayRemainingFeeDialog({
                 <div className="pt-1 flex items-center justify-between text-xs font-medium">
                   <span className="text-blue-900">Amount Payable Now:</span>
                   <span className="font-mono text-base font-bold text-blue-950">{formatCurrency(amountDue)}</span>
-                </div>
-              </div>
-            )}
-
-            {method === "finance" && (
-              <div className="rounded-xl bg-purple-50/80 border border-purple-200/80 p-4 space-y-3 text-xs text-purple-950">
-                <div className="flex items-center gap-2 font-semibold text-purple-900">
-                  <FileText className="w-4 h-4 text-purple-600" />
-                  <span>Education Loan & EMI Financing Assistance</span>
-                </div>
-                <p className="text-purple-900/80 leading-relaxed text-[11px]">
-                  <strong>No immediate payment is required today.</strong> Selecting this route registers your preference with our accounts team, and our student loan desk will guide you through documentation (PAN, Aadhaar, Bank Statement) and zero/low-cost EMI options.
-                </p>
-                <div className="p-2.5 bg-white/80 border border-purple-200/60 rounded-lg space-y-1 text-[11px]">
-                  <div className="flex items-center gap-1.5 font-medium text-purple-900">
-                    <ShieldCheck className="w-3.5 h-3.5 text-purple-600 shrink-0" />
-                    <span>Admission & Access Uninterrupted</span>
-                  </div>
-                  <p className="text-muted-foreground text-[10px]">
-                    Your course admission status remains active while your loan application is processed.
-                  </p>
                 </div>
               </div>
             )}
@@ -516,11 +422,7 @@ export function StudentPayRemainingFeeDialog({
                 type="submit"
                 size="sm"
                 disabled={loading}
-                className={`text-xs gap-1.5 ${
-                  method === "finance"
-                    ? "bg-purple-600 hover:bg-purple-700 text-white"
-                    : "bg-primary hover:bg-primary/90 text-primary-foreground"
-                }`}
+                className="text-xs gap-1.5 bg-primary hover:bg-primary/90 text-primary-foreground"
               >
                 {loading ? (
                   "Processing..."
@@ -528,11 +430,6 @@ export function StudentPayRemainingFeeDialog({
                   <>
                     <span>Generate Razorpay Link</span>
                     <ArrowRight className="w-3.5 h-3.5" />
-                  </>
-                ) : method === "finance" ? (
-                  <>
-                    <span>Confirm Finance Assistance</span>
-                    <ShieldCheck className="w-3.5 h-3.5" />
                   </>
                 ) : (
                   <>

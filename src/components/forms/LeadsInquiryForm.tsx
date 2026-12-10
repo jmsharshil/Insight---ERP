@@ -259,7 +259,6 @@ export default function LeadsInquiryForm() {
         { key: "category", label: "Category" },
         { key: "phone_student", label: "Student Phone" },
         { key: "phone_father", label: "Father's Phone" },
-        { key: "phone_student_2", label: "Mother's Phone" },
         { key: "email", label: "Student Email" },
         { key: "email_parent", label: "Parent Email" },
         { key: "street", label: "Street Address" },
@@ -278,8 +277,6 @@ export default function LeadsInquiryForm() {
         { key: "twelfth_medium", label: "12th Medium" },
         { key: "twelfth_school", label: "12th School Name" },
         { key: "twelfth_coaching", label: "12th Coaching Institute" },
-        { key: "twelfth_percentage", label: "12th Percentage" },
-        { key: "twelfth_percentile", label: "12th Percentile" },
         { key: "reference", label: "How did you hear about us?" },
         { key: "inquiry_date", label: "Inquiry Date" },
         // { key: "location", label: "Location" },
@@ -892,10 +889,9 @@ export default function LeadsInquiryForm() {
                     </div>
                     <div className="space-y-1.5">
                       <Label className="text-xs sm:text-sm font-medium" style={{ color: T.text }}>
-                        Mother's Phone <span style={{ color: T.error }}>*</span>
+                        Mother's Phone
                       </Label>
                       <Input
-                        required
                         type="tel"
                         value={inquiryData.phone_student_2}
                         onChange={(e) => handleInquiryChange("phone_student_2", e.target.value)}
@@ -1008,30 +1004,6 @@ export default function LeadsInquiryForm() {
               {/* Academic Background */}
               <SectionCard icon={Building2} title="Past Academic Background">
                 <div className="space-y-6 sm:space-y-8">
-                  {/* Qualification */}
-                  <div className="pb-5 sm:pb-6" style={{ borderBottom: `1px solid ${T.border}` }}>
-                    <div className="max-w-xs">
-                      <Label className="text-xs sm:text-sm font-medium" style={{ color: T.text }}>
-                        Current Qualification <span style={{ color: T.error }}>*</span>
-                      </Label>
-                      <Select
-                        value={inquiryData.qualification}
-                        onValueChange={(val) => handleInquiryChange("qualification", val)}
-                      >
-                        <SelectTrigger className="h-10 sm:h-11 text-sm mt-1.5">
-                          <SelectValue />
-                        </SelectTrigger>
-                        <SelectContent>
-                          <SelectItem value="appearing_12">Appearing 12th</SelectItem>
-                          <SelectItem value="pass_12">Passed 12th</SelectItem>
-                          <SelectItem value="cseet_pass">CSEET Pass</SelectItem>
-                          <SelectItem value="graduate">Graduate</SelectItem>
-                          <SelectItem value="post_graduate">Post Graduate</SelectItem>
-                        </SelectContent>
-                      </Select>
-                    </div>
-                  </div>
-
                   {/* 10th */}
                   <div>
                     <SubSection icon={School} title="10th Standard Details" />
@@ -1205,10 +1177,9 @@ export default function LeadsInquiryForm() {
                       </div>
                       <div className="space-y-1.5">
                         <Label className="text-xs sm:text-sm font-medium" style={{ color: T.text }}>
-                          Percentage (%) <span style={{ color: T.error }}>*</span>
+                          Percentage (%)
                         </Label>
                         <Input
-                          required
                           type="number" min="0" max="100"
                           step="0.01"
                           value={inquiryData.twelfth_percentage}
@@ -1221,10 +1192,9 @@ export default function LeadsInquiryForm() {
                       </div>
                       <div className="space-y-1.5">
                         <Label className="text-xs sm:text-sm font-medium" style={{ color: T.text }}>
-                          Percentile <span style={{ color: T.error }}>*</span>
+                          Percentile
                         </Label>
                         <Input
-                          required
                           type="number" min="0" max="100"
                           step="0.01"
                           value={inquiryData.twelfth_percentile}

@@ -19,6 +19,8 @@ import {
 } from "@/components/ui/select";
 import { Button } from "@/components/ui/button";
 import { formatCurrency } from "@/lib/utils";
+import { axiosRequest } from "@/service/axiosRequest";
+import { API } from "@/service/api";
 
 interface CreateRefundDialogProps {
   open: boolean;
@@ -37,13 +39,52 @@ export function CreateRefundDialog({
   students,
   loading,
 }: CreateRefundDialogProps) {
+  const [selectedAdmissionId, setSelectedAdmissionId] = useState("");
+  const [admissionPayments, setAdmissionPayments] = useState<any[]>([]);
+  const [loadingAdmissionPayments, setLoadingAdmissionPayments] = useState(false);
   const [paymentId, setPaymentId] = useState("");
   const [amount, setAmount] = useState("");
   const [reason, setReason] = useState("");
 
-  const verifiedPayments = useMemo(() => {
-    return payments.filter((p) => p.status === "verified");
+  const isGroupedMode = useMemo(() => {
+    return payments.length > 0 && payments.some((p) => p.admission_id && !p.id);
   }, [payments]);
+
+  useEffect(() => {
+    if (!open || !isGroupedMode || !selectedAdmissionId) {
+      setAdmissionPayments([]);
+      return;
+    }
+    let cancelled = false;
+    setLoadingAdmissionPayments(true);
+    const raw = localStorage.getItem("Insight_Login_Data");
+    const token = raw ? JSON.parse(raw)?.access : "";
+    axiosRequest({
+      baseURL: import.meta.env.VITE_APP_BASE_URL,
+      method: "GET",
+      url: API.PAYMENTS.DETAIL(selectedAdmissionId),
+      headers: token ? { Authorization: `Bearer ${token}` } : undefined,
+    })
+      .then((res) => {
+        if (cancelled) return;
+        const list = res?.data?.data?.payments || [];
+        setAdmissionPayments(Array.isArray(list) ? list : []);
+      })
+      .catch(() => {
+        if (!cancelled) setAdmissionPayments([]);
+      })
+      .finally(() => {
+        if (!cancelled) setLoadingAdmissionPayments(false);
+      });
+    return () => {
+      cancelled = true;
+    };
+  }, [open, isGroupedMode, selectedAdmissionId]);
+
+  const verifiedPayments = useMemo(() => {
+    const source = isGroupedMode ? admissionPayments : payments;
+    return source.filter((p) => ["verified", "approved", "credited"].includes(p.status));
+  }, [isGroupedMode, admissionPayments, payments]);
 
   const selectedPayment = useMemo(() => {
     return verifiedPayments.find((p) => p.id === paymentId);
@@ -64,6 +105,8 @@ export function CreateRefundDialog({
 
   useEffect(() => {
     if (open) {
+      setSelectedAdmissionId("");
+      setAdmissionPayments([]);
       setPaymentId("");
       setAmount("");
       setReason("");
@@ -92,11 +135,47 @@ export function CreateRefundDialog({
         </SheetHeader>
 
         <div className="space-y-4 my-2 text-sm">
+          {isGroupedMode && (
+            <div>
+              <Label htmlFor="refund-admission">Select Admission / Student *</Label>
+              <Select
+                value={selectedAdmissionId}
+                onValueChange={(val) => {
+                  setSelectedAdmissionId(val);
+                  setPaymentId("");
+                }}
+              >
+                <SelectTrigger id="refund-admission" className="mt-1">
+                  <SelectValue placeholder="Select an admission" />
+                </SelectTrigger>
+                <SelectContent className="max-h-56 overflow-y-auto">
+                  {payments.map((adm) => (
+                    <SelectItem key={String(adm.admission_id)} value={String(adm.admission_id)}>
+                      {adm.student_name || "Unknown"} — {adm.admission_code || `#${adm.admission_id}`} (Paid: {formatCurrency(Number(adm.total_paid || 0))})
+                    </SelectItem>
+                  ))}
+                </SelectContent>
+              </Select>
+            </div>
+          )}
+
           <div>
-            <Label htmlFor="refund-payment">Select Verified Payment *</Label>
-            <Select value={paymentId} onValueChange={setPaymentId}>
+            <Label htmlFor="refund-payment">Select Verified / Approved Payment *</Label>
+            <Select
+              value={paymentId}
+              onValueChange={setPaymentId}
+              disabled={isGroupedMode && (!selectedAdmissionId || loadingAdmissionPayments)}
+            >
               <SelectTrigger id="refund-payment" className="mt-1">
-                <SelectValue placeholder="Select a payment receipt" />
+                <SelectValue
+                  placeholder={
+                    isGroupedMode && !selectedAdmissionId
+                      ? "Select an admission first"
+                      : loadingAdmissionPayments
+                        ? "Loading payments..."
+                        : "Select a payment receipt"
+                  }
+                />
               </SelectTrigger>
               <SelectContent className="max-h-56 overflow-y-auto">
                 {verifiedPayments.map((p) => {

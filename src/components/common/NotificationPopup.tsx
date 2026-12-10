@@ -8,6 +8,7 @@ import { axiosRequest } from "@/service/axiosRequest";
 import { Badge } from "@/components/ui/badge";
 import { VisuallyHidden } from '@radix-ui/react-visually-hidden';
 import { Tabs, TabsList, TabsTrigger } from "@/components/ui/tabs";
+import { resolveNotificationRoute } from "@/utils/notificationRoute";
 
 interface NotificationItem {
   id: string;
@@ -166,11 +167,25 @@ export function NotificationPopup() {
                <div className="py-8 text-center text-sm text-muted-foreground">
                  No {activeTab !== 'all' ? NOTIFICATION_TYPES.find(t => t.value === activeTab)?.label : ''} notifications
                </div>
-            ) : tabFiltered.map((notif) => (
-              <div 
+            ) : tabFiltered.map((notif) => {
+              const resolvedRoute = resolveNotificationRoute({
+                route: notif.route,
+                notificationType: notif.notification_type,
+                data: notif.data,
+              });
+              return (
+              <div
                 key={notif.id}
-                // onClick={() => handleNotificationClick(notif.route)}
-                className={`flex gap-3 p-3 rounded-lg transition-colors ${notif.route ? 'cursor-pointer hover:bg-muted/60' : 'hover:bg-muted/40'}`}
+                role={resolvedRoute ? "button" : undefined}
+                tabIndex={resolvedRoute ? 0 : undefined}
+                onClick={() => resolvedRoute && handleNotificationClick(resolvedRoute)}
+                onKeyDown={(e) => {
+                  if (resolvedRoute && (e.key === "Enter" || e.key === " ")) {
+                    e.preventDefault();
+                    handleNotificationClick(resolvedRoute);
+                  }
+                }}
+                className={`flex gap-3 p-3 rounded-lg transition-colors ${resolvedRoute ? 'cursor-pointer hover:bg-muted/60' : 'hover:bg-muted/40'}`}
               >
                 <div className="flex-shrink-0 mt-0.5">
                   <div className="w-8 h-8 rounded-full bg-muted flex items-center justify-center">
@@ -194,14 +209,24 @@ export function NotificationPopup() {
                   <p className="text-xs text-muted-foreground mt-1 leading-relaxed whitespace-normal break-words">
                     {notif.body}
                   </p>
-                  {notif.data?.is_targeted && (
-                    <Badge variant="outline" className="mt-2 text-[9px] uppercase tracking-wider bg-amber-50 text-amber-700 border-amber-200 dark:bg-amber-950 dark:text-amber-300 dark:border-amber-800 px-1.5 py-0">
-                      Targeted
-                    </Badge>
+                  {(notif.data?.is_targeted || resolvedRoute) && (
+                    <div className="flex items-center gap-2 mt-2">
+                      {resolvedRoute && (
+                        <Badge variant="secondary" className="text-[10px] px-2 py-0.5">
+                          View Details
+                        </Badge>
+                      )}
+                      {notif.data?.is_targeted && (
+                        <Badge variant="outline" className="text-[9px] uppercase tracking-wider bg-amber-50 text-amber-700 border-amber-200 dark:bg-amber-950 dark:text-amber-300 dark:border-amber-800 px-1.5 py-0">
+                          Targeted
+                        </Badge>
+                      )}
+                    </div>
                   )}
                 </div>
               </div>
-            ))}
+              );
+            })}
         </div>
 
         <div className="p-3 border-t border-border bg-muted/20 shrink-0">

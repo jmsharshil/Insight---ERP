@@ -39,6 +39,7 @@ import {
   Trash2, X, Reply
 } from "lucide-react";
 import { useCallback, useEffect, useLayoutEffect, useMemo, useRef, useState } from "react";
+import { useParams, useSearchParams } from "react-router-dom";
 import CreateChatModal from "./CreateChatModal";
 import RoomDetails from "./RoomDetails";
 
@@ -79,6 +80,9 @@ export default function ChatPage() {
   const dispatch = useAppDispatch();
 
   const { rooms, loading } = useAppSelector((state) => state.chat);
+  const { roomId: paramRoomId } = useParams<{ roomId?: string }>();
+  const [searchParams] = useSearchParams();
+  const targetRoomId = searchParams.get("roomId") || paramRoomId || "";
   const [activeId, setActiveId] = useState<string>("");
   const [messages, setMessages] = useState<Record<string, ChatMessage[]>>({});
   const [isLoadingMessages, setIsLoadingMessages] = useState(false);
@@ -122,6 +126,14 @@ export default function ChatPage() {
     !search || (c.name || "").toLowerCase().includes(search.toLowerCase()),
   );
   const active = rooms.find((c) => c.id === activeId);
+
+  // Deep-link into a specific room when navigated from a notification
+  useEffect(() => {
+    if (!targetRoomId) return;
+    if (rooms.some((r) => String(r.id) === String(targetRoomId))) {
+      setActiveId(String(targetRoomId));
+    }
+  }, [targetRoomId, rooms]);
   const msgs = activeId ? (messages[activeId] || []) : [];
 
   // ── Reset details view and targeted state when switching chats ─────────────

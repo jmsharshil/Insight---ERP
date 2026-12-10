@@ -55,8 +55,9 @@ export interface StudentDetail extends RealStudent {
   doc_twelfth_marksheet: string | null;
   doc_category_cert: string | null;
   doc_graduation_cert: string | null;
+  doc_pan_card?: string | null;
   notes: string;
-  admission: number;
+  admission: any;
   user: string;
   batch: string | null;
   branch: { id: string; name: string; city: string };
@@ -65,6 +66,8 @@ export interface StudentDetail extends RealStudent {
   parent_links: any[];
   batch_history: any[];
   inventory_issues: any[];
+  issued_items?: any[];
+  fees?: any[];
   id_card: {
     id: string; qr_data: string; qr_image: string; card_image: string;
     is_active: boolean; generated_at: string; regenerated_at: string | null;

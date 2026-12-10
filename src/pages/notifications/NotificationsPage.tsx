@@ -1,11 +1,11 @@
 import { useMemo, useEffect, useCallback, useState } from "react";
+import { useNavigate } from "react-router-dom";
 import { motion, AnimatePresence } from "framer-motion";
 import { Bell, BellOff, CheckCheck, Loader2, ChevronLeft, ChevronRight } from "lucide-react";
-import { useNavigate } from "react-router-dom";
 import { useDispatch, useSelector } from "react-redux";
 import { AppDispatch, RootState } from "@/store";
 import { notificationActions } from "@/redux/actions";
-import { setNotifications, setNotificationsLoading, markAllAsRead, markAsRead, AppNotification } from "@/redux/slices/notificationsSlice";
+import { setNotifications, setNotificationsLoading, markAllAsRead, AppNotification } from "@/redux/slices/notificationsSlice";
 import PageHeader from "@/components/layout/PageHeader";
 import EmptyState from "@/components/common/EmptyState";
 import { NotificationsSkeleton } from "@/components/common/Skeletons";
@@ -14,6 +14,7 @@ import { Badge } from "@/components/ui/badge";
 import { Tabs, TabsList, TabsTrigger } from "@/components/ui/tabs";
 import { useToast } from "@/hooks/useToast";
 import { useUI } from "@/hooks/useUI";
+import { resolveNotificationRoute } from "@/utils/notificationRoute";
 
 function relative(ts: string) {
   const diff = Date.now() - new Date(ts).getTime();
@@ -57,16 +58,18 @@ const NOTIFICATION_TYPES = [
 export default function NotificationsPage() {
   const { notifications, loading } = useSelector((state: RootState) => state.notifications);
   const { setPageTitle } = useUI();
-  const [filter, setFilter] = useState<"all" | "unread" | "high">("all");
+  const [readTab, setReadTab] = useState<"unread" | "read">("unread");
+  const [activeTab, setActiveTab] = useState("all");
   const [page, setPage] = useState(1);
   const [hasNext, setHasNext] = useState(false);
   const [hasPrev, setHasPrev] = useState(false);
-  const navigate = useNavigate();
+  const [markingAll, setMarkingAll] = useState(false);
   const toast = useToast();
   const dispatch = useDispatch<AppDispatch>();
+  const navigate = useNavigate();
 
-  const fetchNotifications = useCallback((currentPage: number, typeFilter: string) => {
-    let endPoint = `/api/auth/notifications/?page=${currentPage}`;
+  const fetchNotifications = useCallback((currentPage: number, typeFilter: string, statusFilter: "unread" | "read") => {
+    let endPoint = `/api/auth/notifications/?page=${currentPage}&is_read=${statusFilter === "read" ? "true" : "false"}`;
     if (typeFilter !== "all") {
       endPoint += `&notification_type=${typeFilter}&type=${typeFilter}`;
     }
@@ -95,7 +98,12 @@ export default function NotificationsPage() {
           isRead: n.is_read,
           priority: n.data?.priority || "normal",
           notificationType: n.notification_type || "system",
-          actionUrl: n.data?.url || (n.route === "lead_transferred" ? "/crm?tab=leads" : undefined),
+          actionUrl:
+            resolveNotificationRoute({
+              route: n.route,
+              notificationType: n.notification_type || "system",
+              data: n.data,
+            }) ?? undefined,
           data: n.data
         }));
         dispatch(setNotifications(mapped));
@@ -112,15 +120,15 @@ export default function NotificationsPage() {
     setPageTitle("Notifications"); // Set header name
   }, [setPageTitle]);
 
-  const [activeTab, setActiveTab] = useState("all");
-
   useEffect(() => {
-    fetchNotifications(page, activeTab);
-  }, [fetchNotifications, page, activeTab]);
+    fetchNotifications(page, activeTab, readTab);
+  }, [fetchNotifications, page, activeTab, readTab]);
 
-  const filtered = useMemo(() => notifications.filter(n =>
-    filter === "all" ? true : filter === "unread" ? !n.isRead : n.priority === "high",
-  ), [notifications, filter]);
+  const filtered = useMemo(() => notifications.filter((n) =>
+    readTab === "unread" ? !n.isRead : n.isRead
+  ), [notifications, readTab]);
+
+  const unreadCount = useMemo(() => notifications.filter((n) => !n.isRead).length, [notifications]);
 
   const groups = groupByDay(filtered);
 
@@ -130,14 +138,18 @@ export default function NotificationsPage() {
       method: "PATCH",
       endPoint: `/api/auth/notifications/`,
       auth: true,
+      setLoading: setMarkingAll,
       getResponse: (res: any) => {
-        if (res?.success) {
+        if (res?.success !== false) {
           dispatch(markAllAsRead());
-          // Optional: You can silence the toast here since it's automatic, 
-          // but we'll keep it as requested to show the message.
-          toast.success(res.message || "All notifications marked as read.");
+          if (page !== 1) {
+            setPage(1);
+          } else if (hasNext) {
+            fetchNotifications(1, activeTab, readTab);
+          }
+          toast.success(res?.message || "All notifications marked as read.");
         } else {
-          toast.error("Failed to mark notifications as read.");
+          toast.error(res?.message || "Failed to mark notifications as read.");
         }
       },
       getError: (err: any) => {
@@ -145,24 +157,60 @@ export default function NotificationsPage() {
         toast.error(msg);
       }
     });
-  }, [dispatch, toast]);
+  }, [dispatch, toast, page, hasNext, fetchNotifications, activeTab, readTab]);
 
-  // Automatically mark all as read after 3 seconds of viewing
-  useEffect(() => {
-    if (!loading && notifications.some(n => !n.isRead)) {
-      const timer = setTimeout(() => {
-        handleMarkAll();
-      }, 1500);
-      return () => clearTimeout(timer);
-    }
-  }, [loading, notifications, handleMarkAll]);
+  const activeTypeLabel = activeTab !== "all" ? NOTIFICATION_TYPES.find((t) => t.value === activeTab)?.label : "";
 
   return (
     <div className="mx-auto pb-10">
       <PageHeader
         title="Notifications"
-        subtitle={loading ? "Loading..." : `${notifications.filter(n => !n.isRead).length} unread`}
+        subtitle={
+          loading
+            ? "Loading..."
+            : readTab === "unread"
+              ? `${unreadCount} unread`
+              : `${filtered.length} read`
+        }
+        actions={
+          readTab === "unread" ? (
+            <Button
+              variant="default"
+              size="sm"
+              onClick={handleMarkAll}
+              disabled={markingAll || loading || unreadCount === 0}
+              className="gap-2"
+            >
+              {markingAll ? <Loader2 className="w-4 h-4 animate-spin" /> : <CheckCheck className="w-4 h-4" />}
+              Mark All as Read
+            </Button>
+          ) : undefined
+        }
       />
+
+      <Tabs
+        value={readTab}
+        onValueChange={(v) => {
+          setReadTab(v as "unread" | "read");
+          setPage(1);
+        }}
+        activationMode="manual"
+        className="w-full mt-5"
+      >
+        <TabsList className="grid w-full max-w-md grid-cols-2">
+          <TabsTrigger value="unread" className="gap-2">
+            <span>Unread Notifications</span>
+            {readTab === "unread" && !loading && unreadCount > 0 && (
+              <Badge variant="secondary" className="px-1.5 py-0 h-5 min-w-[20px] text-[10px]">
+                {unreadCount}
+              </Badge>
+            )}
+          </TabsTrigger>
+          <TabsTrigger value="read" className="gap-2">
+            <span>Read Notifications</span>
+          </TabsTrigger>
+        </TabsList>
+      </Tabs>
 
       <Tabs
         value={activeTab}
@@ -171,7 +219,7 @@ export default function NotificationsPage() {
           setPage(1);
         }}
         activationMode="manual"
-        className="w-full mt-5 mb-6"
+        className="w-full mt-4 mb-6"
       >
         <div className="bg-card rounded-lg border border-border p-1.5">
           <TabsList className="bg-transparent flex flex-wrap gap-1 justify-start h-auto w-full p-0">
@@ -194,7 +242,11 @@ export default function NotificationsPage() {
         </div>
       ) : filtered.length === 0 ? (
         <div className="py-10">
-          <EmptyState icon={BellOff} title="You're all caught up! 🎉" description={`No ${activeTab !== 'all' ? NOTIFICATION_TYPES.find(t => t.value === activeTab)?.label : ''} notifications to show.`} />
+          <EmptyState
+            icon={BellOff}
+            title={readTab === "unread" ? "You're all caught up! 🎉" : "No read notifications"}
+            description={`No ${readTab} ${activeTypeLabel ? `${activeTypeLabel} ` : ""}notifications to show.`}
+          />
         </div>
       ) : (
         <div className="space-y-6">
@@ -233,11 +285,15 @@ export default function NotificationsPage() {
                           {(n.actionUrl || n.priority === "high") && (
                             <div className="flex items-center gap-2 mt-3">
                               {n.actionUrl && (
-                                <a href={n.actionUrl} className="inline-flex items-center">
+                                <button
+                                  type="button"
+                                  onClick={() => navigate(n.actionUrl!)}
+                                  className="inline-flex items-center"
+                                >
                                   <Badge variant="secondary" className="text-[10px] px-2 py-0.5 hover:bg-primary hover:text-primary-foreground transition-colors cursor-pointer">
                                     View Details
                                   </Badge>
-                                </a>
+                                </button>
                               )}
                               {n.priority === "high" && <Badge variant="outline" className="text-[10px] px-2 py-0.5 border-warning text-warning">Important</Badge>}
                             </div>

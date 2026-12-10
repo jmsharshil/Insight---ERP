@@ -79,6 +79,7 @@ export const API = {
   STUDENTS: {
     LIST: "/api/v1/students/",
     GET: (id: string | number) => `/api/v1/students/${id}/`,
+    UPDATE: (id: string | number) => `/api/v1/students/${id}/`,
   },
 
   /** Courses endpoints */
@@ -335,6 +336,7 @@ BATCHES: {
   },
   PAYMENTS: {
     LIST: "/api/v1/payments/",
+    DETAIL: (admissionId: string | number) => `/api/v1/payments/${admissionId}/`,
     RECORD: "/api/v1/payments/",
     VERIFY: (id: string | number) => `/api/v1/payments/${id}/verify/`,
   },
@@ -428,6 +430,48 @@ BATCHES: {
     ODOMETER_READING_REJECT: (id: string | number) => `/api/v1/sales/odometer-readings/${id}/reject/`,
     ODOMETER_MONTHLY_APPROVE: "/api/v1/sales/odometer/monthly/approve/",
     ODOMETER_MONTHLY_REJECT: "/api/v1/sales/odometer/monthly/reject/",
+    ATTENDANCE_APPROVALS: "/api/v1/sales/attendance-approvals/",
+    ATTENDANCE_APPROVAL_APPROVE: (id: string | number) => `/api/v1/sales/attendance-approvals/${id}/approve/`,
+    ATTENDANCE_APPROVAL_REJECT: (id: string | number) => `/api/v1/sales/attendance-approvals/${id}/reject/`,
+  },
+
+  /** SchoFee Education Loan Integration endpoints */
+  FINANCE: {
+    COURSES: "/api/v1/finance/courses/",
+    BANKS: "/api/v1/finance/banks/",
+    STUDENTS: "/api/v1/finance/students/",
+    LOANS: "/api/v1/finance/loans/",
+    APPLICATION_DETAIL: (pk: string | number) => `/api/v1/finance/applications/${pk}/`,
+    CONSENTS: (pk: string | number) => `/api/v1/finance/applications/${pk}/consents/`,
+    REQUIRED_ACTIONS: (pk: string | number) => `/api/v1/finance/applications/${pk}/required-actions/`,
+    PARTICIPANT_OTP_SEND: (pk: string | number, participantId: string) =>
+      `/api/v1/finance/applications/${pk}/participants/${participantId}/otp/send/`,
+    PARTICIPANT_OTP_VERIFY: (pk: string | number, participantId: string) =>
+      `/api/v1/finance/applications/${pk}/participants/${participantId}/otp/verify/`,
+    CREDIT_REPORT: (pk: string | number) => `/api/v1/finance/applications/${pk}/credit-report/`,
+    CREDIT_REPORT_OTP_RESEND: (pk: string | number) =>
+      `/api/v1/finance/applications/${pk}/credit-report/otp/resend/`,
+    CREDIT_REPORT_OTP_VERIFY: (pk: string | number) =>
+      `/api/v1/finance/applications/${pk}/credit-report/otp/verify/`,
+    BANK_STATEMENTS: (pk: string | number) => `/api/v1/finance/applications/${pk}/bank-statements/`,
+    BANK_STATEMENTS_VALIDATE: (pk: string | number) =>
+      `/api/v1/finance/applications/${pk}/bank-statements/validate/`,
+    BANKING_REPORT: (pk: string | number) => `/api/v1/finance/applications/${pk}/banking-report/`,
+    BANK_STATEMENT_DELETE: (pk: string | number, documentId: string) =>
+      `/api/v1/finance/applications/${pk}/bank-statements/${documentId}/delete/`,
+    BANK_STATEMENT_REUPLOAD: (pk: string | number, documentId: string) =>
+      `/api/v1/finance/applications/${pk}/bank-statements/${documentId}/reupload/`,
+    REPORTS: (pk: string | number) => `/api/v1/finance/applications/${pk}/reports/`,
+    LOAN_360: (pk: string | number) => `/api/v1/finance/applications/${pk}/loan360/`,
+    CAM_READY: (pk: string | number) => `/api/v1/finance/applications/${pk}/camready/`,
+    OFFER_EVALUATIONS: (pk: string | number) =>
+      `/api/v1/finance/applications/${pk}/offer-evaluations/`,
+    OFFERS: (pk: string | number) => `/api/v1/finance/applications/${pk}/offers/`,
+    NBFC_PAY_PROCESSING_FEE: (pk: string | number, nbfcId: string) =>
+      `/api/v1/finance/applications/${pk}/nbfc/${nbfcId}/payprocessingfee/`,
+    SUBMIT: (pk: string | number) => `/api/v1/finance/applications/${pk}/submit/`,
+    SUBMISSION_STATUS: (pk: string | number, submissionId: string) =>
+      `/api/v1/finance/applications/${pk}/submissions/${submissionId}/`,
   },
 
   /** SchoFee Finance endpoints */

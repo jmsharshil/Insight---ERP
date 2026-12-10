@@ -153,6 +153,34 @@ export function ViewFeeStructureDialog({
                     </span>
                   </div>
                 )}
+                {structure.after_24_hours_till_15_days_amount !== null &&
+                  structure.after_24_hours_till_15_days_amount !== undefined &&
+                  structure.after_24_hours_till_15_days_amount !== "" && (
+                    <div className="flex justify-between items-center pb-1.5 border-b border-border/50">
+                      <span className="text-muted-foreground font-medium">
+                        After 24 Hours Till 15 Days Amount
+                      </span>
+                      <span className="font-semibold">
+                        {formatCurrency(Number(structure.after_24_hours_till_15_days_amount))}
+                      </span>
+                    </div>
+                  )}
+                {[1, 2, 3, 4].map((num) => {
+                  const val = (structure as any)[`installment_${num}_amount`];
+                  if (val === null || val === undefined || val === "") return null;
+                  const ord = num === 1 ? "1st" : num === 2 ? "2nd" : num === 3 ? "3rd" : "4th";
+                  return (
+                    <div
+                      key={num}
+                      className="flex justify-between items-center pb-1.5 border-b border-border/50"
+                    >
+                      <span className="text-muted-foreground font-medium">
+                        {ord} Installment Amount
+                      </span>
+                      <span className="font-semibold">{formatCurrency(Number(val))}</span>
+                    </div>
+                  );
+                })}
               </>
             );
           })()}

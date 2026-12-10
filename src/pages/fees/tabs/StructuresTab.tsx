@@ -199,6 +199,37 @@ export default function StructuresTab({
                         </span>
                       </div>
                     )}
+                    {fs.after_24_hours_till_15_days_amount !== null &&
+                      fs.after_24_hours_till_15_days_amount !== undefined &&
+                      fs.after_24_hours_till_15_days_amount !== "" && (
+                        <div className="flex justify-between items-center text-xs">
+                          <span className="text-muted-foreground">After 24 Hrs – 15 Days</span>
+                          <span className="font-medium text-card-foreground">
+                            {formatCurrency(Number(fs.after_24_hours_till_15_days_amount))}
+                          </span>
+                        </div>
+                      )}
+                    {(() => {
+                      const activeInstallments = [1, 2, 3, 4].filter((num) => {
+                        const val = (fs as any)[`installment_${num}_amount`];
+                        return val !== null && val !== undefined && val !== "";
+                      });
+                      if (activeInstallments.length === 0) return null;
+                      return (
+                        <div className="grid grid-cols-2 gap-2 text-xs bg-muted/40 p-2 rounded-lg border border-border/50">
+                          {activeInstallments.map((num) => (
+                            <div key={num}>
+                              <span className="text-muted-foreground block text-[10px]">
+                                Installment {num}
+                              </span>
+                              <span className="font-semibold text-card-foreground">
+                                {formatCurrency(Number((fs as any)[`installment_${num}_amount`]))}
+                              </span>
+                            </div>
+                          ))}
+                        </div>
+                      );
+                    })()}
                     <div className="flex justify-between items-center border-t border-dashed pt-2">
                       <span className="text-xs font-bold text-card-foreground">
                         {isCsExecutive || isCsProfessional || hasAnyModule

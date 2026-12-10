@@ -167,12 +167,12 @@ export default function AdmissionsTab() {
         }
         if (r.payment_type === "finance") {
           return (
-            <Badge variant="outline" className="border-blue-400 bg-blue-50 text-blue-800 text-[10px] px-1.5 py-0 font-medium">
-              Finance
+            <Badge variant="outline" className="border-indigo-400 bg-indigo-50 text-indigo-800 text-[10px] px-1.5 py-0 font-medium">
+              Finance Loan
             </Badge>
           );
         }
-        return <span className="text-xs capitalize">{r.payment_type}</span>;
+        return <span className="text-xs capitalize">{r.payment_type.replace(/_/g, " ")}</span>;
       },
     },
     { key: "status", header: "Status", exportValue: (r) => r.status_display || r.status || "", render: (r) => <span className="inline-flex items-center px-2 py-0.5 rounded text-xs font-medium bg-muted text-muted-foreground capitalize">{r.status_display || r.status || "—"}</span> },

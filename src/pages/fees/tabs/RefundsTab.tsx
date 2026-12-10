@@ -145,17 +145,20 @@ function RefundsTable({
       key: "student",
       header: "Student",
       render: (r) => {
-        // Find the payment
+        if (r.student_name) return r.student_name;
         const payment = payments.find((p) => p.id === r.payment);
         if (!payment) return "—";
         const student = students.find((s) => s.id === payment.student);
-        return student ? student.full_name : "—";
+        return student ? student.full_name : payment.student_name || "—";
       },
     },
     {
       key: "payment",
       header: "Payment Receipt #",
       render: (r) => {
+        if (r.receipt_number) {
+          return <span className="font-mono text-xs font-medium">{r.receipt_number}</span>;
+        }
         const payment = payments.find((p) => p.id === r.payment);
         return payment ? (
           <span className="font-mono text-xs font-medium">{payment.receipt_number || "—"}</span>

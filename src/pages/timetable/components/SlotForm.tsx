@@ -2,7 +2,7 @@ import { useEffect, useState } from "react";
 import { useForm, Controller } from "react-hook-form";
 import { z } from "zod";
 import { zodResolver } from "@hookform/resolvers/zod";
-import { Info, Lock, Check, ChevronsUpDown } from "lucide-react";
+import { Info, Lock, Check, ChevronsUpDown, X } from "lucide-react";
 
 import { cn } from "@/lib/utils";
 import { Button } from "@/components/ui/button";
@@ -192,6 +192,18 @@ interface SlotFormProps {
   onSubmit:       (payload: Record<string, any>, values: SlotFormValues) => void;
   onCancel:       () => void;
   isEdit?:        boolean;
+}
+
+// ─── Reusable Field ──────────────────────────────────────────────────────────
+
+function Field({ label, required, error, children }: { label: string; required?: boolean; error?: string; children: React.ReactNode }) {
+  return (
+    <div className="flex flex-col gap-1">
+      <Label className="text-xs text-muted-foreground">{label}{required && <span className="text-red-500 ml-0.5">*</span>}</Label>
+      {children}
+      {error && <span className="text-xs text-red-500">{error}</span>}
+    </div>
+  );
 }
 
 // ─── Component ────────────────────────────────────────────────────────────────
@@ -468,34 +480,110 @@ export default function SlotForm({
     </div>
   );
 
-  // ─── Reusable Field ────────────────────────────────────────────────────────
-  const Field = ({ label, required, error, children }: { label: string; required?: boolean; error?: string; children: React.ReactNode }) => (
-    <div className="flex flex-col gap-1">
-      <Label className="text-xs text-muted-foreground">{label}{required && <span className="text-red-500 ml-0.5">*</span>}</Label>
-      {children}
-      {error && <span className="text-xs text-red-500">{error}</span>}
-    </div>
-  );
+  const renderExaminersField = (required = true) => (
+    <Field label="Exam Supervisors" required={required} error={errors.examiners?.message}>
+      <Controller
+        name="examiners"
+        control={control}
+        render={({ field }) => {
+          const selectedIds = csvToArray(field.value);
+          const allKnownExaminers = [...filteredExaminersList, ...activeExaminers];
 
-  const ExaminersField = ({ required = true }: { required?: boolean }) => (
-    <Field label="Supervisor" required={required} error={errors.examiners?.message}>
-      <Controller name="examiners" control={control} render={({ field }) => (
-        <Select value={field.value || ""} onValueChange={field.onChange}>
-          <SelectTrigger className="w-full text-sm">
-            <SelectValue placeholder="Select supervisor..." />
-          </SelectTrigger>
-          <SelectContent className="max-h-[250px]">
-            {filteredExaminersList.map((fac) => {
-              const label = fac.name || fac.full_name || fac.username || fac.email || `Supervisor (${fac.id})`;
-              return (
-                <SelectItem key={String(fac.id)} value={String(fac.id)}>
-                  {label} {fac.employee_id ? `(${fac.employee_id})` : ""}
-                </SelectItem>
-              );
-            })}
-          </SelectContent>
-        </Select>
-      )} />
+          const toggleSupervisor = (id: string) => {
+            const exists = selectedIds.includes(id);
+            const nextIds = exists
+              ? selectedIds.filter((s) => s !== id)
+              : [...selectedIds, id];
+            field.onChange(nextIds.join(", "));
+          };
+
+          return (
+            <Popover modal={true}>
+              <PopoverTrigger asChild>
+                <Button
+                  type="button"
+                  variant="outline"
+                  role="combobox"
+                  className="w-full justify-between font-normal text-sm min-h-[36px] h-auto px-2.5 py-1.5"
+                >
+                  {selectedIds.length > 0 ? (
+                    <div className="flex flex-wrap gap-1.5 text-left">
+                      {selectedIds.map((id) => {
+                        const sup = allKnownExaminers.find((e) => String(e.id) === String(id));
+                        const label = sup
+                          ? `${sup.name || sup.full_name || sup.username || sup.email || id}${sup.employee_id ? ` (${sup.employee_id})` : ""}`
+                          : id;
+                        return (
+                          <Badge
+                            key={id}
+                            variant="secondary"
+                            className="text-xs font-medium bg-primary/10 text-primary hover:bg-primary/15 flex items-center gap-1 pr-1"
+                          >
+                            <span>{label}</span>
+                            <span
+                              role="button"
+                              tabIndex={0}
+                              onClick={(e) => {
+                                e.stopPropagation();
+                                toggleSupervisor(id);
+                              }}
+                              onKeyDown={(e) => {
+                                if (e.key === "Enter" || e.key === " ") {
+                                  e.preventDefault();
+                                  e.stopPropagation();
+                                  toggleSupervisor(id);
+                                }
+                              }}
+                              className="rounded-full p-0.5 hover:bg-primary/20 cursor-pointer"
+                              aria-label={`Remove ${label}`}
+                            >
+                              <X className="w-3 h-3" />
+                            </span>
+                          </Badge>
+                        );
+                      })}
+                    </div>
+                  ) : (
+                    <span className="text-muted-foreground">Select exam supervisors...</span>
+                  )}
+                  <ChevronsUpDown className="ml-2 h-4 w-4 shrink-0 opacity-50" />
+                </Button>
+              </PopoverTrigger>
+              <PopoverContent className="w-[360px] p-0" align="start">
+                <Command>
+                  <CommandInput placeholder="Search exam supervisors..." />
+                  <CommandList className="max-h-[220px] overflow-y-auto">
+                    <CommandEmpty>No exam supervisors found.</CommandEmpty>
+                    <CommandGroup>
+                      {filteredExaminersList.map((fac) => {
+                        const facId = String(fac.id);
+                        const label = fac.name || fac.full_name || fac.username || fac.email || `Supervisor (${facId})`;
+                        const displayLabel = `${label}${fac.employee_id ? ` (${fac.employee_id})` : ""}`;
+                        const isSelected = selectedIds.includes(facId);
+                        return (
+                          <CommandItem
+                            key={facId}
+                            value={displayLabel}
+                            onSelect={() => toggleSupervisor(facId)}
+                          >
+                            <Check
+                              className={cn(
+                                "mr-2 h-4 w-4 shrink-0",
+                                isSelected ? "opacity-100" : "opacity-0"
+                              )}
+                            />
+                            <span>{displayLabel}</span>
+                          </CommandItem>
+                        );
+                      })}
+                    </CommandGroup>
+                  </CommandList>
+                </Command>
+              </PopoverContent>
+            </Popover>
+          );
+        }}
+      />
     </Field>
   );
 
@@ -754,7 +842,7 @@ export default function SlotForm({
       )}
 
       {/* ── Examiners (For Practice Session) ───────────────────────────────── */}
-      {needsExaminers && !needsExam && !customExamOpt && <ExaminersField />}
+      {needsExaminers && !needsExam && !customExamOpt && renderExaminersField()}
 
 
 
@@ -765,7 +853,7 @@ export default function SlotForm({
             Exam Details {customExamOpt && <span className="font-normal normal-case text-[#8E24AA]/60">(optional for custom)</span>}
           </div>
           <div className="grid grid-cols-1 sm:grid-cols-2 gap-4">
-            {needsExaminers && <ExaminersField required={needsExam || !!watch("exam_title")} />}
+            {needsExaminers && renderExaminersField(needsExam || !!watch("exam_title"))}
             {needsPaperCheck && <PaperCheckersField required={needsExam || !!watch("exam_title")} />}
             <Field label="Exam Title" required={needsExam} error={errors.exam_title?.message}>
               <Input {...register("exam_title")} placeholder="e.g. Company Law — Ch 1 & 2 Test" className="h-9 text-sm" />

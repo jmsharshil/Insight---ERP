@@ -393,7 +393,9 @@ export default function StudentAdmissionDetailedPage() {
                   ? "Token Plan"
                   : admission.payment_type === "full_payment"
                     ? "Full Payment"
-                    : "Finance"}
+                    : admission.payment_type === "finance"
+                      ? "SchoFee Education Loan"
+                      : admission.payment_type?.replace(/_/g, " ")}
               </Badge>
             )}
           </div>
@@ -843,8 +845,8 @@ export default function StudentAdmissionDetailedPage() {
                             : admission.payment_type === "full_payment"
                               ? "Full Payment"
                               : admission.payment_type === "finance"
-                                ? "Finance Assistance"
-                                : admission.payment_type || "Standard"}
+                                ? "SchoFee Education Loan"
+                                : admission.payment_type?.replace(/_/g, " ") || "Standard"}
                         </Badge>
                         {admission.payment_type === "token" && admission.payment_mode && (
                           <Badge variant="secondary" className="text-[10px] uppercase font-mono">
@@ -890,7 +892,7 @@ export default function StudentAdmissionDetailedPage() {
                       {admission.terms_note ||
                         admission.fee_terms_note ||
                         admission.token_payment_terms_note ||
-                        `In 15 days you have to pay remaining fees (${formatCurrency(Number(admission.remaining_fees || 0))}) otherwise it will be considered as Installment/Finance.`}
+                        `In 15 days you have to pay remaining fees (${formatCurrency(Number(admission.remaining_fees || 0))}) as per the institute fee policy.`}
                     </p>
                   </div>
                 )}

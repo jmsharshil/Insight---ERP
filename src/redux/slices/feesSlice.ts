@@ -20,6 +20,11 @@ export interface FeesStructure {
   institute_fees_module_4?: string | number;
   institute_fees_module_5?: string | number;
   token_amount?: string | number;
+  after_24_hours_till_15_days_amount?: string | number | null;
+  installment_1_amount?: string | number | null;
+  installment_2_amount?: string | number | null;
+  installment_3_amount?: string | number | null;
+  installment_4_amount?: string | number | null;
   syllabus?: string | number | null;
   syllabus_name?: string | null;
   modules_count?: number;

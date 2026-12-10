@@ -20,14 +20,15 @@ import RegisterTab from "./tabs/RegisterTab";
 import EmployeeRegisterTab from "./tabs/EmployeeRegisterTab";
 import EmployeePersonalHistoryTab from "./tabs/EmployeePersonalHistoryTab";
 import StudentPersonalHistoryTab from "./tabs/StudentPersonalHistoryTab";
-
+import SelfieAttendanceRequestsTab from "./tabs/SelfieAttendanceRequestsTab";
+ 
 export default function AttendancePage() {
   const dispatch = useDispatch();
   const { setPageTitle } = useUI();
   const { user } = useAuth();
   const toast = useToast();
   const location = useLocation();
-  
+ 
   const [scanLoading, setScanLoading] = useState<"check_in" | "check_out" | null>(null);
   const [dropdowns, setDropdowns] = useState<any>({
     branches: [],
@@ -37,15 +38,15 @@ export default function AttendancePage() {
     students: [],
     faculty: [],
   });
-
+ 
   useEffect(() => {
     setPageTitle("Attendance");
   }, [setPageTitle]);
-
+ 
   useEffect(() => {
     const isBranchManager = user && user.role === "branch_manager" && user.branch;
     const branchQuery = isBranchManager ? `?branch_id=${user.branch}` : "";
-
+ 
     // 1. Fetch common dropdowns
     dispatch({
       type: dropdownActions.GET_DROPDOWN,
@@ -62,7 +63,7 @@ export default function AttendancePage() {
         }
       },
     });
-
+ 
   //   // 2. Fetch students for dropdowns
   //   dispatch({
   //     type: dropdownActions.GET_DROPDOWN,
@@ -83,7 +84,7 @@ export default function AttendancePage() {
   //       }
   //     },
   //   });
-
+ 
   //   // 3. Fetch faculty for dropdowns
   //   dispatch({
   //     type: dropdownActions.GET_DROPDOWN,
@@ -106,7 +107,7 @@ export default function AttendancePage() {
   //     },
   //   });
   }, [dispatch, user]);
-
+ 
   const isParentOrStudent = user?.role === "parents" || user?.role === "student";
   const isFaculty = user?.role === "faculty";
   const isExamSupervisor = user?.role === "exam_supervisor" || user?.role === "paper_checker";
@@ -121,22 +122,23 @@ export default function AttendancePage() {
     "front_desk"
   ].includes(user.role);
   const showViolations = user?.role === "super_admin" || user?.role === "branch_manager" || user?.role === "admin_senior_executive" || user?.role === "admin_executive";
-
+ 
   const hideMainTabs = isFaculty || isExamSupervisor || isSecurityOrHouseKeeping || isRestrictedRole;
-
+ 
   const isEmployee = user && !isParentOrStudent;
   const isAdmin = user && ["super_admin", "admin", "branch_manager"].includes(user.role);
   const isEmployeeHistoryRole = user && !["super_admin", "student", "parents", "paper_checker"].includes(user.role);
   const defaultTab = isParentOrStudent ? "students" : hideMainTabs ? "my_history" : "dashboard";
-  
+ 
   const [activeTab, setActiveTab] = useState<string>(location.state?.tab || defaultTab);
-
+  const [staffSubTab, setStaffSubTab] = useState<string>("attendance");
+ 
   useEffect(() => {
     if (!location.state?.tab) {
       setActiveTab(defaultTab);
     }
   }, [defaultTab, location.state?.tab]);
-
+ 
   const handleScan = (type: "check_in" | "check_out") => {
     setScanLoading(type);
     dispatch({
@@ -155,7 +157,7 @@ export default function AttendancePage() {
       },
     } as any);
   };
-
+ 
   return (
     <div className="space-y-4">
       <div className="flex flex-col sm:flex-row justify-between items-start sm:items-center gap-4">
@@ -165,16 +167,16 @@ export default function AttendancePage() {
         </div>
         {/* {isEmployee && (
           <div className="flex gap-2">
-            <Button 
-              onClick={() => handleScan("check_in")} 
+            <Button
+              onClick={() => handleScan("check_in")}
               disabled={scanLoading !== null}
               className="bg-green-600 hover:bg-green-700 text-white"
             >
               <LogIn className="w-4 h-4 mr-2" />
               {scanLoading === "check_in" ? "Checking In..." : "Check In"}
             </Button>
-            <Button 
-              onClick={() => handleScan("check_out")} 
+            <Button
+              onClick={() => handleScan("check_out")}
               dis abled={scanLoading !== null}
               variant="destructive"
             >
@@ -184,7 +186,7 @@ export default function AttendancePage() {
           </div>
         )} */}
       </div>
-
+ 
       <Tabs value={activeTab} onValueChange={setActiveTab} className="mt-2">
         <TabsList className="">
           {!isParentOrStudent && !hideMainTabs && <TabsTrigger value="dashboard">Dashboard</TabsTrigger>}
@@ -196,39 +198,39 @@ export default function AttendancePage() {
           {!hideMainTabs && <TabsTrigger value="students">Students</TabsTrigger>}
           {!isParentOrStudent && !hideMainTabs && <TabsTrigger value="analytics">Analytics</TabsTrigger>}
           {/* {!isParentOrStudent && !hideMainTabs && <TabsTrigger value="defaulters">Defaulters</TabsTrigger>} */}
-          {/* {showViolations && <TabsTrigger value="violations">Violations</TabsTrigger>} */}
+          {showViolations && <TabsTrigger value="violations">Violations</TabsTrigger>}
         </TabsList>
-
+ 
         {!isParentOrStudent && !hideMainTabs && (
           <TabsContent value="dashboard" className="mt-4">
             <DashboardTab dropdowns={dropdowns} />
           </TabsContent>
         )}
-
+ 
         {!hideMainTabs && (
           <TabsContent value="students" className="mt-4">
             <StudentsAttendanceTab dropdowns={dropdowns} />
           </TabsContent>
         )}
-
+ 
         {!isParentOrStudent && !hideMainTabs && (
           <TabsContent value="register" className="mt-4">
             <RegisterTab dropdowns={dropdowns} />
           </TabsContent>
         )}
-
+ 
         {isAdmin && (
           <TabsContent value="staff_register" className="mt-4">
             <EmployeeRegisterTab dropdowns={dropdowns} />
           </TabsContent>
         )}
-
+ 
         {isEmployeeHistoryRole && (
           <TabsContent value="my_history" className="mt-4">
             <EmployeePersonalHistoryTab />
           </TabsContent>
         )}
-
+ 
         {/* {!hideMainTabs && (
           <TabsContent value="history" className="mt-4">
             {isParentOrStudent ? (
@@ -238,28 +240,39 @@ export default function AttendancePage() {
             )}
           </TabsContent>
         )} */}
-
+ 
         {!isParentOrStudent && !hideMainTabs && (
           <TabsContent value="faculty" className="mt-4">
-            <FacultyTab dropdowns={dropdowns} />
+            <Tabs value={staffSubTab} onValueChange={setStaffSubTab}>
+              <TabsList>
+                <TabsTrigger value="attendance">Attendance</TabsTrigger>
+                <TabsTrigger value="selfie_requests">Selfie Attendance Requests</TabsTrigger>
+              </TabsList>
+              <TabsContent value="attendance" className="mt-4">
+                <FacultyTab dropdowns={dropdowns} />
+              </TabsContent>
+              <TabsContent value="selfie_requests" className="mt-4">
+                <SelfieAttendanceRequestsTab />
+              </TabsContent>
+            </Tabs>
           </TabsContent>
         )}
-
+ 
         {!isParentOrStudent && !hideMainTabs && (
           <TabsContent value="analytics" className="mt-4">
             <AnalyticsTab dropdowns={dropdowns} />
           </TabsContent>
         )}
-
+ 
         {/* {!isParentOrStudent && !hideMainTabs && (
           <TabsContent value="defaulters" className="mt-4">
             <DefaultersTab dropdowns={dropdowns} />
           </TabsContent>
         )} */}
-
-        {/* <TabsContent value="violations" className="mt-4">
+ 
+        <TabsContent value="violations" className="mt-4">
           <ViolationsTab dropdowns={dropdowns} />
-        </TabsContent> */}
+        </TabsContent>
       </Tabs>
     </div>
   );

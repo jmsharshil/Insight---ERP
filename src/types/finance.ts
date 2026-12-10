@@ -9,129 +9,242 @@ export interface SchoFeeCourse {
   is_active: boolean;
 }
 
+export interface SchoFeeBank {
+  institutionID: number;
+  displayName: string;
+}
+
 export interface FinanceParticipant {
   id: number;
   schofee_participant_id: string;
-  role: "APPLICANT" | "CO_APPLICANT";
-  participant_user_type: string;
+  role: "APPLICANT" | "CO_APPLICANT" | string;
+  participant_user_type: number; // 13 = Applicant, 5 = Co-Applicant
   full_name: string;
   mobile_number: string;
   is_verified: boolean;
   verified_at: string | null;
-  credit_verified?: boolean;
-  credit_request_id?: string;
 }
 
-export interface CreditReportRequestResult {
-  request_id?: string;
-  status: "OTP_REQUIRED" | "PROCESSING" | string;
-  otp_required: boolean;
-  application_status?: string;
-  is_complete?: boolean;
+export interface FinanceConsentItem {
+  line: string;
+  status: boolean;
 }
 
-export interface CreditReportVerifyResult {
-  verified: boolean;
-  request_id?: string;
-  credit_report_status?: string;
-  application_status?: string;
-  is_complete: boolean;
-}
-
-export interface LoanOTPVerifyResult {
-  verified: boolean;
-  application_status?: string;
-  required_actions_remaining?: number;
-  is_complete: boolean;
-  credit_report?: {
-    request_id?: string;
-    status: string;
-    otp_required: boolean;
-  };
-  credit_otp_required?: boolean;
-  credit_request_id?: string;
+export interface FinanceLoanStructure {
+  courseID?: string;
+  course?: string;
+  agreedFee?: number;
+  downPayment?: number;
+  emiPlanInMonths?: number;
+  emiAmount?: number;
 }
 
 export interface FinanceApplication {
   id: number;
   admission_id: number;
-  admission_code: string;
-  admission_name: string;
-  external_student_ref: string;
-  external_application_ref: string;
-  status:
-    | "INITIATED"
-    | "DOCUMENTS_UPLOADED"
-    | "STUDENT_CREATED"
-    | "LOAN_CREATED"
-    | "OTP_PENDING"
-    | "CREDIT_OTP_PENDING"
-    | "VERIFIED"
-    | "FAILED";
-  schofee_loan_app_id: string;
-  number_of_emis: number;
-  number_of_advance_emi: number;
-  downpayment_amount: string;
-  estimated_emi_amount: string;
-  last_error_code: string | null;
-  last_error_message: string | null;
+  admission_code?: string;
+  admission_name?: string;
+  external_student_ref?: string;
+  status: string;
+  schofee_student_id: string;
+  schofee_loan_app_id?: string | null;
+  number_of_emis?: number;
+  number_of_advance_emi?: number;
+  downpayment_amount?: string | number;
+  estimated_emi_amount?: string | number;
+  loan_application_code?: string | null;
+  schofee_status?: string | null;
+  loan_structure?: FinanceLoanStructure | null;
+  consent?: {
+    consentedAt?: string | null;
+    items?: FinanceConsentItem[];
+  } | null;
+  consents?: FinanceConsentItem[];
   participants: FinanceParticipant[];
-  created_at: string;
-  updated_at: string;
+  schofee_details?: Record<string, any> | null;
+  created_at?: string;
+  updated_at?: string;
 }
 
-export interface FinanceLoanTermsPayload {
-  course_id?: string;
-  number_of_emis: number;
-  number_of_advance_emi: number;
-  downpayment_amount: number;
-  discount_amount?: number | null;
-  discount_percentage?: number | null;
+export interface FinanceConsentsResponse {
+  loan_application_id: string;
+  loan_application_code?: string;
+  consented_at: string | null;
+  consents: FinanceConsentItem[];
+  consent?: {
+    consentedAt: string | null;
+    items: FinanceConsentItem[];
+  };
 }
 
-export interface ParticipantInfoPayload {
-  fullName: string;
-  email: string;
-  mobileNumber: string;
-  pan: string;
-  aadhaar: string;
-  dateOfBirth?: string; // YYYY-MM-DD or DD/MM/YYYY
-  gender?: "M" | "F" | "O" | string;
-  address?: string;
-  city?: string;
-  state?: string;
-  zipCode?: string;
+export interface FinanceRequiredAction {
+  type: "PARTICIPANT_VERIFICATION" | string;
+  status: "PENDING" | "COMPLETED" | string;
+  participantId: string;
+  participantUserType: number; // 13 = Applicant, 5 = Co-Applicant
+}
+
+export interface FinanceRequiredActionsResponse {
+  loan_application_id: string;
+  items: FinanceRequiredAction[];
+  has_pending_actions: boolean;
+  message?: string;
+}
+
+export interface FinanceParticipantOTPSendResponse {
+  verification_id: string;
+  status: string;
+}
+
+export interface FinanceParticipantOTPVerifyResponse {
+  verified: boolean;
+  required_actions_remaining: number;
+  application_status: string;
+}
+
+export interface FinanceCreditReportResponse {
+  requestId: string;
+  status: "OTP_REQUIRED" | "PROCESSING" | string;
+  otpRequired?: boolean;
+}
+
+export interface FinanceBankStatementsUploadResponse {
+  documentIds: string[];
+  status: string;
+  bankId: number;
+}
+
+export interface FinanceBankStatementValidateResponse {
+  status: "VALID" | string;
+}
+
+export interface FinanceBankingReportResponse {
+  requestId: string;
+  status: string;
+}
+
+export interface FinanceBankStatementActionResponse {
+  documentId: string;
+  status: string;
+}
+
+export interface FinanceStudentReportItem {
+  name: string;
+  filePath: string;
+  reportType: number; // 1 = Credit Report, 3 = Banking Report, 8 = CAM
+}
+
+export interface FinanceReportsResponse {
+  studentID: string;
+  studentName: string;
+  studentCode?: string;
+  institute?: string;
+  studentReports: FinanceStudentReportItem[];
+}
+
+export interface FinanceLoan360Response {
+  loanApplicationId: string;
+  isCreditReportRequired: boolean;
+  isCreditReportFetched: boolean;
+  creditReportFetchedTime?: string | null;
+  isBankingReportRequired: boolean;
+  isBankingReportFetched: boolean;
+  bankingReportFetchedTime?: string | null;
+  studentDetail?: {
+    studentId?: string;
+    name?: string;
+    loanApplicationCode?: string;
+    creditScore?: number | null;
+    lastFetchedCreditScore?: number | null;
+  };
+  loanDetail?: {
+    nbfcBankName?: string;
+    currentStatus?: string;
+    lstLoanTimelineJourney?: any[];
+  };
+  reports?: Array<{ name: string; reportType: number }>;
+}
+
+export interface FinanceCamReadyResponse {
+  isProceedForCamReport: boolean;
+  reports: Array<{ reportType: string; status: string }>;
+}
+
+export interface FinanceOfferEvaluationResponse {
+  evaluationId: string;
+  status: string;
+}
+
+export interface FinanceOfferItem {
+  offerId: string;
+  nbfcId: string;
+  lenderName: string;
+  emiAmount: number;
+  tenureInMonths: number;
+  processingFee: number;
+}
+
+export interface FinanceOffersResponse {
+  loanApplicationId: string;
+  evaluationId?: string;
+  evaluationStatus?: string;
+  policyEvaluationStatus?: string;
+  items: FinanceOfferItem[];
+}
+
+export interface FinanceProcessingFeeResponse {
+  loanApplicationId: string;
+  nbfcId: string;
+  amount: number;
+  currency: string;
+  status: "PAYMENT_REQUIRED" | "PAID" | "NOT_REQUIRED" | string;
+  linkId?: string | null;
+  shortUrl?: string | null;
+  expiresAt?: string | null;
+}
+
+export interface FinanceSubmitOfferResponse {
+  submissionId: string;
+  status: string;
+}
+
+export interface FinanceSubmissionStatusResponse {
+  submission: {
+    submissionId: string;
+    status: "SUBMITTED" | "ACCEPTED" | "PENDING" | "FAILED" | string;
+    errorCode?: string | null;
+  };
+  application_status: string;
+  is_enrolled: boolean;
+  enrolled_at?: string | null;
 }
 
 export interface FinanceKYCData {
-  // Student KYC
   studentPan: string;
   studentAadhaar: string;
-  studentGender: string;
-  studentPanFile?: File | null;
-  studentAadhaarFile?: File | null;
-
-  // Borrower / Primary Applicant info
-  borrowerType: "student" | "parent";
-  parentName: string;
-  parentEmail: string;
-  parentPhone: string;
-  parentDob: string;
-  parentGender: string;
-  parentPan: string;
-  parentAadhaar: string;
-  parentPanFile: File | null;
-  parentAadhaarFile: File | null;
-
-  // Co-applicant info
-  hasCoApplicant: boolean;
+  studentGender: "M" | "F" | "O";
+  studentAadhaarFile: File | null;
+  studentPhotoFile: File | null;
+  applicantType: "student" | "parent";
+  applicantName: string;
+  applicantEmail: string;
+  applicantPhone: string;
+  applicantDob: string;
+  applicantGender: "M" | "F" | "O";
+  applicantPan: string;
+  applicantAadhaar: string;
+  applicantPanFile: File | null;
+  applicantAadhaarFile: File | null;
+  applicantPhotoFile: File | null;
+  includeCoApplicant: boolean;
   coApplicantName: string;
   coApplicantEmail: string;
   coApplicantPhone: string;
   coApplicantDob: string;
-  coApplicantGender: string;
+  coApplicantGender: "M" | "F" | "O";
   coApplicantPan: string;
   coApplicantAadhaar: string;
   coApplicantPanFile: File | null;
   coApplicantAadhaarFile: File | null;
+  coApplicantPhotoFile: File | null;
 }

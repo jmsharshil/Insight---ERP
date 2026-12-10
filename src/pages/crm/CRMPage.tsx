@@ -1,4 +1,5 @@
 import { useEffect, useMemo, useState, useCallback } from "react";
+import { useSearchParams } from "react-router-dom";
 import { motion, AnimatePresence } from "framer-motion";
 import { useDispatch, useSelector } from "react-redux";
 import { DragDropContext, Droppable, Draggable, type DropResult } from "@hello-pangea/dnd";
@@ -123,6 +124,10 @@ export default function CRMPage() {
     });
   }, [leads, user]);
 
+  const [searchParams] = useSearchParams();
+  const urlTab = searchParams.get("tab");
+  const urlLeadId = searchParams.get("leadId");
+
   const [tab, setTab] = useState("table");
   const [stageFilter, setStageFilter] = useState("all");
   const [selectedLead, setSelectedLead] = useState<APILead | null>(null);
@@ -227,6 +232,34 @@ export default function CRMPage() {
     fetchLeads(1, "all");
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, []);
+
+  // Support notification deep-links (?tab=... and ?leadId=...)
+  useEffect(() => {
+    const validTabs = ["table", "pipeline", "analytics", "field-activities", "transfer-requests"];
+    if (urlTab && validTabs.includes(urlTab)) {
+      if (urlTab === "transfer-requests" && !canReviewTransfers) return;
+      setTab(urlTab);
+    }
+  }, [urlTab, canReviewTransfers]);
+
+  useEffect(() => {
+    if (!urlLeadId) return;
+    setIsLeadDetailLoading(true);
+    dispatch({
+      type: leadActions.GET_LEAD_DETAILS,
+      method: "GET",
+      endPoint: API.LEADS.GET(urlLeadId),
+      auth: true,
+      getResponse: (res: any) => {
+        setIsLeadDetailLoading(false);
+        const lead = res?.data ?? res;
+        if (lead?.id) setSelectedLead(lead);
+      },
+      getError: () => {
+        setIsLeadDetailLoading(false);
+      },
+    });
+  }, [urlLeadId, dispatch]);
 
   /* ─── Fetch single lead details ────────────────────────────── */
   const fetchLeadDetails = useCallback(
@@ -390,16 +423,26 @@ export default function CRMPage() {
         title="CRM & Pre-Admission"
         subtitle="Manage inquiries through the admission pipeline."
         actions={
-          <div className="flex items-center gap-2">
+          <div className="flex flex-wrap items-center gap-2">
             <Button
               onClick={() =>
-                window.open("https://crm.insightinstitute.co/insight/public/lead-inquiry-form", "_blank")
+                window.open("/insight/public/lead-inquiry-form", "_blank")
               }
               variant="default"
               className="gap-2"
             >
               <UserPlus className="w-4 h-4" />
               Inquiry Form
+            </Button>
+            <Button
+              onClick={() =>
+                window.open("/insight/student/admission-form", "_blank")
+              }
+              variant="default"
+              className="gap-2"
+            >
+              <FileText className="w-4 h-4" />
+              Admission Form
             </Button>
             <Button
               onClick={() => {
