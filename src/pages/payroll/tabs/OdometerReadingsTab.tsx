@@ -21,6 +21,9 @@ import {
   FileText,
   Car,
   Users,
+  ExternalLink,
+  Navigation,
+  Briefcase,
 } from "lucide-react";
 import {
   Dialog,
@@ -62,17 +65,23 @@ import {
 } from "@/utils/formValidation";
 import { FieldError, errorInputClass } from "@/components/common/FieldError";
 
+export interface OdometerCoordinates {
+  latitude: string;
+  longitude: string;
+}
+
 export interface OdometerReadingItem {
   id: string;
   activity: string;
   activity_date: string;
+  event_name?: string | null;
   user: string;
   user_name: string;
   user_email?: string;
   vehicle_type?: string;
   vehicle_type_display?: string;
   start_kms: string;
-  end_kms: string;
+  end_kms: string | null;
   total_kms: string;
   expense_per_km: string;
   total_expense: string;
@@ -88,8 +97,10 @@ export interface OdometerReadingItem {
   payroll_run?: string | null;
   payslip?: string | null;
   is_paid: boolean;
-  start_odometer_photo?: string;
-  end_odometer_photo?: string;
+  start_odometer_photo?: string | null;
+  end_odometer_photo?: string | null;
+  start_photo_coordinates?: OdometerCoordinates | null;
+  end_photo_coordinates?: OdometerCoordinates | null;
   created_at: string;
   updated_at: string;
 }
@@ -202,26 +213,8 @@ export default function OdometerReadingsTab() {
   const [rejectError, setRejectError] = useState<string | undefined>(undefined);
   const [dateFilterError, setDateFilterError] = useState<string | undefined>(undefined);
 
-  // Photo viewer & details modal
-  const [photoViewer, setPhotoViewer] = useState<{
-    open: boolean;
-    title: string;
-    startPhoto?: string;
-    endPhoto?: string;
-    startKms?: string;
-    endKms?: string;
-    totalKms?: string;
-    rate?: string;
-    expense?: string;
-    userName?: string;
-    date?: string;
-    status?: string;
-    approvedByName?: string | null;
-    approvedAt?: string | null;
-    adjustmentReason?: string;
-    rejectionReason?: string;
-    vehicleType?: string;
-  } | null>(null);
+  // Full details modal state
+  const [selectedReading, setSelectedReading] = useState<OdometerReadingItem | null>(null);
 
   // Bulk Monthly Settlement State (Monthly Approval, Rejection & Adjustment)
   const [bulkSettlementOpen, setBulkSettlementOpen] = useState(false);
@@ -997,27 +990,9 @@ export default function OdometerReadingsTab() {
     } as any);
   };
 
-  // Helper to open photo & details inspection modal
+  // Helper to open full details inspection modal
   const openDetailsModal = (row: OdometerReadingItem) => {
-    setPhotoViewer({
-      open: true,
-      title: "Odometer Reading Details",
-      startPhoto: row.start_odometer_photo,
-      endPhoto: row.end_odometer_photo,
-      startKms: row.start_kms,
-      endKms: row.end_kms,
-      totalKms: row.total_kms,
-      rate: row.expense_per_km,
-      expense: row.total_expense,
-      userName: row.user_name,
-      date: row.activity_date,
-      status: row.status,
-      approvedByName: row.approved_by_name,
-      approvedAt: row.approved_at,
-      adjustmentReason: row.adjustment_reason,
-      rejectionReason: row.rejection_reason,
-      vehicleType: row.vehicle_type_display || row.vehicle_type || "2W",
-    });
+    setSelectedReading(row);
   };
 
   // CSV Export
@@ -1030,6 +1005,7 @@ export default function OdometerReadingsTab() {
     const headers = [
       "ID",
       "Date",
+      "Event Name",
       "Employee",
       "Email",
       "Vehicle",
@@ -1040,28 +1016,43 @@ export default function OdometerReadingsTab() {
       "Total Expense",
       "Status",
       "Approved By",
+      "Approved At",
+      "Rejected By",
+      "Rejected At",
       "Adjustment Reason",
       "Rejection Reason",
       "Paid",
+      "Start Coordinates",
+      "End Coordinates",
+      "Created At",
+      "Updated At",
     ].join(",");
 
     const rows = filteredReadings.map((r) =>
       [
         `"${r.id}"`,
         `"${r.activity_date}"`,
+        `"${r.event_name || ""}"`,
         `"${r.user_name}"`,
         `"${r.user_email || ""}"`,
         `"${r.vehicle_type_display || r.vehicle_type || ""}"`,
-        `"${r.start_kms}"`,
-        `"${r.end_kms}"`,
-        `"${r.total_kms}"`,
-        `"${r.expense_per_km}"`,
-        `"${r.total_expense}"`,
+        `"${r.start_kms ?? ""}"`,
+        `"${r.end_kms ?? ""}"`,
+        `"${r.total_kms ?? ""}"`,
+        `"${r.expense_per_km ?? ""}"`,
+        `"${r.total_expense ?? ""}"`,
         `"${r.status}"`,
         `"${r.approved_by_name || ""}"`,
-        `"${r.adjustment_reason || ""}"`,
-        `"${r.rejection_reason || ""}"`,
+        `"${r.approved_at || ""}"`,
+        `"${r.rejected_by_name || ""}"`,
+        `"${r.rejected_at || ""}"`,
+        `"${(r.adjustment_reason || "").replace(/"/g, '""')}"`,
+        `"${(r.rejection_reason || "").replace(/"/g, '""')}"`,
         `"${r.is_paid ? "Yes" : "No"}"`,
+        `"${r.start_photo_coordinates ? `${r.start_photo_coordinates.latitude}, ${r.start_photo_coordinates.longitude}` : ""}"`,
+        `"${r.end_photo_coordinates ? `${r.end_photo_coordinates.latitude}, ${r.end_photo_coordinates.longitude}` : ""}"`,
+        `"${r.created_at || ""}"`,
+        `"${r.updated_at || ""}"`,
       ].join(",")
     );
 
@@ -1336,24 +1327,21 @@ export default function OdometerReadingsTab() {
           )}
         </div>
       ) : loading ? (
-        <TableSkeleton columns={11} rows={5} className="mt-0" />
+        <TableSkeleton columns={7} rows={5} className="mt-0" />
       ) : (
         <div className="bg-white rounded-xl border border-border overflow-hidden shadow-sm">
           <div className="overflow-x-auto">
-            <table className="w-full text-sm min-w-[1100px]">
+            <table className="w-full text-sm">
               <thead className="bg-muted/40 border-b border-border">
                 <tr>
                   {[
-                    canApprove ? "Date & Employee" : "Date & Activity",
+                    "Date",
+                    canApprove ? "Employee" : "Activity / Event",
+                    ...(canApprove ? ["Event"] : []),
                     "Vehicle",
-                    "Photos",
-                    "Odometer (Start → End)",
                     "Total Distance",
-                    "Rate",
                     "Amount",
                     "Status",
-                    "Reviewed Info",
-                    "Adjust Info",
                     "Actions",
                   ].map((h) => (
                     <th
@@ -1368,7 +1356,7 @@ export default function OdometerReadingsTab() {
               <tbody>
                 {filteredReadings.length === 0 ? (
                   <tr>
-                    <td colSpan={11} className="text-center py-14 text-muted-foreground text-sm">
+                    <td colSpan={canApprove ? 8 : 7} className="text-center py-14 text-muted-foreground text-sm">
                       <Gauge className="w-8 h-8 mx-auto mb-2 opacity-30" />
                       {canApprove
                         ? "No odometer readings found."
@@ -1378,6 +1366,7 @@ export default function OdometerReadingsTab() {
                 ) : (
                   filteredReadings.map((row, idx) => {
                     const badge = STATUS_BADGE[row.status] || STATUS_BADGE.pending;
+                    const isTripOngoing = row.end_kms === null || row.end_kms === undefined || row.end_kms === "";
 
                     return (
                       <motion.tr
@@ -1385,94 +1374,75 @@ export default function OdometerReadingsTab() {
                         initial={{ opacity: 0, y: 4 }}
                         animate={{ opacity: 1, y: 0 }}
                         transition={{ delay: idx * 0.02 }}
-                        className="border-b border-border/50 hover:bg-muted/20 transition-colors"
+                        onClick={() => openDetailsModal(row)}
+                        className="border-b border-border/50 hover:bg-muted/30 transition-colors cursor-pointer group"
                       >
-                        {/* Employee & Date */}
-                        <td className="px-4 py-3">
-                          <div className="font-medium text-foreground text-xs">{row.user_name}</div>
-                          <div className="text-[11px] text-muted-foreground">{row.user_email}</div>
-                          <div className="text-[11px] font-mono text-primary flex items-center gap-1 mt-0.5">
-                            <Calendar className="w-3 h-3 text-muted-foreground" />
+                        {/* Date */}
+                        <td className="px-4 py-3 whitespace-nowrap">
+                          <div className="text-xs font-mono font-medium text-foreground flex items-center gap-1.5">
+                            <Calendar className="w-3.5 h-3.5 text-primary/70 shrink-0" />
                             {row.activity_date}
                           </div>
                         </td>
 
+                        {/* Employee (for approvers) OR Event (for employee) */}
+                        {canApprove ? (
+                          <td className="px-4 py-3">
+                            <div className="font-medium text-foreground text-xs">{row.user_name}</div>
+                            {row.user_email && (
+                              <div className="text-[11px] text-muted-foreground truncate max-w-[180px]">
+                                {row.user_email}
+                              </div>
+                            )}
+                          </td>
+                        ) : null}
+
+                        {/* Event Name */}
+                        <td className="px-4 py-3 whitespace-nowrap">
+                          {row.event_name ? (
+                            <Badge variant="secondary" className="text-[11px] font-medium gap-1 bg-primary/5 text-primary border border-primary/15">
+                              <Briefcase className="w-3 h-3" />
+                              {row.event_name}
+                            </Badge>
+                          ) : (
+                            <span className="text-xs text-muted-foreground">—</span>
+                          )}
+                        </td>
+
                         {/* Vehicle Type */}
-                        <td className="px-4 py-3">
+                        <td className="px-4 py-3 whitespace-nowrap">
                           <Badge variant="outline" className="text-[11px] font-semibold">
                             {row.vehicle_type_display || row.vehicle_type || "2W"}
                           </Badge>
                         </td>
 
-                        {/* Photos Thumbnail */}
-                        <td className="px-4 py-3">
-                          <div className="flex items-center gap-1.5">
-                            {row.start_odometer_photo ? (
-                              <button
-                                type="button"
-                                onClick={() => openDetailsModal(row)}
-                                className="relative w-8 h-8 rounded border border-border overflow-hidden hover:opacity-80 transition-opacity shrink-0"
-                                title="View photos & details"
-                              >
-                                <img
-                                  src={row.start_odometer_photo}
-                                  alt="Start"
-                                  className="w-full h-full object-cover"
-                                />
-                              </button>
-                            ) : null}
-
-                            {row.end_odometer_photo ? (
-                              <button
-                                type="button"
-                                onClick={() => openDetailsModal(row)}
-                                className="relative w-8 h-8 rounded border border-border overflow-hidden hover:opacity-80 transition-opacity shrink-0"
-                                title="View photos & details"
-                              >
-                                <img
-                                  src={row.end_odometer_photo}
-                                  alt="End"
-                                  className="w-full h-full object-cover"
-                                />
-                              </button>
-                            ) : null}
-
-                            {!row.start_odometer_photo && !row.end_odometer_photo && (
-                              <span className="text-muted-foreground text-xs">—</span>
-                            )}
-                          </div>
-                        </td>
-
-                        {/* Start and End Kms */}
-                        <td className="px-4 py-3 font-mono text-xs">
-                          <div>
-                            <span className="text-muted-foreground text-[10px]">Start: </span>
-                            {Number(row.start_kms).toLocaleString("en-IN")}
-                          </div>
-                          <div>
-                            <span className="text-muted-foreground text-[10px]">End: </span>
-                            {Number(row.end_kms).toLocaleString("en-IN")}
-                          </div>
-                        </td>
-
                         {/* Total Distance */}
-                        <td className="px-4 py-3 font-mono text-xs font-bold text-foreground">
-                          {Number(row.total_kms).toLocaleString("en-IN")} km
-                        </td>
-
-                        {/* Rate / Km */}
-                        <td className="px-4 py-3 font-mono text-xs text-muted-foreground">
-                          ₹{Number(row.expense_per_km).toFixed(2)}/km
+                        <td className="px-4 py-3 whitespace-nowrap">
+                          <div className="font-mono text-xs font-bold text-foreground">
+                            {Number(row.total_kms || 0).toLocaleString("en-IN", {
+                              minimumFractionDigits: 2,
+                              maximumFractionDigits: 2,
+                            })}{" "}
+                            km
+                          </div>
+                          {isTripOngoing && (
+                            <span className="text-[10px] text-amber-600 font-medium">
+                              End reading pending
+                            </span>
+                          )}
                         </td>
 
                         {/* Total Expense */}
-                        <td className="px-4 py-3 font-mono text-sm font-bold text-green-600">
-                          ₹{Number(row.total_expense).toLocaleString("en-IN", { minimumFractionDigits: 2, maximumFractionDigits: 2 })}
+                        <td className="px-4 py-3 font-mono text-sm font-bold text-green-600 whitespace-nowrap">
+                          ₹{Number(row.total_expense || 0).toLocaleString("en-IN", {
+                            minimumFractionDigits: 2,
+                            maximumFractionDigits: 2,
+                          })}
                         </td>
 
                         {/* Status */}
-                        <td className="px-4 py-3">
-                          <div className="flex flex-col gap-1 items-start">
+                        <td className="px-4 py-3 whitespace-nowrap">
+                          <div className="flex items-center gap-1.5 flex-wrap">
                             <span
                               className={`inline-flex items-center px-2 py-0.5 rounded-full text-[11px] font-medium border ${badge.cls}`}
                             >
@@ -1480,98 +1450,28 @@ export default function OdometerReadingsTab() {
                             </span>
                             {row.is_paid ? (
                               <Badge variant="outline" className="text-[10px] bg-blue-50 text-blue-700 border-blue-200">
-                                Disbursed in Payroll
+                                Paid
                               </Badge>
                             ) : null}
                           </div>
                         </td>
 
-                        {/* Reviewed Info */}
-                        <td className="px-4 py-3 text-xs whitespace-nowrap">
-                          {row.status === "approved" && (
-                            <div className="space-y-0.5">
-                              <div className="text-[11px] text-muted-foreground leading-tight">
-                                Approved by <span className="font-semibold text-foreground">{row.approved_by_name || "Admin"}</span>
-                              </div>
-                              {row.approved_at && (
-                                <div className="text-[10px] text-muted-foreground/80 font-mono">{row.approved_at}</div>
-                              )}
-                            </div>
-                          )}
-                          {row.status === "rejected" && (
-                            <div className="space-y-0.5">
-                              <div className="text-[11px] text-red-600 font-medium">Claim Rejected</div>
-                              {row.rejected_by_name && (
-                                <div className="text-[10px] text-muted-foreground leading-tight">
-                                  by <span className="font-semibold text-foreground">{row.rejected_by_name}</span>
-                                </div>
-                              )}
-                              {row.rejected_at && (
-                                <div className="text-[10px] text-muted-foreground/80 font-mono">{row.rejected_at}</div>
-                              )}
-                            </div>
-                          )}
-                          {row.status === "pending" && (
-                            <span className="text-yellow-700 text-xs font-medium bg-yellow-50 px-2 py-0.5 rounded border border-yellow-200 inline-block">
-                              Awaiting Review
-                            </span>
-                          )}
-                        </td>
-
-                        {/* Adjust Info */}
-                        <td className="px-4 py-3 text-xs max-w-[220px]">
-                          {row.status === "approved" && (() => {
-                            const claimedKms = Math.max(0, (Number(row.end_kms) || 0) - (Number(row.start_kms) || 0));
-                            const approvedKms = Number(row.total_kms) || 0;
-                            const deductedKms = Math.max(0, claimedKms - approvedKms);
-                            const hasDeduction = deductedKms > 0.001;
-                            const reasonText = (row.adjustment_reason || "").trim();
-
-                            if (!reasonText && !hasDeduction) {
-                              return <span className="text-muted-foreground text-xs">—</span>;
-                            }
-
-                            return (
-                              <div className="bg-amber-50 border border-amber-200/80 rounded-md p-1.5 text-[11px] text-amber-900 leading-snug">
-                                <span className="font-bold text-amber-950 block text-[10px] uppercase tracking-wider flex items-center gap-1 mb-0.5">
-                                  <AlertTriangle className="w-3 h-3 text-amber-600 shrink-0" />
-                                  Adjustment Reason:
-                                </span>
-                                {reasonText ? (
-                                  <span className="break-words font-medium">{reasonText}</span>
-                                ) : (
-                                  <span className="text-amber-800 italic">Distance adjusted upon approval</span>
-                                )}
-                                {hasDeduction && (
-                                  <div className="text-[10px] font-mono text-amber-900/90 font-medium mt-0.5">
-                                    Deducted: -{deductedKms.toFixed(2)} km
-                                  </div>
-                                )}
-                              </div>
-                            );
-                          })()}
-                          {row.status === "rejected" && (
-                            row.rejection_reason ? (
-                              <div className="bg-red-50 border border-red-200 rounded-md p-1.5 text-[11px] text-red-900 leading-snug">
-                                <span className="font-bold text-red-950 block text-[10px] uppercase tracking-wider flex items-center gap-1 mb-0.5">
-                                  <XCircle className="w-3 h-3 text-red-600 shrink-0" />
-                                  Rejection Reason:
-                                </span>
-                                <span className="break-words font-medium">{row.rejection_reason}</span>
-                              </div>
-                            ) : (
-                              <span className="text-muted-foreground text-xs">—</span>
-                            )
-                          )}
-                          {row.status === "pending" && (
-                            <span className="text-muted-foreground text-xs">—</span>
-                          )}
-                        </td>
-
                         {/* Actions */}
-                        <td className="px-4 py-3">
+                        <td
+                          className="px-4 py-3 whitespace-nowrap"
+                          onClick={(e) => e.stopPropagation()}
+                        >
                           <div className="flex items-center gap-1.5">
-                            {row.status === "pending" && canApprove ? (
+                            <Button
+                              variant="outline"
+                              size="sm"
+                              className="h-7 text-xs px-2.5 gap-1"
+                              onClick={() => openDetailsModal(row)}
+                              title="View Full Details"
+                            >
+                              <Eye className="w-3.5 h-3.5" /> View
+                            </Button>
+                            {row.status === "pending" && canApprove && (
                               <>
                                 <Button
                                   size="sm"
@@ -1591,16 +1491,6 @@ export default function OdometerReadingsTab() {
                                   <XCircle className="w-3.5 h-3.5" /> Reject
                                 </Button>
                               </>
-                            ) : (
-                              <Button
-                                variant="ghost"
-                                size="sm"
-                                className="h-7 w-7 p-0"
-                                onClick={() => openDetailsModal(row)}
-                                title="View Photos & Details"
-                              >
-                                <Eye className="w-3.5 h-3.5 text-muted-foreground" />
-                              </Button>
                             )}
                           </div>
                         </td>
@@ -1650,6 +1540,12 @@ export default function OdometerReadingsTab() {
                 </div>
 
                 <div className="flex items-center gap-2 flex-wrap">
+                  {approveTarget.event_name && (
+                    <Badge variant="secondary" className="text-xs font-medium bg-primary/5 text-primary border border-primary/15">
+                      <Briefcase className="w-3 h-3 mr-1" />
+                      {approveTarget.event_name}
+                    </Badge>
+                  )}
                   <Badge variant="outline" className="text-xs font-mono bg-background">
                     <Calendar className="w-3 h-3 mr-1 text-muted-foreground" />
                     {approveTarget.activity_date}
@@ -1680,7 +1576,9 @@ export default function OdometerReadingsTab() {
                       <div className="bg-muted/30 p-2.5 rounded-lg border border-border/60">
                         <span className="text-muted-foreground text-[10px] block">End Odometer</span>
                         <span className="font-mono font-semibold text-foreground text-sm">
-                          {Number(approveTarget.end_kms).toLocaleString("en-IN")} km
+                          {approveTarget.end_kms !== null && approveTarget.end_kms !== undefined && approveTarget.end_kms !== ""
+                            ? `${Number(approveTarget.end_kms).toLocaleString("en-IN")} km`
+                            : "Pending"}
                         </span>
                       </div>
                     </div>
@@ -1716,7 +1614,7 @@ export default function OdometerReadingsTab() {
                     <div className="grid grid-cols-2 gap-2.5">
                       {approveTarget.start_odometer_photo ? (
                         <div
-                          onClick={() => window.open(approveTarget.start_odometer_photo, "_blank")}
+                          onClick={() => window.open(approveTarget.start_odometer_photo!, "_blank")}
                           className="group relative rounded-xl border border-border overflow-hidden bg-black/5 hover:border-primary/50 transition-all cursor-pointer shadow-sm"
                         >
                           <img
@@ -1737,7 +1635,7 @@ export default function OdometerReadingsTab() {
 
                       {approveTarget.end_odometer_photo ? (
                         <div
-                          onClick={() => window.open(approveTarget.end_odometer_photo, "_blank")}
+                          onClick={() => window.open(approveTarget.end_odometer_photo!, "_blank")}
                           className="group relative rounded-xl border border-border overflow-hidden bg-black/5 hover:border-primary/50 transition-all cursor-pointer shadow-sm"
                         >
                           <img
@@ -1747,7 +1645,7 @@ export default function OdometerReadingsTab() {
                           />
                           <div className="absolute inset-x-0 bottom-0 bg-gradient-to-t from-black/80 via-black/40 to-transparent p-2 text-white">
                             <div className="text-[10px] font-medium">End Photo</div>
-                            <div className="text-[11px] font-mono font-bold">{approveTarget.end_kms} km</div>
+                            <div className="text-[11px] font-mono font-bold">{approveTarget.end_kms ?? "—"} km</div>
                           </div>
                         </div>
                       ) : (
@@ -1986,188 +1884,438 @@ export default function OdometerReadingsTab() {
         </DialogContent>
       </Dialog>
 
-      {/* ─── FULL PHOTO & DETAILS INSPECTION MODAL ───────────── */}
+      {/* ─── FULL ODOMETER READING DETAILS MODAL ───────────── */}
       <Dialog
-        open={!!photoViewer?.open}
-        onOpenChange={(open) => !open && setPhotoViewer(null)}
+        open={!!selectedReading}
+        onOpenChange={(open) => !open && setSelectedReading(null)}
       >
         <DialogContent className="max-w-4xl w-[95vw] max-h-[90vh] flex flex-col p-0 gap-0 overflow-hidden rounded-2xl shadow-2xl border border-border">
           <DialogHeader className="px-6 py-4 border-b border-border bg-background shrink-0 text-left">
-            <div className="flex items-center gap-3">
-              <div className="w-10 h-10 rounded-xl bg-primary/10 text-primary flex items-center justify-center shrink-0">
-                <Camera className="w-5 h-5" />
+            <div className="flex items-start sm:items-center justify-between gap-3 pr-6 flex-wrap">
+              <div className="flex items-center gap-3 min-w-0">
+                <div className="w-10 h-10 rounded-xl bg-primary/10 text-primary flex items-center justify-center shrink-0 border border-primary/20">
+                  <Gauge className="w-5 h-5" />
+                </div>
+                <div className="min-w-0">
+                  <div className="flex items-center gap-2 flex-wrap">
+                    <DialogTitle className="text-base font-bold text-foreground">
+                      Odometer Reading Details
+                    </DialogTitle>
+                    {selectedReading?.event_name && (
+                      <Badge variant="secondary" className="text-[11px] font-semibold gap-1 bg-primary/5 text-primary border border-primary/15">
+                        <Briefcase className="w-3 h-3" />
+                        {selectedReading.event_name}
+                      </Badge>
+                    )}
+                  </div>
+                  {selectedReading && (
+                    <DialogDescription className="text-xs text-muted-foreground mt-0.5 truncate">
+                      {selectedReading.user_name}
+                      {selectedReading.user_email ? ` (${selectedReading.user_email})` : ""} · {selectedReading.activity_date}
+                    </DialogDescription>
+                  )}
+                </div>
               </div>
-              <div className="flex-1 min-w-0 pr-6">
-                <DialogTitle className="text-base font-bold text-foreground">
-                  {photoViewer?.title || "Odometer Reading Details"}
-                </DialogTitle>
-                {photoViewer?.userName && (
-                  <DialogDescription className="text-xs text-muted-foreground mt-0.5">
-                    {photoViewer.userName} · {photoViewer.date} · {photoViewer.vehicleType || "2W"}
-                  </DialogDescription>
-                )}
-              </div>
+
+              {selectedReading && (
+                <div className="flex items-center gap-2 flex-wrap">
+                  <Badge variant="outline" className="text-xs font-semibold">
+                    <Car className="w-3 h-3 mr-1 text-muted-foreground" />
+                    {selectedReading.vehicle_type_display || selectedReading.vehicle_type || "2W"}
+                  </Badge>
+                  <span
+                    className={`inline-flex items-center px-2.5 py-0.5 rounded-full text-xs font-semibold capitalize border ${
+                      STATUS_BADGE[selectedReading.status]?.cls || "bg-gray-100 text-gray-800 border-gray-200"
+                    }`}
+                  >
+                    {STATUS_BADGE[selectedReading.status]?.label || selectedReading.status}
+                  </span>
+                  <Badge
+                    variant="outline"
+                    className={`text-xs ${
+                      selectedReading.is_paid
+                        ? "bg-blue-50 text-blue-700 border-blue-200"
+                        : "bg-muted/50 text-muted-foreground border-border"
+                    }`}
+                  >
+                    {selectedReading.is_paid ? "Disbursed in Payroll" : "Unpaid"}
+                  </Badge>
+                </div>
+              )}
             </div>
           </DialogHeader>
 
-          {photoViewer && (
-            <div className="px-6 py-5 overflow-y-auto flex-1 space-y-4">
-              {/* Trip & Review Summary Strip */}
-              <div className="bg-muted/40 rounded-xl border border-border p-4 flex flex-wrap items-center justify-between gap-3 text-xs">
-                <div className="flex items-center gap-4 flex-wrap">
-                  <div>
-                    <span className="text-muted-foreground block text-[10px] uppercase font-semibold">Odometer Range</span>
-                    <span className="font-bold font-mono text-xs text-foreground">
-                      {photoViewer.startKms} km → {photoViewer.endKms} km
+          {selectedReading && (() => {
+            const hasEndKms =
+              selectedReading.end_kms !== null &&
+              selectedReading.end_kms !== undefined &&
+              selectedReading.end_kms !== "";
+            const startLat = selectedReading.start_photo_coordinates?.latitude;
+            const startLng = selectedReading.start_photo_coordinates?.longitude;
+            const endLat = selectedReading.end_photo_coordinates?.latitude;
+            const endLng = selectedReading.end_photo_coordinates?.longitude;
+
+            return (
+              <div className="px-6 py-5 overflow-y-auto flex-1 space-y-5">
+                {/* 1. Key Odometer & Expense Metrics Grid */}
+                <div className="grid grid-cols-2 sm:grid-cols-4 gap-3">
+                  <div className="bg-muted/30 rounded-xl border border-border p-3">
+                    <span className="text-[10px] uppercase font-semibold text-muted-foreground block">
+                      Start Odometer
+                    </span>
+                    <span className="font-mono font-bold text-sm sm:text-base text-foreground mt-0.5 block">
+                      {Number(selectedReading.start_kms || 0).toLocaleString("en-IN", {
+                        minimumFractionDigits: 2,
+                        maximumFractionDigits: 2,
+                      })}{" "}
+                      km
                     </span>
                   </div>
-                  <div className="border-l border-border pl-4">
-                    <span className="text-muted-foreground block text-[10px] uppercase font-semibold">Total Approved Distance</span>
-                    <span className="font-bold font-mono text-sm text-foreground">
-                      {photoViewer.totalKms || "—"} km
+
+                  <div className="bg-muted/30 rounded-xl border border-border p-3">
+                    <span className="text-[10px] uppercase font-semibold text-muted-foreground block">
+                      End Odometer
                     </span>
-                  </div>
-                  {photoViewer.expense && (
-                    <div className="border-l border-border pl-4">
-                      <span className="text-muted-foreground block text-[10px] uppercase font-semibold">Payable Payout</span>
-                      <span className="font-bold font-mono text-sm text-green-600">₹{photoViewer.expense}</span>
-                    </div>
-                  )}
-                </div>
-
-                <div className="flex items-center gap-2">
-                  {photoViewer.status && (
-                    <span
-                      className={`inline-flex items-center px-2.5 py-0.5 rounded-full text-xs font-semibold capitalize border ${
-                        STATUS_BADGE[photoViewer.status]?.cls || "bg-gray-100 text-gray-800 border-gray-200"
-                      }`}
-                    >
-                      {STATUS_BADGE[photoViewer.status]?.label || photoViewer.status}
-                    </span>
-                  )}
-                  {photoViewer.approvedByName && (
-                    <span className="text-muted-foreground text-[11px]">
-                      by <strong className="text-foreground">{photoViewer.approvedByName}</strong>
-                    </span>
-                  )}
-                </div>
-              </div>
-
-              {/* Adjustment Reason Banner (Visible to all roles) */}
-              {(() => {
-                const claimed = Math.max(0, (Number(photoViewer.endKms) || 0) - (Number(photoViewer.startKms) || 0));
-                const approved = Number(photoViewer.totalKms) || 0;
-                const deducted = Math.max(0, claimed - approved);
-                const hasDeduction = deducted > 0.001;
-                const adjReason = (photoViewer.adjustmentReason || "").trim();
-
-                if (!adjReason && !hasDeduction) return null;
-
-                return (
-                  <div className="bg-amber-50 border border-amber-200/90 rounded-xl p-3.5 text-xs text-amber-950 space-y-1.5 shadow-sm">
-                    <div className="font-bold text-amber-900 flex items-center justify-between uppercase tracking-wider text-[11px]">
-                      <span className="flex items-center gap-1.5">
-                        <AlertTriangle className="w-3.5 h-3.5 text-amber-600 shrink-0" />
-                        Adjustment / Deduction Details
+                    {hasEndKms ? (
+                      <span className="font-mono font-bold text-sm sm:text-base text-foreground mt-0.5 block">
+                        {Number(selectedReading.end_kms).toLocaleString("en-IN", {
+                          minimumFractionDigits: 2,
+                          maximumFractionDigits: 2,
+                        })}{" "}
+                        km
                       </span>
-                      {hasDeduction && (
-                        <span className="font-mono text-[11px] font-semibold text-red-600 bg-red-50 px-2 py-0.5 rounded border border-red-200">
-                          -{deducted.toFixed(2)} km deducted
+                    ) : (
+                      <span className="text-xs font-semibold text-amber-600 mt-1 block">
+                        Pending / In Progress
+                      </span>
+                    )}
+                  </div>
+
+                  <div className="bg-muted/30 rounded-xl border border-border p-3">
+                    <span className="text-[10px] uppercase font-semibold text-muted-foreground block">
+                      Total Distance
+                    </span>
+                    <span className="font-mono font-bold text-sm sm:text-base text-foreground mt-0.5 block">
+                      {Number(selectedReading.total_kms || 0).toLocaleString("en-IN", {
+                        minimumFractionDigits: 2,
+                        maximumFractionDigits: 2,
+                      })}{" "}
+                      km
+                    </span>
+                    <span className="text-[11px] font-mono text-muted-foreground">
+                      Rate: ₹{Number(selectedReading.expense_per_km || 0).toFixed(2)}/km
+                    </span>
+                  </div>
+
+                  <div className="bg-green-50/60 rounded-xl border border-green-200/80 p-3">
+                    <span className="text-[10px] uppercase font-semibold text-green-800 block">
+                      Total Expense
+                    </span>
+                    <span className="font-mono font-bold text-base sm:text-lg text-green-600 mt-0.5 block">
+                      ₹{Number(selectedReading.total_expense || 0).toLocaleString("en-IN", {
+                        minimumFractionDigits: 2,
+                        maximumFractionDigits: 2,
+                      })}
+                    </span>
+                    <span className="text-[11px] text-green-700/80">
+                      {selectedReading.is_paid ? "Paid" : selectedReading.status === "approved" ? "Approved payout" : "Claimed amount"}
+                    </span>
+                  </div>
+                </div>
+
+                {/* 2. Adjustment Reason Banner */}
+                {(() => {
+                  const claimed = hasEndKms
+                    ? Math.max(0, (Number(selectedReading.end_kms) || 0) - (Number(selectedReading.start_kms) || 0))
+                    : 0;
+                  const approved = Number(selectedReading.total_kms) || 0;
+                  const deducted = hasEndKms && selectedReading.status === "approved" ? Math.max(0, claimed - approved) : 0;
+                  const hasDeduction = deducted > 0.001;
+                  const adjReason = (selectedReading.adjustment_reason || "").trim();
+
+                  if (!adjReason && !hasDeduction) return null;
+
+                  return (
+                    <div className="bg-amber-50 border border-amber-200/90 rounded-xl p-3.5 text-xs text-amber-950 space-y-1.5 shadow-sm">
+                      <div className="font-bold text-amber-900 flex items-center justify-between uppercase tracking-wider text-[11px]">
+                        <span className="flex items-center gap-1.5">
+                          <AlertTriangle className="w-3.5 h-3.5 text-amber-600 shrink-0" />
+                          Adjustment / Deduction Details
                         </span>
+                        {hasDeduction && (
+                          <span className="font-mono text-[11px] font-semibold text-red-600 bg-red-50 px-2 py-0.5 rounded border border-red-200">
+                            -{deducted.toFixed(2)} km deducted
+                          </span>
+                        )}
+                      </div>
+                      {adjReason ? (
+                        <p className="leading-relaxed font-medium pl-5 text-amber-950">{adjReason}</p>
+                      ) : (
+                        <p className="leading-relaxed font-normal pl-5 text-amber-800 italic">
+                          Kilometers were adjusted/deducted during admin review and approval.
+                        </p>
+                      )}
+                      {hasDeduction && (
+                        <div className="pl-5 pt-1 border-t border-amber-200/60 flex items-center gap-4 text-[11px] font-mono text-amber-900">
+                          <span>Claimed: {claimed.toFixed(2)} km</span>
+                          <span>→</span>
+                          <span>Approved: {approved.toFixed(2)} km</span>
+                        </div>
                       )}
                     </div>
-                    {adjReason ? (
-                      <p className="leading-relaxed font-medium pl-5 text-amber-950">{adjReason}</p>
-                    ) : (
-                      <p className="leading-relaxed font-normal pl-5 text-amber-800 italic">
-                        Kilometers were adjusted/deducted during admin review and approval.
-                      </p>
+                  );
+                })()}
+
+                {/* 3. Rejection Reason Banner */}
+                {selectedReading.rejection_reason && (
+                  <div className="bg-red-50 border border-red-200 rounded-xl p-3.5 text-xs text-red-950 space-y-1">
+                    <div className="font-bold text-red-900 flex items-center gap-1.5 uppercase tracking-wider text-[11px]">
+                      <XCircle className="w-3.5 h-3.5 text-red-600 shrink-0" />
+                      Rejection Reason
+                    </div>
+                    <p className="leading-relaxed font-medium pl-5">{selectedReading.rejection_reason}</p>
+                  </div>
+                )}
+
+                {/* 4. Photos & Geo-Coordinates Grid */}
+                <div className="space-y-2.5">
+                  <div className="flex items-center justify-between flex-wrap gap-2">
+                    <h4 className="text-xs font-bold uppercase tracking-wider text-muted-foreground flex items-center gap-1.5">
+                      <Camera className="w-3.5 h-3.5 text-primary" />
+                      Odometer Photos & GPS Locations
+                    </h4>
+                    {startLat && startLng && endLat && endLng && (
+                      <a
+                        href={`https://www.google.com/maps/dir/${startLat},${startLng}/${endLat},${endLng}`}
+                        target="_blank"
+                        rel="noopener noreferrer"
+                        className="inline-flex items-center gap-1 text-xs font-semibold text-primary hover:underline"
+                      >
+                        <Navigation className="w-3.5 h-3.5" />
+                        View Route on Google Maps
+                        <ExternalLink className="w-3 h-3" />
+                      </a>
                     )}
-                    {hasDeduction && (
-                      <div className="pl-5 pt-1 border-t border-amber-200/60 flex items-center gap-4 text-[11px] font-mono text-amber-900">
-                        <span>Claimed: {claimed.toFixed(2)} km</span>
-                        <span>→</span>
-                        <span>Approved: {approved.toFixed(2)} km</span>
+                  </div>
+
+                  <div className="grid grid-cols-1 sm:grid-cols-2 gap-4">
+                    {/* Start Odometer Card */}
+                    <div className="rounded-xl border border-border bg-card p-3.5 space-y-3">
+                      <div className="flex items-center justify-between text-xs">
+                        <span className="font-semibold text-foreground">Start Odometer Photo</span>
+                        <span className="font-mono font-bold text-muted-foreground">
+                          {selectedReading.start_kms} km
+                        </span>
                       </div>
-                    )}
-                  </div>
-                );
-              })()}
 
-              {/* Rejection Reason Banner (Visible to all roles) */}
-              {photoViewer.rejectionReason && (
-                <div className="bg-red-50 border border-red-200 rounded-xl p-3.5 text-xs text-red-950 space-y-1">
-                  <div className="font-bold text-red-900 flex items-center gap-1.5 uppercase tracking-wider text-[11px]">
-                    <XCircle className="w-3.5 h-3.5 text-red-600 shrink-0" />
-                    Rejection Reason
+                      {selectedReading.start_odometer_photo ? (
+                        <>
+                          <div
+                            onClick={() => window.open(selectedReading.start_odometer_photo!, "_blank")}
+                            className="rounded-lg border border-border overflow-hidden bg-black/5 flex items-center justify-center cursor-pointer hover:opacity-95 transition-opacity"
+                          >
+                            <img
+                              src={selectedReading.start_odometer_photo}
+                              alt="Start Odometer"
+                              className="w-full h-48 object-contain"
+                            />
+                          </div>
+                          <Button
+                            variant="outline"
+                            size="sm"
+                            className="w-full text-xs h-8 gap-1.5"
+                            onClick={() => window.open(selectedReading.start_odometer_photo!, "_blank")}
+                          >
+                            <ExternalLink className="w-3.5 h-3.5" /> Open Full Resolution Image
+                          </Button>
+                        </>
+                      ) : (
+                        <div className="rounded-lg border border-dashed border-border flex items-center justify-center h-48 text-xs text-muted-foreground text-center bg-muted/20">
+                          No start odometer photo uploaded
+                        </div>
+                      )}
+
+                      <div className="pt-2 border-t border-border/60 flex items-center justify-between text-xs gap-2">
+                        <span className="text-muted-foreground flex items-center gap-1">
+                          <MapPin className="w-3.5 h-3.5 text-red-500 shrink-0" />
+                          Start GPS:
+                        </span>
+                        {startLat && startLng ? (
+                          <a
+                            href={`https://www.google.com/maps?q=${startLat},${startLng}`}
+                            target="_blank"
+                            rel="noopener noreferrer"
+                            className="font-mono text-[11px] text-primary hover:underline inline-flex items-center gap-1"
+                          >
+                            {startLat}, {startLng}
+                            <ExternalLink className="w-3 h-3 shrink-0" />
+                          </a>
+                        ) : (
+                          <span className="text-muted-foreground text-[11px]">Not available</span>
+                        )}
+                      </div>
+                    </div>
+
+                    {/* End Odometer Card */}
+                    <div className="rounded-xl border border-border bg-card p-3.5 space-y-3">
+                      <div className="flex items-center justify-between text-xs">
+                        <span className="font-semibold text-foreground">End Odometer Photo</span>
+                        <span className="font-mono font-bold text-muted-foreground">
+                          {hasEndKms ? `${selectedReading.end_kms} km` : "Pending"}
+                        </span>
+                      </div>
+
+                      {selectedReading.end_odometer_photo ? (
+                        <>
+                          <div
+                            onClick={() => window.open(selectedReading.end_odometer_photo!, "_blank")}
+                            className="rounded-lg border border-border overflow-hidden bg-black/5 flex items-center justify-center cursor-pointer hover:opacity-95 transition-opacity"
+                          >
+                            <img
+                              src={selectedReading.end_odometer_photo}
+                              alt="End Odometer"
+                              className="w-full h-48 object-contain"
+                            />
+                          </div>
+                          <Button
+                            variant="outline"
+                            size="sm"
+                            className="w-full text-xs h-8 gap-1.5"
+                            onClick={() => window.open(selectedReading.end_odometer_photo!, "_blank")}
+                          >
+                            <ExternalLink className="w-3.5 h-3.5" /> Open Full Resolution Image
+                          </Button>
+                        </>
+                      ) : (
+                        <div className="rounded-lg border border-dashed border-border flex items-center justify-center h-48 text-xs text-muted-foreground text-center bg-muted/20 px-4">
+                          {hasEndKms
+                            ? "No end odometer photo uploaded"
+                            : "End odometer photo not uploaded yet (trip in progress)"}
+                        </div>
+                      )}
+
+                      <div className="pt-2 border-t border-border/60 flex items-center justify-between text-xs gap-2">
+                        <span className="text-muted-foreground flex items-center gap-1">
+                          <MapPin className="w-3.5 h-3.5 text-red-500 shrink-0" />
+                          End GPS:
+                        </span>
+                        {endLat && endLng ? (
+                          <a
+                            href={`https://www.google.com/maps?q=${endLat},${endLng}`}
+                            target="_blank"
+                            rel="noopener noreferrer"
+                            className="font-mono text-[11px] text-primary hover:underline inline-flex items-center gap-1"
+                          >
+                            {endLat}, {endLng}
+                            <ExternalLink className="w-3 h-3 shrink-0" />
+                          </a>
+                        ) : (
+                          <span className="text-muted-foreground text-[11px]">Not available</span>
+                        )}
+                      </div>
+                    </div>
                   </div>
-                  <p className="leading-relaxed font-medium pl-5">{photoViewer.rejectionReason}</p>
                 </div>
-              )}
 
-              {/* Photos Grid */}
-              <div className="grid grid-cols-1 sm:grid-cols-2 gap-4">
-                {photoViewer.startPhoto ? (
-                  <div className="space-y-2">
-                    <div className="text-xs font-semibold text-foreground flex items-center justify-between">
-                      <span>Start of Day Photo</span>
-                      <span className="font-mono text-muted-foreground font-bold">{photoViewer.startKms} km</span>
-                    </div>
-                    <div className="rounded-xl border border-border overflow-hidden bg-black/5 flex items-center justify-center">
-                      <img
-                        src={photoViewer.startPhoto}
-                        alt="Start Odometer"
-                        className="w-full max-h-[50vh] object-contain"
-                      />
-                    </div>
-                    <Button
-                      variant="outline"
-                      size="sm"
-                      className="w-full text-xs h-8"
-                      onClick={() => window.open(photoViewer.startPhoto, "_blank")}
-                    >
-                      Open Full Resolution Image
-                    </Button>
-                  </div>
-                ) : (
-                  <div className="rounded-xl border border-dashed border-border flex items-center justify-center p-8 text-xs text-muted-foreground text-center">
-                    No start odometer photo uploaded
-                  </div>
-                )}
+                {/* 5. Complete Activity, Review & Payroll Metadata */}
+                <div className="rounded-xl border border-border bg-muted/20 p-4 space-y-3">
+                  <h4 className="text-xs font-bold uppercase tracking-wider text-muted-foreground flex items-center gap-1.5">
+                    <FileText className="w-3.5 h-3.5 text-primary" />
+                    Activity, Review & Payroll Information
+                  </h4>
 
-                {photoViewer.endPhoto ? (
-                  <div className="space-y-2">
-                    <div className="text-xs font-semibold text-foreground flex items-center justify-between">
-                      <span>End of Day Photo</span>
-                      <span className="font-mono text-muted-foreground font-bold">{photoViewer.endKms} km</span>
+                  <div className="grid grid-cols-1 sm:grid-cols-2 md:grid-cols-3 gap-x-6 gap-y-3 text-xs">
+                    <div>
+                      <span className="text-muted-foreground block text-[11px]">Employee</span>
+                      <span className="font-semibold text-foreground">{selectedReading.user_name || "—"}</span>
                     </div>
-                    <div className="rounded-xl border border-border overflow-hidden bg-black/5 flex items-center justify-center">
-                      <img
-                        src={photoViewer.endPhoto}
-                        alt="End Odometer"
-                        className="w-full max-h-[50vh] object-contain"
-                      />
+
+                    <div>
+                      <span className="text-muted-foreground block text-[11px]">Email</span>
+                      <span className="font-medium text-foreground break-all">{selectedReading.user_email || "—"}</span>
                     </div>
-                    <Button
-                      variant="outline"
-                      size="sm"
-                      className="w-full text-xs h-8"
-                      onClick={() => window.open(photoViewer.endPhoto, "_blank")}
-                    >
-                      Open Full Resolution Image
-                    </Button>
+
+                    <div>
+                      <span className="text-muted-foreground block text-[11px]">Event / Activity</span>
+                      <span className="font-semibold text-foreground">{selectedReading.event_name || "—"}</span>
+                    </div>
+
+                    <div>
+                      <span className="text-muted-foreground block text-[11px]">Activity Date</span>
+                      <span className="font-mono font-medium text-foreground">{selectedReading.activity_date || "—"}</span>
+                    </div>
+
+                    <div>
+                      <span className="text-muted-foreground block text-[11px]">Vehicle Type</span>
+                      <span className="font-semibold text-foreground">
+                        {selectedReading.vehicle_type_display || selectedReading.vehicle_type || "2W"}
+                      </span>
+                    </div>
+
+                    <div>
+                      <span className="text-muted-foreground block text-[11px]">Review Status</span>
+                      <span className="font-semibold capitalize text-foreground">
+                        {selectedReading.status === "approved"
+                          ? `Approved by ${selectedReading.approved_by_name || "Admin"}${selectedReading.approved_at ? ` (${selectedReading.approved_at})` : ""}`
+                          : selectedReading.status === "rejected"
+                          ? `Rejected${selectedReading.rejected_by_name ? ` by ${selectedReading.rejected_by_name}` : ""}${selectedReading.rejected_at ? ` (${selectedReading.rejected_at})` : ""}`
+                          : "Pending Review"}
+                      </span>
+                    </div>
+
+                    <div>
+                      <span className="text-muted-foreground block text-[11px]">Payroll / Payment Status</span>
+                      <span className="font-medium text-foreground">
+                        {selectedReading.is_paid ? "Paid / Disbursed" : "Unpaid"}
+                        {selectedReading.payroll_run ? ` · Run: ${selectedReading.payroll_run}` : ""}
+                        {selectedReading.payslip ? ` · Payslip: ${selectedReading.payslip}` : ""}
+                      </span>
+                    </div>
+
+                    <div>
+                      <span className="text-muted-foreground block text-[11px]">Created At</span>
+                      <span className="font-mono text-foreground">{selectedReading.created_at || "—"}</span>
+                    </div>
+
+                    <div>
+                      <span className="text-muted-foreground block text-[11px]">Last Updated</span>
+                      <span className="font-mono text-foreground">{selectedReading.updated_at || "—"}</span>
+                    </div>
                   </div>
-                ) : (
-                  <div className="rounded-xl border border-dashed border-border flex items-center justify-center p-8 text-xs text-muted-foreground text-center">
-                    No end odometer photo uploaded
-                  </div>
-                )}
+                </div>
               </div>
-            </div>
-          )}
+            );
+          })()}
 
-          <DialogFooter className="px-6 py-3.5 border-t border-border bg-muted/30 shrink-0 flex items-center justify-end">
-            <Button variant="outline" size="sm" onClick={() => setPhotoViewer(null)} className="h-8 text-xs">
+          <DialogFooter className="px-6 py-3.5 border-t border-border bg-muted/30 shrink-0 flex items-center justify-between sm:justify-end gap-2">
+            {selectedReading?.status === "pending" && canApprove && (
+              <>
+                <Button
+                  size="sm"
+                  onClick={() => {
+                    const target = selectedReading;
+                    setSelectedReading(null);
+                    handleOpenApprove(target);
+                  }}
+                  className="h-8 text-xs px-3 bg-green-600 hover:bg-green-700 text-white gap-1.5"
+                >
+                  <CheckCircle2 className="w-3.5 h-3.5" /> Approve
+                </Button>
+                <Button
+                  variant="outline"
+                  size="sm"
+                  onClick={() => {
+                    const target = selectedReading;
+                    setSelectedReading(null);
+                    handleOpenReject(target);
+                  }}
+                  className="h-8 text-xs px-3 border-red-200 text-red-600 hover:bg-red-50 hover:text-red-700 gap-1.5"
+                >
+                  <XCircle className="w-3.5 h-3.5" /> Reject
+                </Button>
+              </>
+            )}
+            <Button variant="outline" size="sm" onClick={() => setSelectedReading(null)} className="h-8 text-xs">
               Close
             </Button>
           </DialogFooter>
