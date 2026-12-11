@@ -114,6 +114,13 @@ export const FinanceKYCSection: React.FC<FinanceKYCSectionProps> = ({
     onClearError?.(field);
   };
 
+export const FinanceKYCSection: React.FC<FinanceKYCSectionProps> = ({
+  kycData,
+  onChange,
+  disabled = false,
+  existingStudentAadhaar = false,
+  existingStudentPan = false,
+}) => {
   return (
     <div className="space-y-6">
       {/* ─── Student KYC Details ─────────────────────────────── */}
