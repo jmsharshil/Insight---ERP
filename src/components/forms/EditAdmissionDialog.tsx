@@ -25,6 +25,21 @@ import {
 import { Tabs, TabsList, TabsTrigger, TabsContent } from "@/components/ui/tabs";
 import { Button } from "@/components/ui/button";
 import { Pencil, Save, Upload, FileCheck, Eye, Loader2, X } from "lucide-react";
+import { FieldError, errorInputClass } from "@/components/common/FieldError";
+import {
+  FieldErrors,
+  cleanErrors,
+  firstError,
+  hasErrors,
+  sanitizeDecimal,
+  sanitizePhone,
+  sanitizePincode,
+  validateEmail,
+  validatePercentage,
+  validatePhone,
+  validatePincode,
+  validateRequired,
+} from "@/utils/formValidation";
 
 interface EditAdmissionDialogProps {
   open: boolean;
@@ -52,8 +67,10 @@ export default function EditAdmissionDialog({
   const toast = useToast();
 
   const [updatingDetails, setUpdatingDetails] = useState(false);
+  const [activeTab, setActiveTab] = useState("personal");
   const [selectedDocKey, setSelectedDocKey] = useState<string | null>(null);
   const [selectedFiles, setSelectedFiles] = useState<Record<string, File>>({});
+  const [fieldErrors, setFieldErrors] = useState<FieldErrors<string>>({});
   const fileInputRef = useRef<HTMLInputElement>(null);
 
   const [editForm, setEditForm] = useState({
@@ -151,22 +168,42 @@ export default function EditAdmissionDialog({
         cheque_no: admission.cheque_no || "",
       });
       setSelectedFiles({});
+      setFieldErrors({});
+      setActiveTab("personal");
+    } else if (!open) {
+      setFieldErrors({});
     }
   }, [open, admission]);
 
   const handleEditFormChange = (field: string, value: string | boolean) => {
+    let nextValue = value;
+    if (typeof value === "string") {
+      if (field === "phone_student" || field === "phone_father" || field === "phone_father_2") {
+        nextValue = sanitizePhone(value);
+      } else if (field === "pincode") {
+        nextValue = sanitizePincode(value);
+      } else if (
+        field === "tenth_percentage" ||
+        field === "tenth_percentile" ||
+        field === "twelfth_percentage" ||
+        field === "twelfth_percentile"
+      ) {
+        nextValue = sanitizeDecimal(value, 2);
+      }
+    }
+
     setEditForm((prev) => {
-      const updated = { ...prev, [field]: value };
-      if (field === "payment_type" && value === "token" && !prev.payment_mode) {
+      const updated = { ...prev, [field]: nextValue };
+      if (field === "payment_type" && nextValue === "token" && !prev.payment_mode) {
         updated.payment_mode = "online";
       }
       if (field === "course") {
-        if (value === "cseet") {
+        if (nextValue === "cseet") {
           updated.group_module = "full";
           if (!["june", "oct", "feb"].includes(prev.batch_attempt)) {
             updated.batch_attempt = "june";
           }
-        } else if (value === "cs_executive" || value === "cs_professional") {
+        } else if (nextValue === "cs_executive" || nextValue === "cs_professional") {
           updated.combo_offer = false;
           if (prev.group_module === "full" || prev.group_module === "both") {
             updated.group_module = "module_1";
@@ -180,6 +217,10 @@ export default function EditAdmissionDialog({
       }
       return updated;
     });
+
+    if (fieldErrors[field]) {
+      setFieldErrors((prev) => ({ ...prev, [field]: undefined }));
+    }
   };
 
   const triggerFileInput = (key: string) => {
@@ -190,6 +231,17 @@ export default function EditAdmissionDialog({
   const handleFileChange = (e: React.ChangeEvent<HTMLInputElement>) => {
     const file = e.target.files?.[0];
     if (file && selectedDocKey) {
+      const allowedTypes = ["image/jpeg", "image/jpg", "image/png", "image/webp", "application/pdf"];
+      if (!allowedTypes.includes(file.type) && !/\.(jpe?g|png|webp|pdf)$/i.test(file.name)) {
+        toast.error("Only JPG, PNG, WEBP, or PDF files are allowed.");
+        e.target.value = "";
+        return;
+      }
+      if (file.size > 10 * 1024 * 1024) {
+        toast.error("Document size must not exceed 10MB.");
+        e.target.value = "";
+        return;
+      }
       setSelectedFiles((prev) => ({
         ...prev,
         [selectedDocKey]: file,
@@ -209,6 +261,62 @@ export default function EditAdmissionDialog({
   const handleSaveDetails = (e: React.FormEvent) => {
     e.preventDefault();
     if (!admission?.id) return;
+
+    const todayStr = new Date().toISOString().split("T")[0];
+    let dobError = validateRequired(editForm.dob, "Date of birth");
+    if (!dobError && editForm.dob > todayStr) {
+      dobError = "Date of birth cannot be in the future.";
+    }
+
+    const cleanStudent = editForm.phone_student.replace(/\D/g, "");
+    const cleanFather = editForm.phone_father.replace(/\D/g, "");
+    const cleanFatherAlt = editForm.phone_father_2.replace(/\D/g, "");
+
+    let fatherPhoneErr = validatePhone(editForm.phone_father, false, "Father's phone");
+    if (!fatherPhoneErr && cleanStudent && cleanFather && cleanStudent === cleanFather) {
+      fatherPhoneErr = "Father's phone number cannot be the same as Student's phone number.";
+    }
+
+    let fatherAltPhoneErr = validatePhone(editForm.phone_father_2, false, "Alternate father's phone");
+    if (!fatherAltPhoneErr && cleanStudent && cleanFatherAlt && cleanStudent === cleanFatherAlt) {
+      fatherAltPhoneErr = "Alternate phone cannot be the same as Student's phone number.";
+    } else if (!fatherAltPhoneErr && cleanFather && cleanFatherAlt && cleanFather === cleanFatherAlt) {
+      fatherAltPhoneErr = "Alternate phone cannot be the same as Father's phone number.";
+    }
+
+    const errors = cleanErrors({
+      first_name: validateRequired(editForm.first_name, "First name"),
+      surname: validateRequired(editForm.surname, "Surname"),
+      dob: dobError,
+      phone_student: validatePhone(editForm.phone_student, true, "Student phone"),
+      email: validateEmail(editForm.email, true, "Student email"),
+      phone_father: fatherPhoneErr,
+      phone_father_2: fatherAltPhoneErr,
+      email_parent: validateEmail(editForm.email_parent, false, "Parent email"),
+      pincode: validatePincode(editForm.pincode, false),
+      course: validateRequired(editForm.course, "Course"),
+      tenth_percentage: validatePercentage(editForm.tenth_percentage, false, "10th percentage"),
+      tenth_percentile: validatePercentage(editForm.tenth_percentile, false, "10th percentile"),
+      twelfth_percentage: validatePercentage(editForm.twelfth_percentage, false, "12th percentage"),
+      twelfth_percentile: validatePercentage(editForm.twelfth_percentile, false, "12th percentile"),
+    });
+
+    if (hasErrors(errors)) {
+      setFieldErrors(errors);
+      const firstKey = Object.keys(errors)[0];
+      if (["first_name", "surname", "dob"].includes(firstKey)) {
+        setActiveTab("personal");
+      } else if (["phone_student", "email", "phone_father", "phone_father_2", "email_parent", "pincode"].includes(firstKey)) {
+        setActiveTab("contact");
+      } else if (["course"].includes(firstKey)) {
+        setActiveTab("academic");
+      } else {
+        setActiveTab("education");
+      }
+      toast.error(firstError(errors) || "Please fix the highlighted fields.");
+      return;
+    }
+    setFieldErrors({});
 
     const payload = new FormData();
 
@@ -243,6 +351,14 @@ export default function EditAdmissionDialog({
         onSaveSuccess();
       },
       getError: (err: any) => {
+        const backendErrors = err?.response?.data?.errors;
+        if (backendErrors && typeof backendErrors === "object") {
+          const mapped: FieldErrors<string> = {};
+          Object.entries(backendErrors).forEach(([k, v]) => {
+            mapped[k] = Array.isArray(v) ? String(v[0]) : String(v);
+          });
+          setFieldErrors((prev) => ({ ...prev, ...mapped }));
+        }
         const errMsg = err?.response?.data?.message || err?.message || "Failed to update details";
         toast.error(errMsg);
       }
@@ -261,8 +377,8 @@ export default function EditAdmissionDialog({
           </DialogDescription>
         </DialogHeader>
 
-        <form onSubmit={handleSaveDetails} className="flex-1 flex flex-col min-h-0">
-          <Tabs defaultValue="personal" className="flex-1 flex flex-col min-h-0">
+        <form onSubmit={handleSaveDetails} noValidate className="flex-1 flex flex-col min-h-0">
+          <Tabs value={activeTab} onValueChange={setActiveTab} className="flex-1 flex flex-col min-h-0">
             <div className="px-6 py-2 border-b border-border bg-muted/5">
               <TabsList className="grid grid-cols-5 w-full h-9 p-0.5 bg-muted/80 rounded-lg">
                 <TabsTrigger value="personal" className="text-xs font-semibold">Personal</TabsTrigger>
@@ -281,28 +397,37 @@ export default function EditAdmissionDialog({
                     <Label className="text-xs font-semibold text-text-primary">First Name <span className="text-destructive">*</span></Label>
                     <Input
                       required
+                      maxLength={100}
                       value={editForm.first_name}
                       onChange={(e) => handleEditFormChange("first_name", e.target.value)}
+                      className={errorInputClass(Boolean(fieldErrors.first_name))}
                       placeholder="e.g. Tulsi"
                     />
+                    <FieldError message={fieldErrors.first_name} />
                   </div>
                   <div className="space-y-1.5">
                     <Label className="text-xs font-semibold text-text-primary">Surname <span className="text-destructive">*</span></Label>
                     <Input
                       required
+                      maxLength={100}
                       value={editForm.surname}
                       onChange={(e) => handleEditFormChange("surname", e.target.value)}
+                      className={errorInputClass(Boolean(fieldErrors.surname))}
                       placeholder="e.g. Kerai"
                     />
+                    <FieldError message={fieldErrors.surname} />
                   </div>
                   <div className="space-y-1.5">
                     <Label className="text-xs font-semibold text-text-primary">Date of Birth <span className="text-destructive">*</span></Label>
                     <Input
                       required
                       type="date"
+                      max={new Date().toISOString().split("T")[0]}
                       value={editForm.dob}
                       onChange={(e) => handleEditFormChange("dob", e.target.value)}
+                      className={errorInputClass(Boolean(fieldErrors.dob))}
                     />
+                    <FieldError message={fieldErrors.dob} />
                   </div>
                   <div className="space-y-1.5">
                     <Label className="text-xs font-semibold text-text-primary">Category</Label>
@@ -349,47 +474,65 @@ export default function EditAdmissionDialog({
                     <Input
                       required
                       type="tel"
+                      inputMode="numeric"
+                      maxLength={10}
                       value={editForm.phone_student}
                       onChange={(e) => handleEditFormChange("phone_student", e.target.value)}
+                      className={errorInputClass(Boolean(fieldErrors.phone_student))}
                       placeholder="e.g. 9954563258"
                     />
+                    <FieldError message={fieldErrors.phone_student} />
                   </div>
                   <div className="space-y-1.5">
                     <Label className="text-xs font-semibold text-text-primary">Student Email <span className="text-destructive">*</span></Label>
                     <Input
                       required
                       type="email"
+                      maxLength={150}
                       value={editForm.email}
                       onChange={(e) => handleEditFormChange("email", e.target.value)}
+                      className={errorInputClass(Boolean(fieldErrors.email))}
                       placeholder="e.g. email@example.com"
                     />
+                    <FieldError message={fieldErrors.email} />
                   </div>
                   <div className="space-y-1.5">
                     <Label className="text-xs font-semibold text-text-primary">Father's Phone</Label>
                     <Input
                       type="tel"
+                      inputMode="numeric"
+                      maxLength={10}
                       value={editForm.phone_father}
                       onChange={(e) => handleEditFormChange("phone_father", e.target.value)}
+                      className={errorInputClass(Boolean(fieldErrors.phone_father))}
                       placeholder="e.g. 9978221566"
                     />
+                    <FieldError message={fieldErrors.phone_father} />
                   </div>
                   <div className="space-y-1.5">
                     <Label className="text-xs font-semibold text-text-primary">Alt Father's Phone</Label>
                     <Input
                       type="tel"
+                      inputMode="numeric"
+                      maxLength={10}
                       value={editForm.phone_father_2}
                       onChange={(e) => handleEditFormChange("phone_father_2", e.target.value)}
+                      className={errorInputClass(Boolean(fieldErrors.phone_father_2))}
                       placeholder="Alternate phone"
                     />
+                    <FieldError message={fieldErrors.phone_father_2} />
                   </div>
                   <div className="space-y-1.5 md:col-span-2">
                     <Label className="text-xs font-semibold text-text-primary">Parent Email</Label>
                     <Input
                       type="email"
+                      maxLength={150}
                       value={editForm.email_parent}
                       onChange={(e) => handleEditFormChange("email_parent", e.target.value)}
+                      className={errorInputClass(Boolean(fieldErrors.email_parent))}
                       placeholder="parent@example.com"
                     />
+                    <FieldError message={fieldErrors.email_parent} />
                   </div>
                   <div className="space-y-1.5 md:col-span-2">
                     <Label className="text-xs font-semibold text-text-primary">Street Address</Label>
@@ -426,10 +569,15 @@ export default function EditAdmissionDialog({
                   <div className="space-y-1.5">
                     <Label className="text-xs font-semibold text-text-primary">Pincode</Label>
                     <Input
+                      type="text"
+                      inputMode="numeric"
+                      maxLength={6}
                       value={editForm.pincode}
                       onChange={(e) => handleEditFormChange("pincode", e.target.value)}
+                      className={errorInputClass(Boolean(fieldErrors.pincode))}
                       placeholder="Pincode"
                     />
+                    <FieldError message={fieldErrors.pincode} />
                   </div>
                   <div className="space-y-1.5">
                     <Label className="text-xs font-semibold text-text-primary">Country</Label>
@@ -687,22 +835,28 @@ export default function EditAdmissionDialog({
                     <div className="space-y-1.5">
                       <Label className="text-xs font-semibold text-text-primary">Percentage (%)</Label>
                       <Input
-                        type="number" min="0"
-                        step="0.01"
+                        type="text"
+                        inputMode="decimal"
+                        maxLength={6}
                         value={editForm.tenth_percentage}
                         onChange={(e) => handleEditFormChange("tenth_percentage", e.target.value)}
+                        className={errorInputClass(Boolean(fieldErrors.tenth_percentage))}
                         placeholder="e.g. 86.16"
                       />
+                      <FieldError message={fieldErrors.tenth_percentage} />
                     </div>
                     <div className="space-y-1.5">
                       <Label className="text-xs font-semibold text-text-primary">Percentile</Label>
                       <Input
-                        type="number" min="0"
-                        step="0.01"
+                        type="text"
+                        inputMode="decimal"
+                        maxLength={6}
                         value={editForm.tenth_percentile}
                         onChange={(e) => handleEditFormChange("tenth_percentile", e.target.value)}
+                        className={errorInputClass(Boolean(fieldErrors.tenth_percentile))}
                         placeholder="e.g. 95.42"
                       />
+                      <FieldError message={fieldErrors.tenth_percentile} />
                     </div>
                   </div>
                 </div>
@@ -763,22 +917,28 @@ export default function EditAdmissionDialog({
                     <div className="space-y-1.5">
                       <Label className="text-xs font-semibold text-text-primary">Percentage (%)</Label>
                       <Input
-                        type="number" min="0"
-                        step="0.01"
+                        type="text"
+                        inputMode="decimal"
+                        maxLength={6}
                         value={editForm.twelfth_percentage}
                         onChange={(e) => handleEditFormChange("twelfth_percentage", e.target.value)}
+                        className={errorInputClass(Boolean(fieldErrors.twelfth_percentage))}
                         placeholder="e.g. 80.16"
                       />
+                      <FieldError message={fieldErrors.twelfth_percentage} />
                     </div>
                     <div className="space-y-1.5">
                       <Label className="text-xs font-semibold text-text-primary">Percentile</Label>
                       <Input
-                        type="number" min="0"
-                        step="0.01"
+                        type="text"
+                        inputMode="decimal"
+                        maxLength={6}
                         value={editForm.twelfth_percentile}
                         onChange={(e) => handleEditFormChange("twelfth_percentile", e.target.value)}
+                        className={errorInputClass(Boolean(fieldErrors.twelfth_percentile))}
                         placeholder="e.g. 95.42"
                       />
+                      <FieldError message={fieldErrors.twelfth_percentile} />
                     </div>
                   </div>
                 </div>

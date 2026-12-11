@@ -1,6 +1,6 @@
 import { useState, useEffect, useCallback } from "react";
 import { useDispatch } from "react-redux";
-import { Search, UserCheck, Loader2, X } from "lucide-react";
+import { Search, UserCheck, Loader2 } from "lucide-react";
 import {
   Dialog,
   DialogContent,
@@ -18,6 +18,8 @@ import { APILead } from "@/types/crm";
 import { useToast } from "@/hooks/useToast";
 import { leadActions, userActions } from "@/redux/actions";
 import { useAuth } from "@/hooks/useAuth";
+import { FieldError, errorInputClass } from "@/components/common/FieldError";
+import { FieldErrors, cleanErrors, firstError, hasErrors, validateRequired } from "@/utils/formValidation";
 import {
   filterLeadAssignees,
   getLeadAssigneeRoleBadge,
@@ -53,6 +55,7 @@ export default function AssignLeadDialog({
   const [selectedUser, setSelectedUser] = useState<UserOption | null>(null);
   const [note, setNote] = useState("");
   const [assigning, setAssigning] = useState(false);
+  const [fieldErrors, setFieldErrors] = useState<FieldErrors<"selectedUser">>({});
 
   /* ─── Fetch users on open ─────────────────────────────────── */
   useEffect(() => {
@@ -61,6 +64,7 @@ export default function AssignLeadDialog({
     setSearch("");
     setSelectedUser(null);
     setNote("");
+    setFieldErrors({});
 
     dispatch({
       type: userActions.GET_USERS_FOR_ASSIGN,
@@ -87,11 +91,21 @@ export default function AssignLeadDialog({
   const isReassign = !!lead?.assigned_to_name || !!lead?.assigned_to;
 
   const handleAssign = useCallback(() => {
-    if (!lead || !selectedUser) return;
+    if (!lead) return;
     if (isReassign && user?.role === "front_desk") {
       toast.error("Front desk users cannot reassign leads");
       return;
     }
+
+    const errors = cleanErrors<"selectedUser">({
+      selectedUser: validateRequired(selectedUser?.id, "Team member"),
+    });
+    if (hasErrors(errors) || !selectedUser) {
+      setFieldErrors(errors);
+      toast.error(firstError(errors) || "Please select a team member to assign.");
+      return;
+    }
+    setFieldErrors({});
     setAssigning(true);
 
     dispatch({
@@ -153,68 +167,74 @@ export default function AssignLeadDialog({
           </div>
 
           {/* User list */}
-          <div className="border rounded-lg overflow-hidden max-h-56 overflow-y-auto">
-            {usersLoading ? (
-              <div className="flex items-center justify-center py-8 gap-2 text-muted-foreground text-sm">
-                <Loader2 className="w-4 h-4 animate-spin" />
-                Loading users…
-              </div>
-            ) : filtered.length === 0 ? (
-              <div className="flex items-center justify-center py-8 text-muted-foreground text-sm">
-                No users found
-              </div>
-            ) : (
-              <ul className="divide-y">
-                {filtered.map((u) => {
-                  const isSelected = selectedUser?.id === u.id;
-                  return (
-                    <li key={u.id}>
-                      <button
-                        type="button"
-                        onClick={() => setSelectedUser(isSelected ? null : u)}
-                        className={cn(
-                          "w-full flex items-center gap-3 px-3 py-2.5 text-left transition-colors",
-                          isSelected
-                            ? "bg-primary/10 text-primary"
-                            : "hover:bg-muted/60"
-                        )}
-                      >
-                        {/* Avatar initial */}
-                        <span
+          <div>
+            <div className={errorInputClass(Boolean(fieldErrors.selectedUser), "border rounded-lg overflow-hidden max-h-56 overflow-y-auto")}>
+              {usersLoading ? (
+                <div className="flex items-center justify-center py-8 gap-2 text-muted-foreground text-sm">
+                  <Loader2 className="w-4 h-4 animate-spin" />
+                  Loading users…
+                </div>
+              ) : filtered.length === 0 ? (
+                <div className="flex items-center justify-center py-8 text-muted-foreground text-sm">
+                  No users found
+                </div>
+              ) : (
+                <ul className="divide-y">
+                  {filtered.map((u) => {
+                    const isSelected = selectedUser?.id === u.id;
+                    return (
+                      <li key={u.id}>
+                        <button
+                          type="button"
+                          onClick={() => {
+                            setSelectedUser(isSelected ? null : u);
+                            setFieldErrors({});
+                          }}
                           className={cn(
-                            "flex-shrink-0 w-8 h-8 rounded-full flex items-center justify-center text-xs font-semibold",
+                            "w-full flex items-center gap-3 px-3 py-2.5 text-left transition-colors",
                             isSelected
-                              ? "bg-primary text-primary-foreground"
-                              : "bg-muted text-muted-foreground"
+                              ? "bg-primary/10 text-primary"
+                              : "hover:bg-muted/60"
                           )}
                         >
-                          {(u.name || u.full_name || u.first_name || "?")?.[0]?.toUpperCase() ?? "?"}
-                        </span>
-                        <div className="flex-1 min-w-0">
-                          <p className="text-sm font-medium truncate">{u.name || u.full_name || u.first_name || "Unknown User"}</p>
-                          {u.email && (
-                            <p className="text-xs text-muted-foreground truncate">
-                              {u.email}
-                            </p>
+                          {/* Avatar initial */}
+                          <span
+                            className={cn(
+                              "flex-shrink-0 w-8 h-8 rounded-full flex items-center justify-center text-xs font-semibold",
+                              isSelected
+                                ? "bg-primary text-primary-foreground"
+                                : "bg-muted text-muted-foreground"
+                            )}
+                          >
+                            {(u.name || u.full_name || u.first_name || "?")?.[0]?.toUpperCase() ?? "?"}
+                          </span>
+                          <div className="flex-1 min-w-0">
+                            <p className="text-sm font-medium truncate">{u.name || u.full_name || u.first_name || "Unknown User"}</p>
+                            {u.email && (
+                              <p className="text-xs text-muted-foreground truncate">
+                                {u.email}
+                              </p>
+                            )}
+                          </div>
+                          {(() => {
+                            const roleBadge = getLeadAssigneeRoleBadge(u);
+                            return roleBadge ? (
+                              <span className="flex-shrink-0 text-[10px] bg-muted px-1.5 py-0.5 rounded text-muted-foreground capitalize">
+                                {roleBadge.replace(/_/g, " ")}
+                              </span>
+                            ) : null;
+                          })()}
+                          {isSelected && (
+                            <UserCheck className="flex-shrink-0 w-4 h-4 text-primary" />
                           )}
-                        </div>
-                        {(() => {
-                          const roleBadge = getLeadAssigneeRoleBadge(u);
-                          return roleBadge ? (
-                            <span className="flex-shrink-0 text-[10px] bg-muted px-1.5 py-0.5 rounded text-muted-foreground capitalize">
-                              {roleBadge.replace(/_/g, " ")}
-                            </span>
-                          ) : null;
-                        })()}
-                        {isSelected && (
-                          <UserCheck className="flex-shrink-0 w-4 h-4 text-primary" />
-                        )}
-                      </button>
-                    </li>
-                  );
-                })}
-              </ul>
-            )}
+                        </button>
+                      </li>
+                    );
+                  })}
+                </ul>
+              )}
+            </div>
+            <FieldError message={fieldErrors.selectedUser} />
           </div>
 
           {/* Optional note */}
@@ -226,9 +246,10 @@ export default function AssignLeadDialog({
               id="assign-note"
               placeholder="e.g. Assigned for follow-up..."
               value={note}
+              maxLength={500}
               onChange={(e) => setNote(e.target.value)}
               onKeyDown={(e) => {
-                if (e.key === "Enter" && selectedUser) handleAssign();
+                if (e.key === "Enter") handleAssign();
               }}
               className="h-9 text-sm"
             />
@@ -253,7 +274,7 @@ export default function AssignLeadDialog({
             <Button
               size="sm"
               onClick={handleAssign}
-              disabled={!selectedUser || assigning || (isReassign && user?.role === "front_desk")}
+              disabled={assigning || (isReassign && user?.role === "front_desk")}
               className="gap-1.5"
             >
               {assigning ? (

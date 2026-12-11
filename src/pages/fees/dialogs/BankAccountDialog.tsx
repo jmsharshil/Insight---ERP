@@ -11,7 +11,29 @@ import { Label } from "@/components/ui/label";
 import { Input } from "@/components/ui/input";
 import { Button } from "@/components/ui/button";
 import { useToast } from "@/hooks/useToast";
+import { FieldError, errorInputClass } from "@/components/common/FieldError";
+import {
+  type FieldErrors,
+  sanitizeIfsc,
+  sanitizeDecimal,
+  validateRequired,
+  validateIfsc,
+  validatePositiveNumber,
+  cleanErrors,
+  hasErrors,
+  firstError,
+} from "@/utils/formValidation";
 import { cn, formatCurrency, formatDate } from "@/lib/utils";
+
+type BankAccountField =
+  | "name"
+  | "bank_name"
+  | "account_number"
+  | "ifsc_code"
+  | "branch_name"
+  | "m_id"
+  | "razorpay_account_id"
+  | "max_payment_amount";
 
 interface BankAccountDialogProps {
   open: boolean;
@@ -53,11 +75,15 @@ export function BankAccountDialog({
   const [hasLimit, setHasLimit] = useState(false);
   const [maxPaymentAmount, setMaxPaymentAmount] = useState("");
   const [isActive, setIsActive] = useState(true);
-  const [localError, setLocalError] = useState<string | null>(null);
+  const [localErrors, setLocalErrors] = useState<FieldErrors<BankAccountField>>({});
+
+  const clearLocalError = (field: BankAccountField) => {
+    setLocalErrors((prev) => (prev[field] ? { ...prev, [field]: undefined } : prev));
+  };
 
   useEffect(() => {
     if (open) {
-      setLocalError(null);
+      setLocalErrors({});
       setBankName(account?.bank_name || "");
       setAccountName(account?.name || "");
       setAccountNumber(account?.account_number || "");
@@ -84,28 +110,38 @@ export function BankAccountDialog({
   }, [open, account]);
 
   const handleSave = () => {
-    setLocalError(null);
     const trimmedName = accountName.trim();
     const trimmedBank = bankName.trim();
     const trimmedNumber = accountNumber.trim();
     const trimmedIfsc = ifscCode.trim().toUpperCase();
 
-    if (!trimmedName || !trimmedBank || !trimmedNumber || !trimmedIfsc) {
-      const msg = "Please fill in Account Name, Bank Name, Account Number, and IFSC Code.";
-      setLocalError(msg);
-      toast.error(msg);
+    let accountNumberErr = validateRequired(trimmedNumber, "Account number");
+    if (
+      !accountNumberErr &&
+      trimmedNumber.toUpperCase() !== "NA" &&
+      trimmedNumber.toUpperCase() !== "N/A" &&
+      trimmedNumber.length < 6
+    ) {
+      accountNumberErr = "Account number must be at least 6 characters.";
+    }
+
+    const errors = cleanErrors<BankAccountField>({
+      name: validateRequired(trimmedName, "Account name"),
+      bank_name: validateRequired(trimmedBank, "Bank name"),
+      account_number: accountNumberErr,
+      ifsc_code: validateIfsc(trimmedIfsc, true, true),
+      max_payment_amount: hasLimit
+        ? validatePositiveNumber(maxPaymentAmount, true, "Max payment amount")
+        : undefined,
+    });
+
+    if (hasErrors(errors)) {
+      setLocalErrors(errors);
+      toast.error(firstError(errors) || "Please fix the errors before saving.");
       return;
     }
 
-    if (hasLimit) {
-      const parsedAmount = Number(maxPaymentAmount);
-      if (!maxPaymentAmount.trim() || Number.isNaN(parsedAmount) || parsedAmount <= 0) {
-        const msg = "Max payment amount is required and must be greater than 0 when limit is enabled.";
-        setLocalError(msg);
-        toast.error(msg);
-        return;
-      }
-    }
+    setLocalErrors({});
 
     const payload: Record<string, any> = {
       name: trimmedName,
@@ -127,11 +163,11 @@ export function BankAccountDialog({
   };
 
   const isUnlimited = !account?.has_limit && (account?.remaining_capacity === null || account?.remaining_capacity === undefined);
-  const nameErr = getFieldError(fieldErrors, "name");
-  const bankNameErr = getFieldError(fieldErrors, "bank_name");
-  const accountNumberErr = getFieldError(fieldErrors, "account_number");
-  const ifscErr = getFieldError(fieldErrors, "ifsc_code");
-  const maxPaymentErr = getFieldError(fieldErrors, "max_payment_amount");
+  const nameErr = localErrors.name || getFieldError(fieldErrors, "name");
+  const bankNameErr = localErrors.bank_name || getFieldError(fieldErrors, "bank_name");
+  const accountNumberErr = localErrors.account_number || getFieldError(fieldErrors, "account_number");
+  const ifscErr = localErrors.ifsc_code || getFieldError(fieldErrors, "ifsc_code");
+  const maxPaymentErr = localErrors.max_payment_amount || getFieldError(fieldErrors, "max_payment_amount");
 
   return (
     <Sheet open={open} onOpenChange={(o) => !o && !loading && onClose()}>
@@ -148,12 +184,6 @@ export function BankAccountDialog({
         </SheetHeader>
 
         <div className="space-y-4 py-3">
-          {localError && (
-            <div className="rounded-lg border border-destructive/30 bg-destructive/10 px-3 py-2 text-xs text-destructive">
-              {localError}
-            </div>
-          )}
-
           <div className="grid grid-cols-1 sm:grid-cols-2 gap-3">
             <div className="space-y-1.5 text-sm">
               <Label htmlFor="account-name">Account Name / Label *</Label>
@@ -161,9 +191,14 @@ export function BankAccountDialog({
                 id="account-name"
                 placeholder="e.g. Insight HDFC Account 1"
                 value={accountName}
-                onChange={(e) => setAccountName(e.target.value)}
+                maxLength={120}
+                onChange={(e) => {
+                  setAccountName(e.target.value);
+                  clearLocalError("name");
+                }}
+                className={errorInputClass(Boolean(nameErr))}
               />
-              {nameErr && <p className="text-xs text-destructive">{nameErr}</p>}
+              <FieldError message={nameErr} />
             </div>
 
             <div className="space-y-1.5 text-sm">
@@ -172,9 +207,14 @@ export function BankAccountDialog({
                 id="bank-name"
                 placeholder="e.g. HDFC Bank"
                 value={bankName}
-                onChange={(e) => setBankName(e.target.value)}
+                maxLength={120}
+                onChange={(e) => {
+                  setBankName(e.target.value);
+                  clearLocalError("bank_name");
+                }}
+                className={errorInputClass(Boolean(bankNameErr))}
               />
-              {bankNameErr && <p className="text-xs text-destructive">{bankNameErr}</p>}
+              <FieldError message={bankNameErr} />
             </div>
 
             <div className="space-y-1.5 text-sm">
@@ -183,21 +223,30 @@ export function BankAccountDialog({
                 id="account-number"
                 placeholder="e.g. 50200012345678"
                 value={accountNumber}
-                onChange={(e) => setAccountNumber(e.target.value)}
+                maxLength={30}
+                onChange={(e) => {
+                  setAccountNumber(e.target.value.replace(/[^a-zA-Z0-9]/g, "").slice(0, 30));
+                  clearLocalError("account_number");
+                }}
+                className={errorInputClass(Boolean(accountNumberErr), "font-mono")}
               />
-              {accountNumberErr && <p className="text-xs text-destructive">{accountNumberErr}</p>}
+              <FieldError message={accountNumberErr} />
             </div>
 
             <div className="space-y-1.5 text-sm">
               <Label htmlFor="ifsc-code">IFSC Code *</Label>
               <Input
                 id="ifsc-code"
-                placeholder="e.g. HDFC0000123"
+                placeholder="e.g. HDFC0000123 or NA"
                 value={ifscCode}
-                onChange={(e) => setIfscCode(e.target.value.toUpperCase())}
-                className="uppercase font-mono"
+                maxLength={11}
+                onChange={(e) => {
+                  setIfscCode(sanitizeIfsc(e.target.value));
+                  clearLocalError("ifsc_code");
+                }}
+                className={errorInputClass(Boolean(ifscErr), "uppercase font-mono")}
               />
-              {ifscErr && <p className="text-xs text-destructive">{ifscErr}</p>}
+              <FieldError message={ifscErr} />
             </div>
 
             <div className="space-y-1.5 text-sm">
@@ -206,7 +255,11 @@ export function BankAccountDialog({
                 id="branch-name"
                 placeholder="e.g. CG Road"
                 value={branchName}
-                onChange={(e) => setBranchName(e.target.value)}
+                maxLength={120}
+                onChange={(e) => {
+                  setBranchName(e.target.value);
+                  clearLocalError("branch_name");
+                }}
               />
             </div>
 
@@ -216,7 +269,11 @@ export function BankAccountDialog({
                 id="m-id"
                 placeholder="e.g. insight@hdfcbank"
                 value={mId}
-                onChange={(e) => setMId(e.target.value)}
+                maxLength={100}
+                onChange={(e) => {
+                  setMId(e.target.value);
+                  clearLocalError("m_id");
+                }}
               />
             </div>
           </div>
@@ -227,7 +284,11 @@ export function BankAccountDialog({
               id="razorpay-account-id"
               placeholder="Optional Razorpay route/linked account ID"
               value={razorpayAccountId}
-              onChange={(e) => setRazorpayAccountId(e.target.value)}
+              maxLength={100}
+              onChange={(e) => {
+                setRazorpayAccountId(e.target.value);
+                clearLocalError("razorpay_account_id");
+              }}
             />
           </div>
 
@@ -244,6 +305,7 @@ export function BankAccountDialog({
                   setHasLimit(next);
                   if (!next) {
                     setMaxPaymentAmount("");
+                    clearLocalError("max_payment_amount");
                   }
                 }}
               />
@@ -264,14 +326,17 @@ export function BankAccountDialog({
                 <Label htmlFor="max-payment-amount">Max Payment Amount (₹) *</Label>
                 <Input
                   id="max-payment-amount"
-                  type="number"
-                  min="0.01"
-                  step="0.01"
+                  type="text"
+                  inputMode="decimal"
                   placeholder="e.g. 2000000.00"
                   value={maxPaymentAmount}
-                  onChange={(e) => setMaxPaymentAmount(e.target.value)}
+                  onChange={(e) => {
+                    setMaxPaymentAmount(sanitizeDecimal(e.target.value));
+                    clearLocalError("max_payment_amount");
+                  }}
+                  className={errorInputClass(Boolean(maxPaymentErr))}
                 />
-                {maxPaymentErr && <p className="text-xs text-destructive">{maxPaymentErr}</p>}
+                <FieldError message={maxPaymentErr} />
               </div>
             )}
           </div>
@@ -364,13 +429,7 @@ export function BankAccountDialog({
           </Button>
           <Button
             onClick={handleSave}
-            disabled={
-              loading ||
-              !bankName.trim() ||
-              !accountName.trim() ||
-              !accountNumber.trim() ||
-              !ifscCode.trim()
-            }
+            disabled={loading}
             className="bg-primary hover:bg-primary-dark text-primary-foreground font-semibold"
           >
             {loading ? "Saving..." : account ? "Update Account" : "Save Account"}

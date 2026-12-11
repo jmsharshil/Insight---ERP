@@ -23,6 +23,17 @@ import {
 } from "@/components/ui/select";
 import { Button } from "@/components/ui/button";
 import { Plus, Minus } from "lucide-react";
+import { useToast } from "@/hooks/useToast";
+import { FieldError, errorInputClass } from "@/components/common/FieldError";
+import {
+  sanitizeDecimal,
+  validateRequired,
+  validatePositiveNumber,
+  validateNonNegativeNumber,
+  cleanErrors,
+  hasErrors,
+  firstError,
+} from "@/utils/formValidation";
 import { type FeesStructure } from "@/redux/slices/feesSlice";
 import { getAvailableYears } from "@/lib/utils";
 
@@ -47,6 +58,7 @@ export function FeeStructureDialog({
   serverErrors,
   onClearServerError,
 }: FeeStructureDialogProps) {
+  const toast = useToast();
   const dispatch = useDispatch<AppDispatch>();
   const [name, setName] = useState("");
   const [course, setCourse] = useState("");
@@ -455,32 +467,83 @@ export function FeeStructureDialog({
     const inst3Val = parseOptionalAmount(installment3Amount);
     const inst4Val = parseOptionalAmount(installment4Amount);
 
-    const validationErrors: Record<string, string> = {};
-    if (after24Val !== null && after24Val < 0) {
-      validationErrors.after_24_hours_till_15_days_amount =
-        "After 24 hours till 15 days amount cannot be negative.";
+    let tokenErr = validateNonNegativeNumber(tokenAmount, false, "Token amount");
+    if (!tokenErr && tokenAmount.trim() && finalTotalAmount > 0 && Number(tokenAmount) > finalTotalAmount) {
+      tokenErr = "Token amount cannot exceed total fee.";
     }
-    if (inst1Val !== null && inst1Val < 0) {
-      validationErrors.installment_1_amount = "1st installment amount cannot be negative.";
-    }
-    if (inst2Val !== null && inst2Val < 0) {
-      validationErrors.installment_2_amount = "2nd installment amount cannot be negative.";
-    }
-    if (inst3Val !== null && inst3Val < 0) {
-      validationErrors.installment_3_amount = "3rd installment amount cannot be negative.";
-    }
-    if (inst4Val !== null && inst4Val < 0) {
-      validationErrors.installment_4_amount = "4th installment amount cannot be negative.";
-    }
-    if (Object.keys(validationErrors).length > 0) {
+
+    const rawErrors: Record<string, string | undefined> = {
+      course: validateRequired(course, "Course"),
+      attempt: validateRequired(attempt, "Attempt"),
+      year: validateRequired(year, "Year"),
+      total_amount: validatePositiveNumber(
+        totalAmount,
+        true,
+        hasModules ? "All modules fee" : "Institute fee",
+      ),
+      token_amount: tokenErr,
+      icsi_registration_fees:
+        isCseet || isCsProfessional
+          ? validateNonNegativeNumber(icsiRegistrationFees, false, "ICSI registration fees")
+          : undefined,
+      icsi_exam_fees: isSpecialLevel
+        ? validateNonNegativeNumber(icsiExamFees, false, "ICSI exam fees")
+        : undefined,
+      icsi_registration_fees_via_cseet: isCsExecutive
+        ? validateNonNegativeNumber(icsiRegistrationFeesViaCseet, false, "ICSI registration fees (Via CSEET)")
+        : undefined,
+      icsi_registration_fees_direct: isCsExecutive
+        ? validateNonNegativeNumber(icsiRegistrationFeesDirect, false, "ICSI registration fees (Direct)")
+        : undefined,
+      institute_fees_module_1: hasModules
+        ? validateNonNegativeNumber(instituteFeesModule1, false, "Module 1 fee")
+        : undefined,
+      institute_fees_module_2: hasModules
+        ? validateNonNegativeNumber(instituteFeesModule2, false, "Module 2 fee")
+        : undefined,
+      institute_fees_module_3: hasModules
+        ? validateNonNegativeNumber(instituteFeesModule3, false, "Module 3 fee")
+        : undefined,
+      institute_fees_module_4: hasModules
+        ? validateNonNegativeNumber(instituteFeesModule4, false, "Module 4 fee")
+        : undefined,
+      institute_fees_module_5: hasModules
+        ? validateNonNegativeNumber(instituteFeesModule5, false, "Module 5 fee")
+        : undefined,
+      after_24_hours_till_15_days_amount: validateNonNegativeNumber(
+        after24HoursTill15DaysAmount,
+        false,
+        "After 24 hours till 15 days amount",
+      ),
+      installment_1_amount: validateNonNegativeNumber(
+        installment1Amount,
+        false,
+        "1st installment amount",
+      ),
+      installment_2_amount: validateNonNegativeNumber(
+        installment2Amount,
+        false,
+        "2nd installment amount",
+      ),
+      installment_3_amount: validateNonNegativeNumber(
+        installment3Amount,
+        false,
+        "3rd installment amount",
+      ),
+      installment_4_amount: validateNonNegativeNumber(
+        installment4Amount,
+        false,
+        "4th installment amount",
+      ),
+    };
+
+    const validationErrors = cleanErrors(rawErrors) as Record<string, string>;
+    if (hasErrors(validationErrors)) {
       setLocalErrors(validationErrors);
+      toast.error(firstError(validationErrors) || "Please fix the errors before saving.");
       return;
     }
     setLocalErrors({});
-
-    if (!course || finalTotalAmount <= 0) {
-      return;
-    }
 
     const payload: any = {
       ...(name.trim() ? { name: name.trim() } : {}),
@@ -508,23 +571,13 @@ export function FeeStructureDialog({
       group_module: null,
       attempt,
       year,
-      description,
+      description: description.trim(),
       is_active: isActive,
       is_combo: isCombo,
     };
 
     onSubmit(payload);
   };
-
-  const canSave =
-    !loading &&
-    !!course &&
-    (parseFloat(totalAmount || "0") > 0 ||
-      parseFloat(instituteFeesModule1 || "0") > 0 ||
-      parseFloat(instituteFeesModule2 || "0") > 0 ||
-      parseFloat(instituteFeesModule3 || "0") > 0 ||
-      parseFloat(instituteFeesModule4 || "0") > 0 ||
-      parseFloat(instituteFeesModule5 || "0") > 0);
 
   return (
     <Sheet open={open} onOpenChange={(o) => !o && onClose()}>
@@ -547,8 +600,9 @@ export function FeeStructureDialog({
                 setCourse(val);
                 setLevel("");
                 setAttempt("");
+                clearFieldError("course");
               }}>
-                <SelectTrigger className="mt-1">
+                <SelectTrigger className={errorInputClass(Boolean(getFieldError("course")), "mt-1")}>
                   <SelectValue placeholder="Select Course" />
                 </SelectTrigger>
                 <SelectContent>
@@ -559,6 +613,7 @@ export function FeeStructureDialog({
                   ))}
                 </SelectContent>
               </Select>
+              <FieldError message={getFieldError("course")} />
             </div>
             <div>
               <Label>Level</Label>
@@ -619,9 +674,15 @@ export function FeeStructureDialog({
 
           <div className="grid grid-cols-2 gap-3">
             <div>
-              <Label>Attempt</Label>
-              <Select value={attempt} onValueChange={setAttempt}>
-                <SelectTrigger className="mt-1">
+              <Label>Attempt *</Label>
+              <Select
+                value={attempt}
+                onValueChange={(val) => {
+                  setAttempt(val);
+                  clearFieldError("attempt");
+                }}
+              >
+                <SelectTrigger className={errorInputClass(Boolean(getFieldError("attempt")), "mt-1")}>
                   <SelectValue placeholder="Select Attempt" />
                 </SelectTrigger>
                 <SelectContent>
@@ -630,11 +691,18 @@ export function FeeStructureDialog({
                   ))}
                 </SelectContent>
               </Select>
+              <FieldError message={getFieldError("attempt")} />
             </div>
             <div>
-              <Label>Year</Label>
-              <Select value={year} onValueChange={setYear}>
-                <SelectTrigger className="mt-1">
+              <Label>Year *</Label>
+              <Select
+                value={year}
+                onValueChange={(val) => {
+                  setYear(val);
+                  clearFieldError("year");
+                }}
+              >
+                <SelectTrigger className={errorInputClass(Boolean(getFieldError("year")), "mt-1")}>
                   <SelectValue placeholder="Select Year" />
                 </SelectTrigger>
                 <SelectContent>
@@ -643,6 +711,7 @@ export function FeeStructureDialog({
                   ))}
                 </SelectContent>
               </Select>
+              <FieldError message={getFieldError("year")} />
             </div>
           </div>
           {isCseet && (
@@ -676,6 +745,7 @@ export function FeeStructureDialog({
             <Textarea
               id="fs-desc"
               value={description}
+              maxLength={500}
               onChange={(e) => setDescription(e.target.value)}
               placeholder="Standard annual fee description..."
               rows={2}
@@ -689,23 +759,33 @@ export function FeeStructureDialog({
                 <Label htmlFor="fs-icsi-reg">ICSI Reg. Fees</Label>
                 <Input
                   id="fs-icsi-reg"
-                  type="number" min="0"
+                  type="text"
+                  inputMode="decimal"
                   value={icsiRegistrationFees}
-                  onChange={(e) => setIcsiRegistrationFees(e.target.value)}
+                  onChange={(e) => {
+                    setIcsiRegistrationFees(sanitizeDecimal(e.target.value));
+                    clearFieldError("icsi_registration_fees");
+                  }}
                   placeholder="0.00"
-                  className="mt-1"
+                  className={errorInputClass(Boolean(getFieldError("icsi_registration_fees")), "mt-1")}
                 />
+                <FieldError message={getFieldError("icsi_registration_fees")} />
               </div>
               <div>
                 <Label htmlFor="fs-icsi-exam">ICSI Exam Fees</Label>
                 <Input
                   id="fs-icsi-exam"
-                  type="number" min="0"
+                  type="text"
+                  inputMode="decimal"
                   value={icsiExamFees}
-                  onChange={(e) => setIcsiExamFees(e.target.value)}
+                  onChange={(e) => {
+                    setIcsiExamFees(sanitizeDecimal(e.target.value));
+                    clearFieldError("icsi_exam_fees");
+                  }}
                   placeholder="0.00"
-                  className="mt-1"
+                  className={errorInputClass(Boolean(getFieldError("icsi_exam_fees")), "mt-1")}
                 />
+                <FieldError message={getFieldError("icsi_exam_fees")} />
               </div>
             </div>
           )}
@@ -717,35 +797,50 @@ export function FeeStructureDialog({
                   <Label htmlFor="fs-icsi-reg-cseet">ICSI Reg. Fees (Via CSEET)</Label>
                   <Input
                     id="fs-icsi-reg-cseet"
-                    type="number" min="0"
+                    type="text"
+                    inputMode="decimal"
                     value={icsiRegistrationFeesViaCseet}
-                    onChange={(e) => setIcsiRegistrationFeesViaCseet(e.target.value)}
+                    onChange={(e) => {
+                      setIcsiRegistrationFeesViaCseet(sanitizeDecimal(e.target.value));
+                      clearFieldError("icsi_registration_fees_via_cseet");
+                    }}
                     placeholder="0.00"
-                    className="mt-1"
+                    className={errorInputClass(Boolean(getFieldError("icsi_registration_fees_via_cseet")), "mt-1")}
                   />
+                  <FieldError message={getFieldError("icsi_registration_fees_via_cseet")} />
                 </div>
                 <div>
                   <Label htmlFor="fs-icsi-reg-direct">ICSI Reg. Fees (Direct)</Label>
                   <Input
                     id="fs-icsi-reg-direct"
-                    type="number" min="0"
+                    type="text"
+                    inputMode="decimal"
                     value={icsiRegistrationFeesDirect}
-                    onChange={(e) => setIcsiRegistrationFeesDirect(e.target.value)}
+                    onChange={(e) => {
+                      setIcsiRegistrationFeesDirect(sanitizeDecimal(e.target.value));
+                      clearFieldError("icsi_registration_fees_direct");
+                    }}
                     placeholder="0.00"
-                    className="mt-1"
+                    className={errorInputClass(Boolean(getFieldError("icsi_registration_fees_direct")), "mt-1")}
                   />
+                  <FieldError message={getFieldError("icsi_registration_fees_direct")} />
                 </div>
               </div>
               <div>
                 <Label htmlFor="fs-icsi-exam">ICSI Exam Fees (Per Module)</Label>
                 <Input
                   id="fs-icsi-exam"
-                  type="number" min="0"
+                  type="text"
+                  inputMode="decimal"
                   value={icsiExamFees}
-                  onChange={(e) => setIcsiExamFees(e.target.value)}
+                  onChange={(e) => {
+                    setIcsiExamFees(sanitizeDecimal(e.target.value));
+                    clearFieldError("icsi_exam_fees");
+                  }}
                   placeholder="0.00 (per module)"
-                  className="mt-1"
+                  className={errorInputClass(Boolean(getFieldError("icsi_exam_fees")), "mt-1")}
                 />
+                <FieldError message={getFieldError("icsi_exam_fees")} />
                 <p className="text-[11px] text-muted-foreground mt-1">
                   Exam fee charged per module.
                   {parseFloat(icsiExamFees || "0") > 0 && renderedModules.length > 0 && (
@@ -764,23 +859,33 @@ export function FeeStructureDialog({
                 <Label htmlFor="fs-icsi-reg">ICSI Registration Fees</Label>
                 <Input
                   id="fs-icsi-reg"
-                  type="number" min="0"
+                  type="text"
+                  inputMode="decimal"
                   value={icsiRegistrationFees}
-                  onChange={(e) => setIcsiRegistrationFees(e.target.value)}
+                  onChange={(e) => {
+                    setIcsiRegistrationFees(sanitizeDecimal(e.target.value));
+                    clearFieldError("icsi_registration_fees");
+                  }}
                   placeholder="0.00"
-                  className="mt-1"
+                  className={errorInputClass(Boolean(getFieldError("icsi_registration_fees")), "mt-1")}
                 />
+                <FieldError message={getFieldError("icsi_registration_fees")} />
               </div>
               <div>
                 <Label htmlFor="fs-icsi-exam">ICSI Exam Fees (Per Module)</Label>
                 <Input
                   id="fs-icsi-exam"
-                  type="number" min="0"
+                  type="text"
+                  inputMode="decimal"
                   value={icsiExamFees}
-                  onChange={(e) => setIcsiExamFees(e.target.value)}
+                  onChange={(e) => {
+                    setIcsiExamFees(sanitizeDecimal(e.target.value));
+                    clearFieldError("icsi_exam_fees");
+                  }}
                   placeholder="0.00 (per module)"
-                  className="mt-1"
+                  className={errorInputClass(Boolean(getFieldError("icsi_exam_fees")), "mt-1")}
                 />
+                <FieldError message={getFieldError("icsi_exam_fees")} />
                 <p className="text-[11px] text-muted-foreground mt-1">
                   Exam fee charged per module.
                   {parseFloat(icsiExamFees || "0") > 0 && renderedModules.length > 0 && (
@@ -809,21 +914,29 @@ export function FeeStructureDialog({
               </div>
 
               <div className="grid grid-cols-2 gap-3">
-                {renderedModules.map((m) => (
-                  <div key={m.index}>
-                    <Label htmlFor={`fs-inst-mod${m.index}`}>{m.name} Fee</Label>
-                    <Input
-                      id={`fs-inst-mod${m.index}`}
-                      type="number"
-                      min="0"
-                      value={getModuleVal(m.index)}
-                      onChange={(e) => setModuleVal(m.index, e.target.value)}
-                      onBlur={handleModuleBlur}
-                      placeholder="0.00"
-                      className="mt-1"
-                    />
-                  </div>
-                ))}
+                {renderedModules.map((m) => {
+                  const modKey = `institute_fees_module_${m.index}`;
+                  const modErr = getFieldError(modKey);
+                  return (
+                    <div key={m.index}>
+                      <Label htmlFor={`fs-inst-mod${m.index}`}>{m.name} Fee</Label>
+                      <Input
+                        id={`fs-inst-mod${m.index}`}
+                        type="text"
+                        inputMode="decimal"
+                        value={getModuleVal(m.index)}
+                        onChange={(e) => {
+                          setModuleVal(m.index, sanitizeDecimal(e.target.value));
+                          clearFieldError(modKey);
+                        }}
+                        onBlur={handleModuleBlur}
+                        placeholder="0.00"
+                        className={errorInputClass(Boolean(modErr), "mt-1")}
+                      />
+                      <FieldError message={modErr} />
+                    </div>
+                  );
+                })}
               </div>
             </div>
           )}
@@ -834,13 +947,18 @@ export function FeeStructureDialog({
             </Label>
             <Input
               id="fs-amount"
-              type="number"
-              min="0"
+              type="text"
+              inputMode="decimal"
               value={totalAmount}
-              onChange={(e) => setTotalAmount(e.target.value)}
+              onChange={(e) => {
+                setTotalAmount(sanitizeDecimal(e.target.value));
+                clearFieldError("total_amount");
+                clearFieldError("token_amount");
+              }}
               placeholder="0.00"
-              className="mt-1"
+              className={errorInputClass(Boolean(getFieldError("total_amount")), "mt-1")}
             />
+            <FieldError message={getFieldError("total_amount")} />
             {hasModules && (
               <p className="text-[11px] text-muted-foreground mt-1">
                 Enter the total fee for all modules combined.
@@ -852,13 +970,17 @@ export function FeeStructureDialog({
             <Label htmlFor="fs-token-amount">Token Amount</Label>
             <Input
               id="fs-token-amount"
-              type="number"
-              min="0"
+              type="text"
+              inputMode="decimal"
               value={tokenAmount}
-              onChange={(e) => setTokenAmount(e.target.value)}
+              onChange={(e) => {
+                setTokenAmount(sanitizeDecimal(e.target.value));
+                clearFieldError("token_amount");
+              }}
               placeholder="0.00"
-              className="mt-1"
+              className={errorInputClass(Boolean(getFieldError("token_amount")), "mt-1")}
             />
+            <FieldError message={getFieldError("token_amount")} />
             <p className="text-[11px] text-muted-foreground mt-1">
               Token amount collected during online admission. Students choosing Token Payment receive a Razorpay link for this amount, with the remaining balance due within 15 days.
             </p>
@@ -868,21 +990,17 @@ export function FeeStructureDialog({
             <Label htmlFor="fs-after-24h">After 24 Hours Till 15 Days Amount (Optional)</Label>
             <Input
               id="fs-after-24h"
-              type="number"
-              min="0"
+              type="text"
+              inputMode="decimal"
               value={after24HoursTill15DaysAmount}
               onChange={(e) => {
-                setAfter24HoursTill15DaysAmount(e.target.value);
+                setAfter24HoursTill15DaysAmount(sanitizeDecimal(e.target.value));
                 clearFieldError("after_24_hours_till_15_days_amount");
               }}
               placeholder="Leave blank if not applicable"
-              className="mt-1"
+              className={errorInputClass(Boolean(getFieldError("after_24_hours_till_15_days_amount")), "mt-1")}
             />
-            {getFieldError("after_24_hours_till_15_days_amount") && (
-              <p className="text-xs text-destructive mt-1">
-                {getFieldError("after_24_hours_till_15_days_amount")}
-              </p>
-            )}
+            <FieldError message={getFieldError("after_24_hours_till_15_days_amount")} />
           </div>
 
           <div className="space-y-3 p-3 bg-muted/20 rounded-lg border border-border/60">
@@ -927,17 +1045,17 @@ export function FeeStructureDialog({
                     <Label htmlFor={`fs-${inst.key}`}>{inst.label}</Label>
                     <Input
                       id={`fs-${inst.key}`}
-                      type="number"
-                      min="0"
+                      type="text"
+                      inputMode="decimal"
                       value={inst.value}
                       onChange={(e) => {
-                        inst.setter(e.target.value);
+                        inst.setter(sanitizeDecimal(e.target.value));
                         clearFieldError(inst.key);
                       }}
                       placeholder="0.00"
-                      className="mt-1"
+                      className={errorInputClass(Boolean(errMsg), "mt-1")}
                     />
-                    {errMsg && <p className="text-xs text-destructive mt-1">{errMsg}</p>}
+                    <FieldError message={errMsg} />
                   </div>
                 );
               })}
@@ -963,7 +1081,7 @@ export function FeeStructureDialog({
           </Button>
           <Button
             onClick={handleSave}
-            disabled={!canSave}
+            disabled={loading}
             className="bg-primary hover:bg-primary-dark text-primary-foreground"
           >
             {loading ? "Saving..." : "Save"}

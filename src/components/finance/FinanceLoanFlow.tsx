@@ -47,6 +47,19 @@ import type {
   FinanceSubmissionStatusResponse,
 } from "@/types/finance";
 import { useToast } from "@/hooks/useToast";
+import { FieldError, errorInputClass } from "@/components/common/FieldError";
+import {
+  type FieldErrors,
+  sanitizeDigits,
+  validateRequired,
+  validateEmail,
+  validatePhone,
+  validatePan,
+  validateAadhaar,
+  cleanErrors,
+  hasErrors,
+  firstError,
+} from "@/utils/formValidation";
 
 type FlowStage = "kyc" | "otp" | "credit" | "banking" | "reports_offers" | "submit";
 
@@ -163,6 +176,12 @@ export const FinanceLoanFlow: React.FC<FinanceLoanFlowProps> = ({
   const [submissionId, setSubmissionId] = useState<string | null>(null);
   const [submissionStatus, setSubmissionStatus] = useState<FinanceSubmissionStatusResponse | null>(null);
 
+  // Validation error states across loan stages
+  const [kycErrors, setKycErrors] = useState<FieldErrors<string>>({});
+  const [otpErrors, setOtpErrors] = useState<Record<string, string | undefined>>({});
+  const [bureauOtpError, setBureauOtpError] = useState<string | undefined>(undefined);
+  const [bankingErrors, setBankingErrors] = useState<FieldErrors<"selectedBankId" | "statementFiles">>({});
+
   // Keep credit participant defaulted to primary applicant
   useEffect(() => {
     if (!creditParticipantId && application?.participants?.length) {
@@ -177,22 +196,18 @@ export const FinanceLoanFlow: React.FC<FinanceLoanFlowProps> = ({
 
   /* ── Stage A: Validate KYC ── */
   const validateKYC = (): boolean => {
-    if (!kycData.studentPan || !/^[A-Z]{5}[0-9]{4}[A-Z]{1}$/.test(kycData.studentPan)) {
-      toast.error("Please enter a valid 10-character Student PAN (e.g. ABCDE1234F).");
-      return false;
-    }
-    if (!kycData.studentAadhaar || kycData.studentAadhaar.length !== 12) {
-      toast.error("Please enter a valid 12-digit Student Aadhaar number.");
-      return false;
-    }
-    if (!kycData.studentAadhaarFile && !existingStudentAadhaarFile && !existingDocs?.doc_id_card) {
-      toast.error("Please upload Student Aadhaar document.");
-      return false;
-    }
+    const rawErrors: FieldErrors<string> = {
+      studentPan: validatePan(kycData.studentPan, true, "Student PAN"),
+      studentAadhaar: validateAadhaar(kycData.studentAadhaar, true, "Student Aadhaar"),
+      studentAadhaarFile:
+        !kycData.studentAadhaarFile && !existingStudentAadhaarFile && !existingDocs?.doc_id_card
+          ? "Please upload Student Aadhaar document."
+          : undefined,
+    };
+
     if (kycData.applicantType === "student") {
       if (!kycData.applicantPanFile && !existingStudentPanFile && !existingDocs?.doc_pan_card) {
-        toast.error("Please upload Applicant PAN document.");
-        return false;
+        rawErrors.applicantPanFile = "Please upload Applicant PAN document.";
       }
       if (
         !kycData.applicantAadhaarFile &&
@@ -200,62 +215,43 @@ export const FinanceLoanFlow: React.FC<FinanceLoanFlowProps> = ({
         !existingStudentAadhaarFile &&
         !existingDocs?.doc_id_card
       ) {
-        toast.error("Please upload Applicant Aadhaar document.");
-        return false;
+        rawErrors.applicantAadhaarFile = "Please upload Applicant Aadhaar document.";
       }
     } else {
-      if (!kycData.applicantName.trim()) {
-        toast.error("Please enter Parent/Applicant full name.");
-        return false;
-      }
-      if (!kycData.applicantPhone || kycData.applicantPhone.length !== 10) {
-        toast.error("Please enter a valid 10-digit Applicant mobile number.");
-        return false;
-      }
-      if (!kycData.applicantPan || !/^[A-Z]{5}[0-9]{4}[A-Z]{1}$/.test(kycData.applicantPan)) {
-        toast.error("Please enter a valid 10-character Applicant PAN.");
-        return false;
-      }
-      if (!kycData.applicantAadhaar || kycData.applicantAadhaar.length !== 12) {
-        toast.error("Please enter a valid 12-digit Applicant Aadhaar number.");
-        return false;
-      }
+      rawErrors.applicantName = validateRequired(kycData.applicantName, "Applicant full name");
+      rawErrors.applicantPhone = validatePhone(kycData.applicantPhone, true, "Applicant mobile number");
+      rawErrors.applicantEmail = validateEmail(kycData.applicantEmail, false, "Applicant email");
+      rawErrors.applicantPan = validatePan(kycData.applicantPan, true, "Applicant PAN");
+      rawErrors.applicantAadhaar = validateAadhaar(kycData.applicantAadhaar, true, "Applicant Aadhaar");
       if (!kycData.applicantPanFile) {
-        toast.error("Please upload Applicant PAN document.");
-        return false;
+        rawErrors.applicantPanFile = "Please upload Applicant PAN document.";
       }
       if (!kycData.applicantAadhaarFile) {
-        toast.error("Please upload Applicant Aadhaar document.");
-        return false;
+        rawErrors.applicantAadhaarFile = "Please upload Applicant Aadhaar document.";
       }
     }
 
     if (kycData.includeCoApplicant) {
-      if (!kycData.coApplicantName.trim()) {
-        toast.error("Please enter Co-Applicant full name.");
-        return false;
-      }
-      if (!kycData.coApplicantPhone || kycData.coApplicantPhone.length !== 10) {
-        toast.error("Please enter a valid 10-digit Co-Applicant mobile number.");
-        return false;
-      }
-      if (!kycData.coApplicantPan || !/^[A-Z]{5}[0-9]{4}[A-Z]{1}$/.test(kycData.coApplicantPan)) {
-        toast.error("Please enter a valid 10-character Co-Applicant PAN.");
-        return false;
-      }
-      if (!kycData.coApplicantAadhaar || kycData.coApplicantAadhaar.length !== 12) {
-        toast.error("Please enter a valid 12-digit Co-Applicant Aadhaar number.");
-        return false;
-      }
+      rawErrors.coApplicantName = validateRequired(kycData.coApplicantName, "Co-Applicant full name");
+      rawErrors.coApplicantPhone = validatePhone(kycData.coApplicantPhone, true, "Co-Applicant mobile number");
+      rawErrors.coApplicantEmail = validateEmail(kycData.coApplicantEmail, false, "Co-Applicant email");
+      rawErrors.coApplicantPan = validatePan(kycData.coApplicantPan, true, "Co-Applicant PAN");
+      rawErrors.coApplicantAadhaar = validateAadhaar(kycData.coApplicantAadhaar, true, "Co-Applicant Aadhaar");
       if (!kycData.coApplicantPanFile) {
-        toast.error("Please upload Co-Applicant PAN document.");
-        return false;
+        rawErrors.coApplicantPanFile = "Please upload Co-Applicant PAN document.";
       }
       if (!kycData.coApplicantAadhaarFile) {
-        toast.error("Please upload Co-Applicant Aadhaar document.");
-        return false;
+        rawErrors.coApplicantAadhaarFile = "Please upload Co-Applicant Aadhaar document.";
       }
     }
+
+    const errors = cleanErrors(rawErrors);
+    if (hasErrors(errors)) {
+      setKycErrors(errors);
+      toast.error(firstError(errors) || "Please fix the KYC errors before submitting.");
+      return false;
+    }
+    setKycErrors({});
     return true;
   };
 
@@ -384,9 +380,12 @@ export const FinanceLoanFlow: React.FC<FinanceLoanFlowProps> = ({
 
   const handleSendParticipantOTP = async (participantId: string) => {
     if (!consentAccepted && consents.length > 0) {
-      toast.error("Please accept the SchoFee Terms & Conditions consent first.");
+      const msg = "Please accept the SchoFee Terms & Conditions consent first.";
+      setOtpErrors((prev) => ({ ...prev, consent: msg }));
+      toast.error(msg);
       return;
     }
+    setOtpErrors((prev) => ({ ...prev, consent: undefined }));
     try {
       setOtpBusyParticipant(participantId);
       const res = await financeService.sendParticipantOTP(appPk, participantId);
@@ -403,10 +402,15 @@ export const FinanceLoanFlow: React.FC<FinanceLoanFlowProps> = ({
 
   const handleVerifyParticipantOTP = async (participantId: string) => {
     const code = (otpInputs[participantId] || "").trim();
-    if (!code) {
-      toast.error("Please enter the OTP received by the participant.");
+    if (!code || code.length < 4) {
+      const msg = !code
+        ? "Please enter the OTP received by the participant."
+        : "OTP must be at least 4 digits.";
+      setOtpErrors((prev) => ({ ...prev, [participantId]: msg }));
+      toast.error(msg);
       return;
     }
+    setOtpErrors((prev) => ({ ...prev, [participantId]: undefined }));
     try {
       setOtpBusyParticipant(participantId);
       const res = await financeService.verifyParticipantOTP(appPk, participantId, {
@@ -474,10 +478,14 @@ export const FinanceLoanFlow: React.FC<FinanceLoanFlowProps> = ({
   };
 
   const handleVerifyBureauOTP = async () => {
-    if (!bureauOtp.trim()) {
-      toast.error("Enter the Bureau OTP.");
+    const code = bureauOtp.trim();
+    if (!code || code.length < 4) {
+      const msg = !code ? "Enter the Bureau OTP." : "Bureau OTP must be at least 4 digits.";
+      setBureauOtpError(msg);
+      toast.error(msg);
       return;
     }
+    setBureauOtpError(undefined);
     if (bureauAttempts >= 5) {
       toast.error("Maximum 5 Bureau OTP attempts reached.");
       return;
@@ -512,14 +520,22 @@ export const FinanceLoanFlow: React.FC<FinanceLoanFlowProps> = ({
   }, [stage, banks.length, toast]);
 
   const handleUploadBankStatements = async () => {
-    if (!selectedBankId) {
-      toast.error("Please select your bank.");
+    const hasNonPdf = statementFiles.some((f) => !f.name.toLowerCase().endsWith(".pdf"));
+    const errors = cleanErrors<"selectedBankId" | "statementFiles">({
+      selectedBankId: validateRequired(selectedBankId, "Bank"),
+      statementFiles:
+        statementFiles.length === 0
+          ? "Please attach at least one PDF bank statement."
+          : hasNonPdf
+            ? "Only PDF files are allowed for bank statements."
+            : undefined,
+    });
+    if (hasErrors(errors)) {
+      setBankingErrors(errors);
+      toast.error(firstError(errors) || "Please fix the errors before uploading.");
       return;
     }
-    if (statementFiles.length === 0) {
-      toast.error("Please attach at least one PDF bank statement.");
-      return;
-    }
+    setBankingErrors({});
     try {
       setBusy(true);
       const fd = new FormData();
@@ -867,7 +883,7 @@ export const FinanceLoanFlow: React.FC<FinanceLoanFlowProps> = ({
               selectedTenure={tenureMonths}
               onTenureChange={onTenureChange}
               advanceEmiCount={advanceEmis}
-              onAdvanceEmisCountChange={onAdvanceEmisChange}
+              onAdvanceEmiCountChange={onAdvanceEmisChange}
               downPayment={downPayment}
               onDownPaymentChange={onDownPaymentChange}
               maxTenureMonths={maxTenureMonths}
@@ -881,6 +897,10 @@ export const FinanceLoanFlow: React.FC<FinanceLoanFlowProps> = ({
             disabled={busy || Boolean(application?.schofee_student_id)}
             existingStudentAadhaar={Boolean(existingStudentAadhaarFile || existingDocs?.doc_id_card)}
             existingStudentPan={Boolean(existingStudentPanFile || existingDocs?.doc_pan_card)}
+            fieldErrors={kycErrors}
+            onClearError={(field) =>
+              setKycErrors((prev) => (prev[field] ? { ...prev, [field]: undefined } : prev))
+            }
           />
 
           <div className="flex flex-col sm:flex-row items-center justify-between gap-3 pt-4 border-t border-border/60">
@@ -949,11 +969,17 @@ export const FinanceLoanFlow: React.FC<FinanceLoanFlowProps> = ({
                 <input
                   type="checkbox"
                   checked={consentAccepted}
-                  onChange={(e) => setConsentAccepted(e.target.checked)}
+                  onChange={(e) => {
+                    setConsentAccepted(e.target.checked);
+                    if (e.target.checked && otpErrors.consent) {
+                      setOtpErrors((prev) => ({ ...prev, consent: undefined }));
+                    }
+                  }}
                   className="h-4 w-4 rounded border-border"
                 />
                 <span>I agree to the above SchoFee Terms &amp; Conditions and Privacy Policy.</span>
               </label>
+              <FieldError message={otpErrors.consent} />
             </div>
           )}
 
@@ -1004,27 +1030,34 @@ export const FinanceLoanFlow: React.FC<FinanceLoanFlowProps> = ({
                   </div>
 
                   {!isVerified && (
-                    <div className="flex flex-col sm:flex-row gap-2">
-                      <Input
-                        value={otpInputs[item.participantId] || ""}
-                        onChange={(e) =>
-                          setOtpInputs((prev) => ({
-                            ...prev,
-                            [item.participantId]: e.target.value.replace(/\D/g, ""),
-                          }))
-                        }
-                        maxLength={8}
-                        placeholder="Enter OTP"
-                        className="h-10 font-mono text-sm sm:max-w-xs"
-                      />
-                      <Button
-                        type="button"
-                        disabled={busyThis}
-                        onClick={() => handleVerifyParticipantOTP(item.participantId)}
-                        className="h-10 bg-primary text-black hover:bg-primary/90 font-semibold"
-                      >
-                        Verify OTP
-                      </Button>
+                    <div className="space-y-1">
+                      <div className="flex flex-col sm:flex-row gap-2">
+                        <Input
+                          value={otpInputs[item.participantId] || ""}
+                          inputMode="numeric"
+                          onChange={(e) => {
+                            setOtpInputs((prev) => ({
+                              ...prev,
+                              [item.participantId]: sanitizeDigits(e.target.value, 8),
+                            }));
+                            if (otpErrors[item.participantId]) {
+                              setOtpErrors((prev) => ({ ...prev, [item.participantId]: undefined }));
+                            }
+                          }}
+                          maxLength={8}
+                          placeholder="Enter OTP"
+                          className={errorInputClass(Boolean(otpErrors[item.participantId]), "h-10 font-mono text-sm sm:max-w-xs")}
+                        />
+                        <Button
+                          type="button"
+                          disabled={busyThis}
+                          onClick={() => handleVerifyParticipantOTP(item.participantId)}
+                          className="h-10 bg-primary text-black hover:bg-primary/90 font-semibold"
+                        >
+                          Verify OTP
+                        </Button>
+                      </div>
+                      <FieldError message={otpErrors[item.participantId]} />
                     </div>
                   )}
                 </div>
@@ -1099,32 +1132,39 @@ export const FinanceLoanFlow: React.FC<FinanceLoanFlowProps> = ({
                   Attempts: {bureauAttempts}/5 • Resends: {bureauResendCount}/3
                 </span>
               </div>
-              <div className="flex flex-col sm:flex-row gap-2">
-                <Input
-                  value={bureauOtp}
-                  onChange={(e) => setBureauOtp(e.target.value.replace(/\D/g, ""))}
-                  maxLength={8}
-                  placeholder="Enter 6-digit Bureau OTP"
-                  className="h-10 font-mono text-sm sm:max-w-xs bg-background"
-                />
-                <Button
-                  type="button"
-                  disabled={busy}
-                  onClick={handleVerifyBureauOTP}
-                  className="h-10 bg-primary text-black hover:bg-primary/90 font-semibold"
-                >
-                  {busy ? <Loader2 className="w-4 h-4 mr-1.5 animate-spin" /> : null}
-                  Verify Bureau OTP
-                </Button>
-                <Button
-                  type="button"
-                  variant="outline"
-                  disabled={busy || bureauResendCount >= 3}
-                  onClick={handleResendBureauOTP}
-                  className="h-10"
-                >
-                  Resend OTP
-                </Button>
+              <div className="space-y-1">
+                <div className="flex flex-col sm:flex-row gap-2">
+                  <Input
+                    value={bureauOtp}
+                    inputMode="numeric"
+                    onChange={(e) => {
+                      setBureauOtp(sanitizeDigits(e.target.value, 8));
+                      if (bureauOtpError) setBureauOtpError(undefined);
+                    }}
+                    maxLength={8}
+                    placeholder="Enter 6-digit Bureau OTP"
+                    className={errorInputClass(Boolean(bureauOtpError), "h-10 font-mono text-sm sm:max-w-xs bg-background")}
+                  />
+                  <Button
+                    type="button"
+                    disabled={busy}
+                    onClick={handleVerifyBureauOTP}
+                    className="h-10 bg-primary text-black hover:bg-primary/90 font-semibold"
+                  >
+                    {busy ? <Loader2 className="w-4 h-4 mr-1.5 animate-spin" /> : null}
+                    Verify Bureau OTP
+                  </Button>
+                  <Button
+                    type="button"
+                    variant="outline"
+                    disabled={busy || bureauResendCount >= 3}
+                    onClick={handleResendBureauOTP}
+                    className="h-10"
+                  >
+                    Resend OTP
+                  </Button>
+                </div>
+                <FieldError message={bureauOtpError} />
               </div>
             </div>
           ) : (
@@ -1167,8 +1207,17 @@ export const FinanceLoanFlow: React.FC<FinanceLoanFlowProps> = ({
           <div className="grid grid-cols-1 sm:grid-cols-2 gap-4">
             <div className="space-y-1.5">
               <Label className="text-xs font-medium">Select Bank *</Label>
-              <Select value={selectedBankId} onValueChange={setSelectedBankId} disabled={banksLoading}>
-                <SelectTrigger className="h-10 text-xs sm:text-sm">
+              <Select
+                value={selectedBankId}
+                onValueChange={(val) => {
+                  setSelectedBankId(val);
+                  if (bankingErrors.selectedBankId) {
+                    setBankingErrors((prev) => ({ ...prev, selectedBankId: undefined }));
+                  }
+                }}
+                disabled={banksLoading}
+              >
+                <SelectTrigger className={errorInputClass(Boolean(bankingErrors.selectedBankId), "h-10 text-xs sm:text-sm")}>
                   <SelectValue placeholder={banksLoading ? "Loading banks..." : "Choose your bank"} />
                 </SelectTrigger>
                 <SelectContent>
@@ -1179,6 +1228,7 @@ export const FinanceLoanFlow: React.FC<FinanceLoanFlowProps> = ({
                   ))}
                 </SelectContent>
               </Select>
+              <FieldError message={bankingErrors.selectedBankId} />
             </div>
 
             <div className="space-y-1.5">
@@ -1186,6 +1236,7 @@ export const FinanceLoanFlow: React.FC<FinanceLoanFlowProps> = ({
               <Input
                 type="password"
                 value={statementPassword}
+                maxLength={100}
                 onChange={(e) => setStatementPassword(e.target.value)}
                 placeholder="If statement PDF is password-protected"
                 className="h-10 text-xs sm:text-sm"
@@ -1196,7 +1247,12 @@ export const FinanceLoanFlow: React.FC<FinanceLoanFlowProps> = ({
           {/* File upload dropzone */}
           <div className="space-y-2">
             <Label className="text-xs font-medium">Upload PDF Bank Statement(s)</Label>
-            <label className="flex flex-col items-center justify-center gap-1.5 p-4 rounded-xl border-2 border-dashed border-border hover:border-primary hover:bg-primary/5 cursor-pointer transition-colors">
+            <label
+              className={errorInputClass(
+                Boolean(bankingErrors.statementFiles),
+                "flex flex-col items-center justify-center gap-1.5 p-4 rounded-xl border-2 border-dashed border-border hover:border-primary hover:bg-primary/5 cursor-pointer transition-colors"
+              )}
+            >
               <Upload className="w-5 h-5 text-muted-foreground" />
               <span className="text-xs font-medium text-foreground">
                 {statementFiles.length > 0
@@ -1211,13 +1267,17 @@ export const FinanceLoanFlow: React.FC<FinanceLoanFlowProps> = ({
                 onChange={(e) => {
                   const files = Array.from(e.target.files || []);
                   setStatementFiles(files);
+                  if (bankingErrors.statementFiles) {
+                    setBankingErrors((prev) => ({ ...prev, statementFiles: undefined }));
+                  }
                 }}
               />
             </label>
+            <FieldError message={bankingErrors.statementFiles} />
             <Button
               type="button"
               variant="secondary"
-              disabled={busy || statementFiles.length === 0 || !selectedBankId}
+              disabled={busy}
               onClick={handleUploadBankStatements}
               className="h-10"
             >

@@ -17,6 +17,9 @@ import { Command, CommandEmpty, CommandGroup, CommandInput, CommandItem, Command
 import { useDispatch } from "react-redux";
 import { API } from "@/service/api";
 import { dropdownActions } from "@/redux/actions";
+import { useToast } from "@/hooks/useToast";
+import { FieldError, errorInputClass } from "@/components/common/FieldError";
+import { sanitizeDecimal } from "@/utils/formValidation";
 
 // ─── Types ────────────────────────────────────────────────────────────────────
 
@@ -85,6 +88,9 @@ const schema = z.object({
   exam_result_release_mode: z.enum(["instant", "manual"]).optional(),
   selected_papers:          z.string().optional(), // comma-sep UUIDs
 }).superRefine((data, ctx) => {
+  if (["regular", "class_test", "prelim", "practice"].includes(data.session_type) && !data.faculty) {
+    ctx.addIssue({ code: z.ZodIssueCode.custom, path: ["faculty"], message: "Faculty is required" });
+  }
   if (data.session_type === "regular") {
     if (!data.slot_code) {
       ctx.addIssue({ code: z.ZodIssueCode.custom, path: ["slot_code"], message: "Slot Code is required" });
@@ -92,12 +98,41 @@ const schema = z.object({
     if (!data.day_of_week) {
       ctx.addIssue({ code: z.ZodIssueCode.custom, path: ["day_of_week"], message: "Day of Week is required" });
     }
+    if (data.effective_from && data.effective_to && data.effective_to < data.effective_from) {
+      ctx.addIssue({ code: z.ZodIssueCode.custom, path: ["effective_to"], message: "Effective To cannot be earlier than Effective From" });
+    }
   } else {
     if (!data.session_date) {
       ctx.addIssue({ code: z.ZodIssueCode.custom, path: ["session_date"], message: "Date is required" });
     }
     if (!data.start_time) {
       ctx.addIssue({ code: z.ZodIssueCode.custom, path: ["start_time"], message: "Start time is required" });
+    }
+    if (data.session_type === "prelim" && !data.end_time) {
+      ctx.addIssue({ code: z.ZodIssueCode.custom, path: ["end_time"], message: "End time is required" });
+    }
+    if ((data.session_type === "prelim" || data.session_type === "custom") && data.start_time && data.end_time && data.end_time <= data.start_time) {
+      ctx.addIssue({ code: z.ZodIssueCode.custom, path: ["end_time"], message: "End time must be after start time" });
+    }
+  }
+
+  const needsExam = data.session_type === "class_test" || data.session_type === "prelim";
+  const hasExam = needsExam || (data.session_type === "custom" && Boolean(data.exam_title?.trim()));
+  if (hasExam) {
+    if (needsExam && !data.exam_title?.trim()) {
+      ctx.addIssue({ code: z.ZodIssueCode.custom, path: ["exam_title"], message: "Exam title is required" });
+    }
+    const totalRaw = (data.exam_total_marks ?? "").trim();
+    const totalNum = Number(totalRaw);
+    if (!totalRaw || Number.isNaN(totalNum) || totalNum <= 0) {
+      ctx.addIssue({ code: z.ZodIssueCode.custom, path: ["exam_total_marks"], message: "Total marks must be greater than 0" });
+    }
+    const passRaw = (data.exam_pass_marks ?? "").trim();
+    const passNum = Number(passRaw);
+    if (!passRaw || Number.isNaN(passNum) || passNum < 0) {
+      ctx.addIssue({ code: z.ZodIssueCode.custom, path: ["exam_pass_marks"], message: "Passing marks must be 0 or greater" });
+    } else if (!Number.isNaN(totalNum) && totalNum > 0 && passNum > totalNum) {
+      ctx.addIssue({ code: z.ZodIssueCode.custom, path: ["exam_pass_marks"], message: `Passing marks cannot exceed total marks (${totalNum})` });
     }
   }
 });
@@ -201,7 +236,7 @@ function Field({ label, required, error, children }: { label: string; required?:
     <div className="flex flex-col gap-1">
       <Label className="text-xs text-muted-foreground">{label}{required && <span className="text-red-500 ml-0.5">*</span>}</Label>
       {children}
-      {error && <span className="text-xs text-red-500">{error}</span>}
+      <FieldError message={error} />
     </div>
   );
 }
@@ -225,6 +260,7 @@ export default function SlotForm({
   });
 
   const dispatch = useDispatch();
+  const toast = useToast();
 
   const isLocked = (field: keyof SlotFormValues) => lockedFields.includes(field);
 
@@ -428,6 +464,14 @@ export default function SlotForm({
     onSubmit(payload, values);
   };
 
+  const onFormInvalid = (fieldErrors: any) => {
+    const firstMsg = Object.values(fieldErrors).find((e: any) => e?.message) as any;
+    if (firstMsg?.message) {
+      toast.error(firstMsg.message);
+    } else {
+      toast.error("Please fix the validation errors in the form.");
+    }
+  };
   // ── Resolve display labels for locked fields ───────────────────────────────
   const getBatchName = (id?: string) => batches.find(b => b.id === id)?.name ?? id ?? "—";
   const getDayLabel = (val?: string) => DAY_OPTIONS.find(d => d.value === val)?.label ?? val ?? "—";
@@ -610,7 +654,7 @@ export default function SlotForm({
   );
 
   return (
-    <form onSubmit={handleSubmit(onFormSubmit)} className="space-y-6">
+    <form onSubmit={handleSubmit(onFormSubmit, onFormInvalid)} className="space-y-6">
 
       {/* Session Type Picker */}
       <SessionTypeRow />
@@ -633,7 +677,7 @@ export default function SlotForm({
           <Field label="Batch" required error={errors.batch?.message}>
             <Controller name="batch" control={control} render={({ field }) => (
               <Select value={field.value} onValueChange={field.onChange}>
-                <SelectTrigger className="h-9 text-sm"><SelectValue placeholder="Select batch" /></SelectTrigger>
+                <SelectTrigger className={errorInputClass(Boolean(errors.batch), "h-9 text-sm")}><SelectValue placeholder="Select batch" /></SelectTrigger>
                 <SelectContent>
                   {batches.map(b => <SelectItem key={b.id} value={b.id}>{b.name}</SelectItem>)}
                 </SelectContent>
@@ -653,10 +697,10 @@ export default function SlotForm({
           )} />
         </Field>
 
-        <Field label="Faculty" required={isRegular || isClassTest || isPrelim || isPractice}>
+        <Field label="Faculty" required={isRegular || isClassTest || isPrelim || isPractice} error={errors.faculty?.message}>
           <Controller name="faculty" control={control} render={({ field }) => (
             <Select value={field.value || ""} onValueChange={field.onChange}>
-              <SelectTrigger className="h-9 text-sm"><SelectValue placeholder="Select faculty" /></SelectTrigger>
+              <SelectTrigger className={errorInputClass(Boolean(errors.faculty), "h-9 text-sm")}><SelectValue placeholder="Select faculty" /></SelectTrigger>
               <SelectContent>
                 {filteredFacultyList.map(f => (
                   <SelectItem key={f.id} value={f.id}>{f.name} {f.employee_id ? `(${f.employee_id})` : ""}</SelectItem>
@@ -678,7 +722,7 @@ export default function SlotForm({
         </Field>
 
         <Field label="Session Name" error={errors.session_name?.message}>
-          <Input {...register("session_name")} placeholder="e.g. Monday Morning Lecture" className="h-9 text-sm" />
+          <Input {...register("session_name")} maxLength={150} placeholder="e.g. Monday Morning Lecture" className={errorInputClass(Boolean(errors.session_name), "h-9 text-sm")} />
         </Field>
       </div>
 
@@ -693,7 +737,7 @@ export default function SlotForm({
               <Field label="Slot Code" required error={errors.slot_code?.message}>
                 <Controller name="slot_code" control={control} render={({ field }) => (
                   <Select value={field.value || ""} onValueChange={field.onChange}>
-                    <SelectTrigger className="h-9 text-sm"><SelectValue placeholder="Pick slot" /></SelectTrigger>
+                    <SelectTrigger className={errorInputClass(Boolean(errors.slot_code), "h-9 text-sm")}><SelectValue placeholder="Pick slot" /></SelectTrigger>
                     <SelectContent>
                       {SLOT_CODES.map(s => <SelectItem key={s.value} value={s.value}>{s.label}</SelectItem>)}
                     </SelectContent>
@@ -708,7 +752,7 @@ export default function SlotForm({
               <Field label="Day of Week" required error={errors.day_of_week?.message}>
                 <Controller name="day_of_week" control={control} render={({ field }) => (
                   <Select value={field.value || ""} onValueChange={field.onChange}>
-                    <SelectTrigger className="h-9 text-sm"><SelectValue placeholder="Select day" /></SelectTrigger>
+                    <SelectTrigger className={errorInputClass(Boolean(errors.day_of_week), "h-9 text-sm")}><SelectValue placeholder="Select day" /></SelectTrigger>
                     <SelectContent>
                       {DAY_OPTIONS.map(d => <SelectItem key={d.value} value={d.value}>{d.label}</SelectItem>)}
                     </SelectContent>
@@ -718,13 +762,13 @@ export default function SlotForm({
             )}
 
             <Field label="Session Date" error={errors.session_date?.message}>
-              <Input type="date" {...register("session_date")} className="h-9 text-sm" />
+              <Input type="date" {...register("session_date")} className={errorInputClass(Boolean(errors.session_date), "h-9 text-sm")} />
             </Field>
-            <Field label="Effective From">
-              <Input type="date" {...register("effective_from")} className="h-9 text-sm" />
+            <Field label="Effective From" error={errors.effective_from?.message}>
+              <Input type="date" {...register("effective_from")} className={errorInputClass(Boolean(errors.effective_from), "h-9 text-sm")} />
             </Field>
-            <Field label="Effective To">
-              <Input type="date" {...register("effective_to")} className="h-9 text-sm" />
+            <Field label="Effective To" error={errors.effective_to?.message}>
+              <Input type="date" min={watch("effective_from") || undefined} {...register("effective_to")} className={errorInputClass(Boolean(errors.effective_to), "h-9 text-sm")} />
             </Field>
           </div>
           <div className="flex items-center gap-2">
@@ -742,14 +786,14 @@ export default function SlotForm({
           <div className="text-xs font-semibold text-muted-foreground uppercase tracking-wide">Date & Time</div>
           <div className="grid grid-cols-1 sm:grid-cols-3 gap-4">
             <Field label="Session Date" required error={errors.session_date?.message}>
-              <Input type="date" {...register("session_date")} className="h-9 text-sm" />
+              <Input type="date" {...register("session_date")} className={errorInputClass(Boolean(errors.session_date), "h-9 text-sm")} />
             </Field>
             <Field label="Start Time" required error={errors.start_time?.message}>
-              <Input type="time" {...register("start_time")} className="h-9 text-sm" />
+              <Input type="time" {...register("start_time")} className={errorInputClass(Boolean(errors.start_time), "h-9 text-sm")} />
             </Field>
             {(isPrelim || isCustom) && (
               <Field label="End Time" required={isPrelim} error={errors.end_time?.message}>
-                <Input type="time" {...register("end_time")} className="h-9 text-sm" />
+                <Input type="time" {...register("end_time")} className={errorInputClass(Boolean(errors.end_time), "h-9 text-sm")} />
               </Field>
             )}
             {(isClassTest || isPractice) && (
@@ -856,7 +900,7 @@ export default function SlotForm({
             {needsExaminers && renderExaminersField(needsExam || !!watch("exam_title"))}
             {needsPaperCheck && <PaperCheckersField required={needsExam || !!watch("exam_title")} />}
             <Field label="Exam Title" required={needsExam} error={errors.exam_title?.message}>
-              <Input {...register("exam_title")} placeholder="e.g. Company Law — Ch 1 & 2 Test" className="h-9 text-sm" />
+              <Input {...register("exam_title")} maxLength={150} placeholder="e.g. Company Law — Ch 1 & 2 Test" className={errorInputClass(Boolean(errors.exam_title), "h-9 text-sm")} />
             </Field>
 
             <Field label="Exam Type" required={needsExam}>
@@ -890,13 +934,41 @@ export default function SlotForm({
 
             <Field label="Total Marks (Initial)" required={needsExam} error={errors.exam_total_marks?.message}>
               <div className="relative">
-                <Input type="number" {...register("exam_total_marks")} placeholder="100" className="h-9 text-sm" />
+                <Controller
+                  name="exam_total_marks"
+                  control={control}
+                  render={({ field }) => (
+                    <Input
+                      type="number"
+                      min="1"
+                      step="0.5"
+                      value={field.value || ""}
+                      onChange={(e) => field.onChange(sanitizeDecimal(e.target.value, 2))}
+                      placeholder="100"
+                      className={errorInputClass(Boolean(errors.exam_total_marks), "h-9 text-sm")}
+                    />
+                  )}
+                />
                 <span className="absolute -bottom-4 left-0 text-[10px] text-muted-foreground whitespace-nowrap">Auto-syncs when questions are added</span>
               </div>
             </Field>
 
             <Field label="Passing Marks" required={needsExam} error={errors.exam_pass_marks?.message}>
-              <Input type="number" {...register("exam_pass_marks")} placeholder="35" className="h-9 text-sm" />
+              <Controller
+                name="exam_pass_marks"
+                control={control}
+                render={({ field }) => (
+                  <Input
+                    type="number"
+                    min="0"
+                    step="0.5"
+                    value={field.value || ""}
+                    onChange={(e) => field.onChange(sanitizeDecimal(e.target.value, 2))}
+                    placeholder="35"
+                    className={errorInputClass(Boolean(errors.exam_pass_marks), "h-9 text-sm")}
+                  />
+                )}
+              />
             </Field>
 
             <Field label="Result Release Mode" required={needsExam}>
@@ -918,7 +990,7 @@ export default function SlotForm({
           </div>
 
           <Field label="Instructions">
-            <Textarea {...register("exam_instructions")} placeholder="Attempt all questions..." rows={3} className="text-sm resize-none" />
+            <Textarea {...register("exam_instructions")} maxLength={2000} placeholder="Attempt all questions..." rows={3} className="text-sm resize-none" />
           </Field>
         </div>
       )}

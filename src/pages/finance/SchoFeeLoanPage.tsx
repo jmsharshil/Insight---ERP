@@ -11,6 +11,8 @@ import { Button } from "@/components/ui/button";
 import { Input } from "@/components/ui/input";
 import { Badge } from "@/components/ui/badge";
 import { useToast } from "@/hooks/useToast";
+import { FieldError, errorInputClass } from "@/components/common/FieldError";
+import { validateRequired } from "@/utils/formValidation";
 import type {
   FinanceApplication,
   FinanceKYCData,
@@ -68,6 +70,7 @@ export default function SchoFeeLoanPage() {
   const downPaymentParam = Number(searchParams.get("downPayment") || 0) || 0;
 
   const [lookupInput, setLookupInput] = useState(admissionIdParam);
+  const [lookupError, setLookupError] = useState<string | undefined>(undefined);
   const [loading, setLoading] = useState(Boolean(admissionIdParam));
   const [loadError, setLoadError] = useState<string | null>(null);
   const [admission, setAdmission] = useState<any>(null);
@@ -160,10 +163,13 @@ export default function SchoFeeLoanPage() {
   const handleLoadManualId = (e: React.FormEvent) => {
     e.preventDefault();
     const cleaned = lookupInput.trim();
-    if (!cleaned) {
-      toast.error("Please enter an Admission ID.");
+    const err = validateRequired(cleaned, "Admission ID");
+    if (err) {
+      setLookupError(err);
+      toast.error(err);
       return;
     }
+    setLookupError(undefined);
     setSearchParams({
       admissionId: cleaned,
       tenure: String(tenureParam),
@@ -231,16 +237,23 @@ export default function SchoFeeLoanPage() {
             <p className="text-xs text-muted-foreground">
               Enter your Admission ID to start or continue your SchoFee education loan process.
             </p>
-            <div className="flex gap-2">
-              <Input
-                value={lookupInput}
-                onChange={(e) => setLookupInput(e.target.value)}
-                placeholder="e.g. 14 or IIPS-000014"
-                className="h-10 font-mono"
-              />
-              <Button type="submit" className="bg-primary text-black hover:bg-primary/90 font-semibold">
-                Load Application
-              </Button>
+            <div className="space-y-1.5">
+              <div className="flex gap-2">
+                <Input
+                  value={lookupInput}
+                  maxLength={50}
+                  onChange={(e) => {
+                    setLookupInput(e.target.value);
+                    if (lookupError) setLookupError(undefined);
+                  }}
+                  placeholder="e.g. 14 or IIPS-000014"
+                  className={errorInputClass(Boolean(lookupError), "h-10 font-mono")}
+                />
+                <Button type="submit" className="bg-primary text-black hover:bg-primary/90 font-semibold">
+                  Load Application
+                </Button>
+              </div>
+              <FieldError message={lookupError} />
             </div>
           </form>
         ) : loading ? (

@@ -16,6 +16,15 @@ import { Dialog, DialogContent, DialogHeader, DialogTitle, DialogFooter } from "
 import { Label } from "@/components/ui/label";
 import { Textarea } from "@/components/ui/textarea";
 import ConfirmDialog from "@/components/common/ConfirmDialog";
+import { FieldError, errorInputClass } from "@/components/common/FieldError";
+import {
+  FieldErrors,
+  sanitizeDecimal,
+  validateRequired,
+  validateNonNegativeNumber,
+  hasErrors,
+  firstError,
+} from "@/utils/formValidation";
 import { useAuth } from "@/hooks/useAuth";
 import type { RootState } from "@/store";
 
@@ -76,6 +85,9 @@ export default function PapersTab({ examId }: PapersTabProps) {
     marks_obtained: "",
     remarks: ""
   });
+  const [editErrors, setEditErrors] = useState<FieldErrors<"marks_obtained">>({});
+  const [queryErrors, setQueryErrors] = useState<FieldErrors<"query_type" | "description">>({});
+  const [resolveErrors, setResolveErrors] = useState<FieldErrors<"marks_obtained">>({});
 
   // Filters
   const [search, setSearch] = useState("");
@@ -180,6 +192,7 @@ export default function PapersTab({ examId }: PapersTabProps) {
     }
 
     setNumQuestions(paper.no_of_questions || Object.keys(parsedQMs).length || 0);
+    setEditErrors({});
 
     setEditForm({
       marks_obtained: paper.marks_obtained !== null && paper.marks_obtained !== undefined ? String(paper.marks_obtained) : "",
@@ -190,8 +203,10 @@ export default function PapersTab({ examId }: PapersTabProps) {
   };
 
   const handleQuestionMarkChange = (qNum: number, val: string) => {
+    const cleaned = sanitizeDecimal(val, 2);
+    if (editErrors.marks_obtained) setEditErrors((prev) => ({ ...prev, marks_obtained: undefined }));
     setEditForm(prev => {
-      const newQMs = { ...prev.question_marks, [qNum]: val };
+      const newQMs = { ...prev.question_marks, [qNum]: cleaned };
       
       let total = 0;
       Object.values(newQMs).forEach(v => {
@@ -211,6 +226,17 @@ export default function PapersTab({ examId }: PapersTabProps) {
 
   const handleUpdateMarks = () => {
     if (!editTarget) return;
+
+    const maxMarks = Number(editTarget?.total_marks ?? currentExam?.total_marks ?? 0);
+    let marksErr = validateNonNegativeNumber(editForm.marks_obtained, true, "Marks obtained");
+    if (!marksErr && maxMarks > 0 && Number(editForm.marks_obtained) > maxMarks) {
+      marksErr = `Total obtained marks cannot exceed maximum marks (${maxMarks}).`;
+    }
+    if (hasErrors({ marks_obtained: marksErr })) {
+      setEditErrors({ marks_obtained: marksErr });
+      toast.error(marksErr || "Please fix validation errors.");
+      return;
+    }
     
     setEditLoading(true);
     const formattedQMs = Object.entries(editForm.question_marks)
@@ -249,15 +275,21 @@ export default function PapersTab({ examId }: PapersTabProps) {
   };
 
   const handleRaiseQuery = () => {
-    if (!queryTarget || !queryForm.query_type) {
-       toast.error("Please select a query type.");
-       return;
+    if (!queryTarget) return;
+    const errors: FieldErrors<"query_type" | "description"> = {
+      query_type: validateRequired(queryForm.query_type, "Query type"),
+      description: validateRequired(queryForm.description, "Description"),
+    };
+    if (hasErrors(errors)) {
+      setQueryErrors(errors);
+      toast.error(firstError(errors) || "Please fix validation errors.");
+      return;
     }
     
     setQueryLoading(true);
     const formData = new FormData();
     formData.append("query_type", queryForm.query_type);
-    if (queryForm.description) formData.append("description", queryForm.description);
+    formData.append("description", queryForm.description.trim());
     if (queryForm.evidence) formData.append("evidence", queryForm.evidence);
 
     dispatch({
@@ -286,6 +318,17 @@ export default function PapersTab({ examId }: PapersTabProps) {
 
   const handleResolveQuery = (queryId: string) => {
     if (!viewQueriesTarget) return;
+
+    const maxMarks = Number(viewQueriesTarget?.total_marks ?? currentExam?.total_marks ?? 0);
+    let marksErr = validateNonNegativeNumber(resolveForm.marks_obtained, false, "Marks obtained");
+    if (!marksErr && resolveForm.marks_obtained !== "" && maxMarks > 0 && Number(resolveForm.marks_obtained) > maxMarks) {
+      marksErr = `Marks cannot exceed maximum marks (${maxMarks}).`;
+    }
+    if (hasErrors({ marks_obtained: marksErr })) {
+      setResolveErrors({ marks_obtained: marksErr });
+      toast.error(marksErr || "Please fix validation errors.");
+      return;
+    }
 
     setResolveLoading(true);
     dispatch({
@@ -612,6 +655,7 @@ export default function PapersTab({ examId }: PapersTabProps) {
                               className="w-7 h-7"
                               onClick={() => {
                                 setQueryTarget(paper);
+                                setQueryErrors({});
                                 setQueryForm({ query_type: "", description: "", evidence: null });
                               }}
                               title="Raise Query"
@@ -698,16 +742,21 @@ export default function PapersTab({ examId }: PapersTabProps) {
 
             {currentExam?.exam_mode === "offline" && currentExam?.exam_type === "mcq" ? (
               <div className="bg-blue-50/50 border border-blue-200 rounded-xl p-4">
-                <Label className="text-xs font-semibold text-blue-800">Total Marks (Offline MCQ)</Label>
+                <Label className="text-xs font-semibold text-blue-800">Total Marks (Offline MCQ) *</Label>
                 <p className="text-[11px] text-blue-700/80 mb-2">Enter the total marks obtained by the student.</p>
                 <Input
                   type="number" min="0"
+                  max={editTarget?.total_marks || currentExam?.total_marks || undefined}
                   step="0.01"
                   value={editForm.marks_obtained}
-                  onChange={(e) => setEditForm({ ...editForm, marks_obtained: e.target.value })}
-                  className="h-10 text-sm max-w-[200px]"
+                  onChange={(e) => {
+                    setEditForm({ ...editForm, marks_obtained: sanitizeDecimal(e.target.value, 2) });
+                    if (editErrors.marks_obtained) setEditErrors((prev) => ({ ...prev, marks_obtained: undefined }));
+                  }}
+                  className={errorInputClass(Boolean(editErrors.marks_obtained), "h-10 text-sm max-w-[200px]")}
                   placeholder={`Max Marks: ${editTarget?.total_marks || "—"}`}
                 />
+                <FieldError message={editErrors.marks_obtained} />
               </div>
             ) : (
               <div className="space-y-3">
@@ -728,38 +777,46 @@ export default function PapersTab({ examId }: PapersTabProps) {
                 </div>
 
                 {numQuestions > 0 ? (
-                  <div className="grid grid-cols-3 sm:grid-cols-5 md:grid-cols-6 gap-3 bg-muted/10 p-4 rounded-xl border border-border/50">
-                    {Array.from({ length: numQuestions }).map((_, idx) => {
-                      const qNum = idx + 1;
-                      return (
-                        <div key={qNum} className="space-y-1.5 bg-white p-2 rounded-lg border border-border/60 shadow-sm focus-within:ring-2 focus-within:ring-primary/20 focus-within:border-primary transition-all">
-                          <Label className="text-[10px] font-semibold text-muted-foreground text-center block uppercase tracking-wider">
-                            Q {qNum}
-                          </Label>
-                          <Input
-                            type="number" min="0"
-                            step="0.5"
-                            className="h-9 text-sm font-semibold px-2 text-center border-none shadow-none focus-visible:ring-0 bg-transparent"
-                            value={editForm.question_marks[qNum] || ""}
-                            placeholder="—"
-                            onChange={(e) => handleQuestionMarkChange(qNum, e.target.value)}
-                          />
-                        </div>
-                      );
-                    })}
+                  <div>
+                    <div className="grid grid-cols-3 sm:grid-cols-5 md:grid-cols-6 gap-3 bg-muted/10 p-4 rounded-xl border border-border/50">
+                      {Array.from({ length: numQuestions }).map((_, idx) => {
+                        const qNum = idx + 1;
+                        return (
+                          <div key={qNum} className="space-y-1.5 bg-white p-2 rounded-lg border border-border/60 shadow-sm focus-within:ring-2 focus-within:ring-primary/20 focus-within:border-primary transition-all">
+                            <Label className="text-[10px] font-semibold text-muted-foreground text-center block uppercase tracking-wider">
+                              Q {qNum}
+                            </Label>
+                            <Input
+                              type="number" min="0"
+                              step="0.5"
+                              className="h-9 text-sm font-semibold px-2 text-center border-none shadow-none focus-visible:ring-0 bg-transparent"
+                              value={editForm.question_marks[qNum] || ""}
+                              placeholder="—"
+                              onChange={(e) => handleQuestionMarkChange(qNum, e.target.value)}
+                            />
+                          </div>
+                        );
+                      })}
+                    </div>
+                    <FieldError message={editErrors.marks_obtained} />
                   </div>
                 ) : (
                   <div className="bg-amber-50 border border-amber-100 rounded-xl p-4">
-                    <Label className="text-xs font-semibold text-amber-800">Total Marks (Manual Override)</Label>
+                    <Label className="text-xs font-semibold text-amber-800">Total Marks (Manual Override) *</Label>
                     <p className="text-[11px] text-amber-700/80 mb-2">No questions configured. Enter the total manually.</p>
                     <Input
                       type="number" min="0"
+                      max={editTarget?.total_marks || currentExam?.total_marks || undefined}
                       step="0.01"
                       value={editForm.marks_obtained}
-                      onChange={(e) => setEditForm({ ...editForm, marks_obtained: e.target.value })}
-                      className="h-10 text-sm max-w-[200px]"
+                      onChange={(e) => {
+                        setEditForm({ ...editForm, marks_obtained: sanitizeDecimal(e.target.value, 2) });
+                        if (editErrors.marks_obtained) setEditErrors((prev) => ({ ...prev, marks_obtained: undefined }));
+                      }}
+                      className={errorInputClass(Boolean(editErrors.marks_obtained), "h-10 text-sm max-w-[200px]")}
                       placeholder="e.g. 78.5"
                     />
+                    <FieldError message={editErrors.marks_obtained} />
                   </div>
                 )}
               </div>
@@ -769,6 +826,7 @@ export default function PapersTab({ examId }: PapersTabProps) {
               <div className="space-y-1.5">
                 <Label className="text-xs font-semibold">Remarks (Visible to Student)</Label>
                 <Textarea
+                  maxLength={500}
                   value={editForm.remarks}
                   onChange={(e) => setEditForm({ ...editForm, remarks: e.target.value })}
                   className="text-sm resize-none"
@@ -780,6 +838,7 @@ export default function PapersTab({ examId }: PapersTabProps) {
               <div className="space-y-1.5">
                 <Label className="text-xs font-semibold">Internal Notes (Hidden)</Label>
                 <Textarea
+                  maxLength={500}
                   value={editForm.notes}
                   onChange={(e) => setEditForm({ ...editForm, notes: e.target.value })}
                   className="text-sm resize-none"
@@ -806,7 +865,7 @@ export default function PapersTab({ examId }: PapersTabProps) {
       </Dialog>
 
       {/* Raise Query Dialog */}
-      <Dialog open={!!queryTarget} onOpenChange={(o) => !o && setQueryTarget(null)}>
+      <Dialog open={!!queryTarget} onOpenChange={(o) => { if (!o) { setQueryTarget(null); setQueryErrors({}); } }}>
         <DialogContent className="sm:max-w-md">
           <DialogHeader>
             <DialogTitle className="font-heading">Raise Query</DialogTitle>
@@ -821,9 +880,12 @@ export default function PapersTab({ examId }: PapersTabProps) {
               <Label className="text-xs font-semibold">Query Type *</Label>
               <Select
                 value={queryForm.query_type}
-                onValueChange={(val) => setQueryForm((prev) => ({ ...prev, query_type: val }))}
+                onValueChange={(val) => {
+                  setQueryForm((prev) => ({ ...prev, query_type: val }));
+                  if (queryErrors.query_type) setQueryErrors((prev) => ({ ...prev, query_type: undefined }));
+                }}
               >
-                <SelectTrigger className="mt-1 h-9 text-sm">
+                <SelectTrigger className={errorInputClass(Boolean(queryErrors.query_type), "mt-1 h-9 text-sm")}>
                   <SelectValue placeholder="Select query type" />
                 </SelectTrigger>
                 <SelectContent>
@@ -835,17 +897,23 @@ export default function PapersTab({ examId }: PapersTabProps) {
                   <SelectItem value="other">Other</SelectItem>
                 </SelectContent>
               </Select>
+              <FieldError message={queryErrors.query_type} />
             </div>
 
             <div>
-              <Label className="text-xs font-semibold">Description</Label>
+              <Label className="text-xs font-semibold">Description *</Label>
               <Textarea
+                maxLength={1000}
                 value={queryForm.description}
-                onChange={(e) => setQueryForm({ ...queryForm, description: e.target.value })}
-                className="text-sm resize-none mt-1"
+                onChange={(e) => {
+                  setQueryForm({ ...queryForm, description: e.target.value });
+                  if (queryErrors.description) setQueryErrors((prev) => ({ ...prev, description: undefined }));
+                }}
+                className={errorInputClass(Boolean(queryErrors.description), "text-sm resize-none mt-1")}
                 rows={3}
                 placeholder="Describe the issue in detail..."
               />
+              <FieldError message={queryErrors.description} />
             </div>
 
             <div>
@@ -863,7 +931,7 @@ export default function PapersTab({ examId }: PapersTabProps) {
             </Button>
             <Button
               onClick={handleRaiseQuery}
-              disabled={queryLoading || !queryForm.query_type}
+              disabled={queryLoading}
               className="bg-amber-600 hover:bg-amber-700 text-white"
             >
               {queryLoading ? "Submitting…" : "Raise Query"}
@@ -929,17 +997,23 @@ export default function PapersTab({ examId }: PapersTabProps) {
                                 <Label className="text-[10px] uppercase">Update Marks (Optional)</Label>
                                 <Input
                                   type="number" min="0"
+                                  max={viewQueriesTarget?.total_marks || currentExam?.total_marks || undefined}
                                   step="0.01"
                                   placeholder={`Current: ${viewQueriesTarget.marks_obtained}`}
                                   value={resolveForm.marks_obtained}
-                                  onChange={(e) => setResolveForm({ ...resolveForm, marks_obtained: e.target.value })}
-                                  className="h-8 text-xs mt-1"
+                                  onChange={(e) => {
+                                    setResolveForm({ ...resolveForm, marks_obtained: sanitizeDecimal(e.target.value, 2) });
+                                    if (resolveErrors.marks_obtained) setResolveErrors({});
+                                  }}
+                                  className={errorInputClass(Boolean(resolveErrors.marks_obtained), "h-8 text-xs mt-1")}
                                 />
+                                <FieldError message={resolveErrors.marks_obtained} />
                               </div>
                             </div>
                             <div>
                               <Label className="text-[10px] uppercase">Remarks (Optional)</Label>
                               <Textarea
+                                maxLength={500}
                                 rows={2}
                                 placeholder="Add resolution remarks..."
                                 value={resolveForm.remarks}
@@ -952,7 +1026,7 @@ export default function PapersTab({ examId }: PapersTabProps) {
                                 variant="outline"
                                 size="sm"
                                 className="h-8 text-xs"
-                                onClick={() => setActiveResolveQueryId(null)}
+                                onClick={() => { setActiveResolveQueryId(null); setResolveErrors({}); }}
                                 disabled={resolveLoading}
                               >
                                 Cancel
@@ -974,6 +1048,7 @@ export default function PapersTab({ examId }: PapersTabProps) {
                             className="h-8 text-xs"
                             onClick={() => {
                               setActiveResolveQueryId(q.id);
+                              setResolveErrors({});
                               setResolveForm({ marks_obtained: "", remarks: "" });
                             }}
                           >

@@ -36,6 +36,13 @@ import {
   DialogFooter,
 } from "@/components/ui/dialog";
 import ConfirmDialog from "@/components/common/ConfirmDialog";
+import { FieldError, errorInputClass } from "@/components/common/FieldError";
+import {
+  FieldErrors,
+  validateRequired,
+  hasErrors,
+  firstError,
+} from "@/utils/formValidation";
 
 const SEVERITY_BADGE: Record<string, string> = {
   minor: "bg-yellow-500/10 text-yellow-700 border-yellow-500/20",
@@ -65,6 +72,8 @@ export default function MalpracticeTab({ examId }: MalpracticeTabProps) {
     description: "",
     severity: "minor" as "minor" | "major" | "disqualified",
   });
+  const [reportErrors, setReportErrors] = useState<FieldErrors<"student_id" | "severity" | "description">>({});
+  const [editErrors, setEditErrors] = useState<FieldErrors<"severity" | "description">>({});
 
   const [apiStudents, setApiStudents] = useState<any[]>([]);
   const [fetchingStudents, setFetchingStudents] = useState(false);
@@ -114,11 +123,21 @@ export default function MalpracticeTab({ examId }: MalpracticeTabProps) {
   }, [reportOpen, user, apiStudents.length]);
 
   const handleReport = () => {
+    const errors: FieldErrors<"student_id" | "severity" | "description"> = {
+      student_id: validateRequired(form.student_id, "Student"),
+      severity: validateRequired(form.severity, "Severity"),
+      description: validateRequired(form.description, "Description"),
+    };
+    if (hasErrors(errors)) {
+      setReportErrors(errors);
+      toast.error(firstError(errors) || "Please fix validation errors.");
+      return;
+    }
     dispatch({
       type: examActions.REPORT_MALPRACTICE,
       method: "POST",
       endPoint: API.EXAMS.MALPRACTICE(examId),
-      body: form,
+      body: { ...form, description: form.description.trim() },
       auth: true,
       setLoading: (v: boolean) => setReportLoading(v),
       getResponse: (res: any) => {
@@ -152,11 +171,20 @@ export default function MalpracticeTab({ examId }: MalpracticeTabProps) {
 
   const handleUpdate = () => {
     if (!editTarget) return;
+    const errors: FieldErrors<"severity" | "description"> = {
+      severity: validateRequired(editTarget.severity, "Severity"),
+      description: validateRequired(editTarget.description, "Description"),
+    };
+    if (hasErrors(errors)) {
+      setEditErrors(errors);
+      toast.error(firstError(errors) || "Please fix validation errors.");
+      return;
+    }
     dispatch({
       type: examActions.UPDATE_MALPRACTICE,
       method: "PATCH",
       endPoint: API.EXAMS.MALPRACTICE_DETAIL(examId, editTarget.id),
-      body: { description: editTarget.description, severity: editTarget.severity },
+      body: { description: (editTarget.description || "").trim(), severity: editTarget.severity },
       auth: true,
       setLoading: (v: boolean) => setEditLoading(v),
       getResponse: (res: any) => {
@@ -347,7 +375,7 @@ export default function MalpracticeTab({ examId }: MalpracticeTabProps) {
       )}
 
       {/* Report Dialog */}
-      <Dialog open={reportOpen} onOpenChange={(o) => setReportOpen(o)}>
+      <Dialog open={reportOpen} onOpenChange={(o) => { setReportOpen(o); if (!o) setReportErrors({}); }}>
         <DialogContent className="sm:max-w-md">
           <DialogHeader>
             <DialogTitle className="font-heading">Report Malpractice</DialogTitle>
@@ -357,9 +385,12 @@ export default function MalpracticeTab({ examId }: MalpracticeTabProps) {
               <Label className="text-xs font-semibold">Student *</Label>
               <Select
                 value={form.student_id}
-                onValueChange={(v) => setForm((f) => ({ ...f, student_id: v }))}
+                onValueChange={(v) => {
+                  setForm((f) => ({ ...f, student_id: v }));
+                  if (reportErrors.student_id) setReportErrors((prev) => ({ ...prev, student_id: undefined }));
+                }}
               >
-                <SelectTrigger className="h-9 text-sm mt-1">
+                <SelectTrigger className={errorInputClass(Boolean(reportErrors.student_id), "h-9 text-sm mt-1")}>
                   <SelectValue
                     placeholder={fetchingStudents ? "Loading students..." : "Select a student"}
                   />
@@ -378,14 +409,18 @@ export default function MalpracticeTab({ examId }: MalpracticeTabProps) {
                   )}
                 </SelectContent>
               </Select>
+              <FieldError message={reportErrors.student_id} />
             </div>
             <div>
               <Label className="text-xs font-semibold">Severity *</Label>
               <Select
                 value={form.severity}
-                onValueChange={(v) => setForm((f) => ({ ...f, severity: v as any }))}
+                onValueChange={(v) => {
+                  setForm((f) => ({ ...f, severity: v as any }));
+                  if (reportErrors.severity) setReportErrors((prev) => ({ ...prev, severity: undefined }));
+                }}
               >
-                <SelectTrigger className="h-9 text-sm mt-1">
+                <SelectTrigger className={errorInputClass(Boolean(reportErrors.severity), "h-9 text-sm mt-1")}>
                   <SelectValue />
                 </SelectTrigger>
                 <SelectContent>
@@ -394,16 +429,22 @@ export default function MalpracticeTab({ examId }: MalpracticeTabProps) {
                   <SelectItem value="disqualified">Disqualified</SelectItem>
                 </SelectContent>
               </Select>
+              <FieldError message={reportErrors.severity} />
             </div>
             <div>
               <Label className="text-xs font-semibold">Description *</Label>
               <Textarea
+                maxLength={1000}
                 value={form.description}
-                onChange={(e) => setForm((f) => ({ ...f, description: e.target.value }))}
+                onChange={(e) => {
+                  setForm((f) => ({ ...f, description: e.target.value }));
+                  if (reportErrors.description) setReportErrors((prev) => ({ ...prev, description: undefined }));
+                }}
                 rows={3}
                 placeholder="Describe the incident..."
-                className="text-sm resize-none mt-1"
+                className={errorInputClass(Boolean(reportErrors.description), "text-sm resize-none mt-1")}
               />
+              <FieldError message={reportErrors.description} />
             </div>
           </div>
           <DialogFooter>
@@ -412,7 +453,7 @@ export default function MalpracticeTab({ examId }: MalpracticeTabProps) {
             </Button>
             <Button
               onClick={handleReport}
-              disabled={reportLoading || !form.student_id.trim() || !form.description.trim()}
+              disabled={reportLoading}
               className="bg-red-600 hover:bg-red-700 text-white"
             >
               {reportLoading ? "Submitting…" : "Submit Report"}
@@ -426,7 +467,10 @@ export default function MalpracticeTab({ examId }: MalpracticeTabProps) {
         open={editOpen}
         onOpenChange={(o) => {
           setEditOpen(o);
-          if (!o) setEditTarget(null);
+          if (!o) {
+            setEditTarget(null);
+            setEditErrors({});
+          }
         }}
       >
         <DialogContent className="sm:max-w-md">
@@ -436,14 +480,15 @@ export default function MalpracticeTab({ examId }: MalpracticeTabProps) {
           {editTarget && (
             <div className="space-y-3 py-2">
               <div>
-                <Label className="text-xs font-semibold">Severity</Label>
+                <Label className="text-xs font-semibold">Severity *</Label>
                 <Select
                   value={editTarget.severity}
-                  onValueChange={(v) =>
-                    setEditTarget((p) => (p ? { ...p, severity: v as any } : null))
-                  }
+                  onValueChange={(v) => {
+                    setEditTarget((p) => (p ? { ...p, severity: v as any } : null));
+                    if (editErrors.severity) setEditErrors((prev) => ({ ...prev, severity: undefined }));
+                  }}
                 >
-                  <SelectTrigger className="h-9 text-sm mt-1">
+                  <SelectTrigger className={errorInputClass(Boolean(editErrors.severity), "h-9 text-sm mt-1")}>
                     <SelectValue />
                   </SelectTrigger>
                   <SelectContent>
@@ -452,17 +497,21 @@ export default function MalpracticeTab({ examId }: MalpracticeTabProps) {
                     <SelectItem value="disqualified">Disqualified</SelectItem>
                   </SelectContent>
                 </Select>
+                <FieldError message={editErrors.severity} />
               </div>
               <div>
-                <Label className="text-xs font-semibold">Description</Label>
+                <Label className="text-xs font-semibold">Description *</Label>
                 <Textarea
+                  maxLength={1000}
                   value={editTarget.description}
-                  onChange={(e) =>
-                    setEditTarget((p) => (p ? { ...p, description: e.target.value } : null))
-                  }
+                  onChange={(e) => {
+                    setEditTarget((p) => (p ? { ...p, description: e.target.value } : null));
+                    if (editErrors.description) setEditErrors((prev) => ({ ...prev, description: undefined }));
+                  }}
                   rows={3}
-                  className="text-sm resize-none mt-1"
+                  className={errorInputClass(Boolean(editErrors.description), "text-sm resize-none mt-1")}
                 />
+                <FieldError message={editErrors.description} />
               </div>
             </div>
           )}

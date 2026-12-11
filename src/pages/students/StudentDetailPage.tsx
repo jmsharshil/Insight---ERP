@@ -40,6 +40,18 @@ import { Badge } from "@/components/ui/badge";
 import { Tabs, TabsList, TabsTrigger, TabsContent } from "@/components/ui/tabs";
 import Skeleton from "react-loading-skeleton";
 import "react-loading-skeleton/dist/skeleton.css";
+import { FieldError, errorInputClass } from "@/components/common/FieldError";
+import {
+  FieldErrors,
+  cleanErrors,
+  firstError,
+  hasErrors,
+  sanitizeDecimal,
+  sanitizeDigits,
+  validatePercentage,
+  validatePositiveNumber,
+  validateRequired,
+} from "@/utils/formValidation";
 
 /* ─── Skeleton Loading State ─────────────────────────── */
 function DetailSkeleton() {
@@ -290,6 +302,10 @@ export default function StudentDetailPage() {
     cs_professional_exam_roll_no: "",
   });
 
+  const [issueErrors, setIssueErrors] = useState<FieldErrors<string>>({});
+  const [scoresErrors, setScoresErrors] = useState<FieldErrors<string>>({});
+  const [icsiErrors, setIcsiErrors] = useState<FieldErrors<string>>({});
+
   const reloadStudentDetail = () => {
     if (!id) return;
     dispatch({
@@ -316,6 +332,7 @@ export default function StudentDetailPage() {
       cs_professional_registration_no: toStr(s.cs_professional_registration_no),
       cs_professional_exam_roll_no: toStr(s.cs_professional_exam_roll_no),
     });
+    setIcsiErrors({});
     setIcsiEditOpen(true);
   };
 
@@ -324,10 +341,21 @@ export default function StudentDetailPage() {
     const targetStudentId = student?.id || id;
     if (!targetStudentId) return;
 
+    const nextErrors: FieldErrors<string> = {};
     const body: Record<string, string> = {};
     for (const [key, raw] of Object.entries(icsiForm)) {
-      body[key] = raw.trim();
+      const trimmed = raw.trim();
+      if (trimmed.length > 50) {
+        nextErrors[key] = "Maximum 50 characters allowed.";
+      }
+      body[key] = trimmed;
     }
+    if (hasErrors(nextErrors)) {
+      setIcsiErrors(nextErrors);
+      toast.error(firstError(nextErrors) || "Please fix invalid ICSI fields.");
+      return;
+    }
+    setIcsiErrors({});
 
     dispatch({
       type: studentActions.UPDATE_STUDENT,
@@ -367,6 +395,7 @@ export default function StudentDetailPage() {
       cs_executive_percentage: toInput(adm.cs_executive_percentage),
       cs_professional_percentage: toInput(adm.cs_professional_percentage),
     });
+    setScoresErrors({});
     setScoresEditOpen(true);
   };
 
@@ -380,6 +409,7 @@ export default function StudentDetailPage() {
     }
 
     const entries = Object.entries(scoresForm) as Array<[keyof typeof scoresForm, string]>;
+    const nextErrors: FieldErrors<string> = {};
     const body: Record<string, number | null> = {};
     for (const [key, raw] of entries) {
       const trimmed = raw.trim();
@@ -387,13 +417,20 @@ export default function StudentDetailPage() {
         body[key] = null;
         continue;
       }
-      const num = Number(trimmed);
-      if (!Number.isFinite(num) || num < 0 || num > 100) {
-        toast.error(`Please enter a valid value between 0 and 100 for ${key.replace(/_/g, " ")}.`);
-        return;
+      const err = validatePercentage(trimmed, false, key.replace(/_/g, " "));
+      if (err) {
+        nextErrors[key] = err;
+        continue;
       }
-      body[key] = num;
+      body[key] = Number(trimmed);
     }
+
+    if (hasErrors(nextErrors)) {
+      setScoresErrors(nextErrors);
+      toast.error(firstError(nextErrors) || "Please enter valid values between 0 and 100.");
+      return;
+    }
+    setScoresErrors({});
 
     dispatch({
       type: admissionActions.SUBMIT_ADMISSION,
@@ -435,11 +472,37 @@ export default function StudentDetailPage() {
   };
 
   const handleOpenIssue = () => {
+    setIssueErrors({});
     setIssueOpen(true);
     fetchInventoryItems();
   };
 
   const handleIssueItem = () => {
+    const selectedItem = inventoryItems.find((it) => String(it.id) === String(issueForm.item));
+    let qtyErr = validatePositiveNumber(issueForm.quantity, true, "Quantity");
+    if (!qtyErr && !Number.isInteger(Number(issueForm.quantity))) {
+      qtyErr = "Quantity must be a whole number.";
+    }
+    if (
+      !qtyErr &&
+      selectedItem &&
+      typeof selectedItem.total_stock === "number" &&
+      Number(issueForm.quantity) > selectedItem.total_stock
+    ) {
+      qtyErr = `Quantity exceeds available stock (${selectedItem.total_stock}).`;
+    }
+
+    const errors = cleanErrors({
+      item: validateRequired(issueForm.item, "Item"),
+      quantity: qtyErr,
+    });
+    if (hasErrors(errors)) {
+      setIssueErrors(errors);
+      toast.error(firstError(errors) || "Please fix the highlighted fields.");
+      return;
+    }
+    setIssueErrors({});
+
     dispatch({
       type: inventoryActions.CREATE_ALLOCATION,
       method: "POST",
@@ -449,7 +512,7 @@ export default function StudentDetailPage() {
         quantity: Number(issueForm.quantity),
         status: "issued",
         student: student?.id,
-        ...(issueForm.notes ? { notes: issueForm.notes } : {}),
+        ...(issueForm.notes ? { notes: issueForm.notes.trim() } : {}),
       },
       auth: true,
       setLoading: (v: boolean) => setIssueLoading(v),
@@ -457,6 +520,7 @@ export default function StudentDetailPage() {
         toast.success("Item issued successfully.");
         setIssueOpen(false);
         setIssueForm({ item: "", quantity: "1", notes: "" });
+        setIssueErrors({});
         reloadStudentDetail();
       },
       getError: (err: any) => toast.error(err?.response?.data?.message || "Failed to issue item"),
@@ -464,18 +528,53 @@ export default function StudentDetailPage() {
   };
 
   const addBulkLine = () => setBulkLines(p => [...p, blankBulkLine()]);
-  const removeBulkLine = (idx: number) => setBulkLines(p => p.filter((_, i) => i !== idx));
+  const removeBulkLine = (idx: number) => {
+    setBulkLines(p => p.filter((_, i) => i !== idx));
+    setIssueErrors({});
+  };
   const updateBulkLine = (idx: number, field: keyof BulkAllocLine, val: string) => {
-    setBulkLines(p => p.map((l, i) => i === idx ? { ...l, [field]: val } : l));
+    const nextVal = field === "quantity" ? sanitizeDigits(val, 6) : val;
+    setBulkLines(p => p.map((l, i) => i === idx ? { ...l, [field]: nextVal } : l));
+    const errKey = `bulk_${idx}_${field}`;
+    if (issueErrors[errKey]) {
+      setIssueErrors((prev) => ({ ...prev, [errKey]: undefined }));
+    }
   };
 
   const handleBulkIssue = () => {
+    const nextErrors: FieldErrors<string> = {};
+    bulkLines.forEach((line, idx) => {
+      const itemErr = validateRequired(line.item, `Row ${idx + 1} item`);
+      if (itemErr) nextErrors[`bulk_${idx}_item`] = itemErr;
+      let qtyErr = validatePositiveNumber(line.quantity, true, `Row ${idx + 1} quantity`);
+      if (!qtyErr && !Number.isInteger(Number(line.quantity))) {
+        qtyErr = "Quantity must be a whole number.";
+      }
+      const selectedItem = inventoryItems.find((it) => String(it.id) === String(line.item));
+      if (
+        !qtyErr &&
+        selectedItem &&
+        typeof selectedItem.total_stock === "number" &&
+        Number(line.quantity) > selectedItem.total_stock
+      ) {
+        qtyErr = `Exceeds stock (${selectedItem.total_stock}).`;
+      }
+      if (qtyErr) nextErrors[`bulk_${idx}_quantity`] = qtyErr;
+    });
+
+    if (hasErrors(nextErrors)) {
+      setIssueErrors(nextErrors);
+      toast.error(firstError(nextErrors) || "Please fix the highlighted item rows.");
+      return;
+    }
+    setIssueErrors({});
+
     const body: any = {
       student: student?.id,
       allocations: bulkLines.map((line) => ({
         item: line.item,
         quantity: Number(line.quantity),
-        ...(line.notes ? { notes: line.notes } : {}),
+        ...(line.notes ? { notes: line.notes.trim() } : {}),
       })),
     };
 
@@ -1411,7 +1510,13 @@ export default function StudentDetailPage() {
       </Tabs>
 
       {/* ── Issue Item Dialog ── */}
-      <Dialog open={issueOpen} onOpenChange={setIssueOpen}>
+      <Dialog
+        open={issueOpen}
+        onOpenChange={(o) => {
+          setIssueOpen(o);
+          if (!o) setIssueErrors({});
+        }}
+      >
         <DialogContent className="max-w-[500px]">
           <DialogHeader>
             <DialogTitle>Issue Item(s) to {student.full_name}</DialogTitle>
@@ -1421,14 +1526,20 @@ export default function StudentDetailPage() {
             <Button
               variant={issueMode === "single" ? "default" : "outline"}
               className="gap-2 h-9 flex-1"
-              onClick={() => setIssueMode("single")}
+              onClick={() => {
+                setIssueMode("single");
+                setIssueErrors({});
+              }}
             >
               <User className="w-4 h-4" /> Single Issue
             </Button>
             <Button
               variant={issueMode === "bulk" ? "default" : "outline"}
               className={`gap-2 h-9 flex-1 ${issueMode === "bulk" ? "bg-amber-500 hover:bg-amber-600 text-white border-none" : ""}`}
-              onClick={() => setIssueMode("bulk")}
+              onClick={() => {
+                setIssueMode("bulk");
+                setIssueErrors({});
+              }}
             >
               <Package className="w-4 h-4" /> Bulk Issue
             </Button>
@@ -1440,9 +1551,12 @@ export default function StudentDetailPage() {
                 <Label className="text-sm mb-1 block">Item *</Label>
                 <Select
                   value={issueForm.item}
-                  onValueChange={(v) => setIssueForm((prev) => ({ ...prev, item: v }))}
+                  onValueChange={(v) => {
+                    setIssueForm((prev) => ({ ...prev, item: v }));
+                    if (issueErrors.item) setIssueErrors((prev) => ({ ...prev, item: undefined }));
+                  }}
                 >
-                  <SelectTrigger className="h-10">
+                  <SelectTrigger className={errorInputClass(Boolean(issueErrors.item), "h-10")}>
                     <SelectValue placeholder="Select item" />
                   </SelectTrigger>
                   <SelectContent>
@@ -1453,21 +1567,28 @@ export default function StudentDetailPage() {
                     ))}
                   </SelectContent>
                 </Select>
+                <FieldError message={issueErrors.item} />
               </div>
               <div>
                 <Label className="text-sm mb-1 block">Quantity *</Label>
                 <Input
-                  type="number"
+                  type="text"
+                  inputMode="numeric"
+                  maxLength={6}
                   value={issueForm.quantity}
-                  onChange={(e) => setIssueForm((prev) => ({ ...prev, quantity: e.target.value }))}
-                  min="1"
-                  className="h-10"
+                  onChange={(e) => {
+                    setIssueForm((prev) => ({ ...prev, quantity: sanitizeDigits(e.target.value, 6) }));
+                    if (issueErrors.quantity) setIssueErrors((prev) => ({ ...prev, quantity: undefined }));
+                  }}
+                  className={errorInputClass(Boolean(issueErrors.quantity), "h-10")}
                 />
+                <FieldError message={issueErrors.quantity} />
               </div>
               <div>
                 <Label className="text-sm mb-1 block">Notes</Label>
                 <Textarea
                   value={issueForm.notes}
+                  maxLength={500}
                   onChange={(e) => setIssueForm((prev) => ({ ...prev, notes: e.target.value }))}
                   rows={3}
                   placeholder="Optional notes..."
@@ -1493,56 +1614,61 @@ export default function StudentDetailPage() {
                 </div>
 
                 {bulkLines.map((line, idx) => (
-                  <div key={idx} className="grid grid-cols-12 gap-2 items-end p-2 border border-border rounded-lg">
-                    <div className="col-span-6">
-                      {idx === 0 && <Label className="text-xs mb-1 block">Item</Label>}
-                      <Select
-                        value={line.item}
-                        onValueChange={(v) => updateBulkLine(idx, "item", v)}
-                      >
-                        <SelectTrigger className="h-8 text-xs">
-                          <SelectValue placeholder="Select item" />
-                        </SelectTrigger>
-                        <SelectContent>
-                          {inventoryItems.map((item) => (
-                            <SelectItem key={item.id} value={item.id}>
-                              {item.name} {item.size ? `(${item.size})` : ""} — {item.total_stock}
-                            </SelectItem>
-                          ))}
-                        </SelectContent>
-                      </Select>
-                    </div>
-                    <div className="col-span-2">
-                      {idx === 0 && <Label className="text-xs mb-1 block">Qty</Label>}
-                      <Input
-                        type="number"
-                        value={line.quantity}
-                        onChange={(e) => updateBulkLine(idx, "quantity", e.target.value)}
-                        min="1"
-                        className="h-8 text-xs"
-                      />
-                    </div>
-                    <div className="col-span-3">
-                      {idx === 0 && <Label className="text-xs mb-1 block">Notes</Label>}
-                      <Input
-                        value={line.notes}
-                        onChange={(e) => updateBulkLine(idx, "notes", e.target.value)}
-                        placeholder="Optional"
-                        className="h-8 text-xs"
-                      />
-                    </div>
-                    <div className="col-span-1">
-                      {bulkLines.length > 1 && (
-                        <Button
-                          variant="ghost"
-                          size="icon"
-                          className="h-8 w-8 text-red-500"
-                          onClick={() => removeBulkLine(idx)}
+                  <div key={idx} className="space-y-1 p-2 border border-border rounded-lg">
+                    <div className="grid grid-cols-12 gap-2 items-end">
+                      <div className="col-span-6">
+                        {idx === 0 && <Label className="text-xs mb-1 block">Item</Label>}
+                        <Select
+                          value={line.item}
+                          onValueChange={(v) => updateBulkLine(idx, "item", v)}
                         >
-                          ×
-                        </Button>
-                      )}
+                          <SelectTrigger className={errorInputClass(Boolean(issueErrors[`bulk_${idx}_item`]), "h-8 text-xs")}>
+                            <SelectValue placeholder="Select item" />
+                          </SelectTrigger>
+                          <SelectContent>
+                            {inventoryItems.map((item) => (
+                              <SelectItem key={item.id} value={item.id}>
+                                {item.name} {item.size ? `(${item.size})` : ""} — {item.total_stock}
+                              </SelectItem>
+                            ))}
+                          </SelectContent>
+                        </Select>
+                      </div>
+                      <div className="col-span-2">
+                        {idx === 0 && <Label className="text-xs mb-1 block">Qty</Label>}
+                        <Input
+                          type="text"
+                          inputMode="numeric"
+                          maxLength={6}
+                          value={line.quantity}
+                          onChange={(e) => updateBulkLine(idx, "quantity", e.target.value)}
+                          className={errorInputClass(Boolean(issueErrors[`bulk_${idx}_quantity`]), "h-8 text-xs")}
+                        />
+                      </div>
+                      <div className="col-span-3">
+                        {idx === 0 && <Label className="text-xs mb-1 block">Notes</Label>}
+                        <Input
+                          value={line.notes}
+                          maxLength={250}
+                          onChange={(e) => updateBulkLine(idx, "notes", e.target.value)}
+                          placeholder="Optional"
+                          className="h-8 text-xs"
+                        />
+                      </div>
+                      <div className="col-span-1">
+                        {bulkLines.length > 1 && (
+                          <Button
+                            variant="ghost"
+                            size="icon"
+                            className="h-8 w-8 text-red-500"
+                            onClick={() => removeBulkLine(idx)}
+                          >
+                            ×
+                          </Button>
+                        )}
+                      </div>
                     </div>
+                    <FieldError message={issueErrors[`bulk_${idx}_item`] || issueErrors[`bulk_${idx}_quantity`]} />
                   </div>
                 ))}
               </div>
@@ -1558,11 +1684,7 @@ export default function StudentDetailPage() {
             </Button>
             <Button
               onClick={issueMode === "single" ? handleIssueItem : handleBulkIssue}
-              disabled={
-                issueLoading ||
-                (issueMode === "single" && (!issueForm.item || !issueForm.quantity)) ||
-                (issueMode === "bulk" && bulkLines.some((l) => !l.item || !l.quantity))
-              }
+              disabled={issueLoading}
               className={`${issueMode === "bulk" ? "bg-amber-500 hover:bg-amber-600 text-white" : "bg-primary hover:bg-primary/90 text-primary-foreground"}`}
             >
               {issueLoading
@@ -1591,6 +1713,7 @@ export default function StudentDetailPage() {
               <Label className="text-sm mb-1 block">Return Notes</Label>
               <Textarea
                 value={returnNotes}
+                maxLength={500}
                 onChange={e => setReturnNotes(e.target.value)}
                 placeholder="Condition on return, notes, etc."
                 rows={3}
@@ -1608,7 +1731,13 @@ export default function StudentDetailPage() {
       </Dialog>
 
       {/* ── Edit Academic Scores Dialog ── */}
-      <Dialog open={scoresEditOpen} onOpenChange={setScoresEditOpen}>
+      <Dialog
+        open={scoresEditOpen}
+        onOpenChange={(o) => {
+          setScoresEditOpen(o);
+          if (!o) setScoresErrors({});
+        }}
+      >
         <DialogContent className="max-w-lg">
           <DialogHeader>
             <DialogTitle className="flex items-center gap-2">
@@ -1616,7 +1745,7 @@ export default function StudentDetailPage() {
               Edit Academic Percentages &amp; PR
             </DialogTitle>
           </DialogHeader>
-          <form onSubmit={handleSaveScores} className="space-y-4 py-2">
+          <form onSubmit={handleSaveScores} noValidate className="space-y-4 py-2">
             <div className="grid grid-cols-1 sm:grid-cols-2 gap-4">
               {[
                 { key: "tenth_percentage", label: "10th Percentage (%)" },
@@ -1633,17 +1762,21 @@ export default function StudentDetailPage() {
                   </Label>
                   <Input
                     id={`score-${field.key}`}
-                    type="number"
-                    step="0.01"
-                    min="0"
-                    max="100"
+                    type="text"
+                    inputMode="decimal"
+                    maxLength={6}
                     value={(scoresForm as any)[field.key]}
-                    onChange={(e) =>
-                      setScoresForm((prev) => ({ ...prev, [field.key]: e.target.value }))
-                    }
+                    onChange={(e) => {
+                      const nextVal = sanitizeDecimal(e.target.value, 2);
+                      setScoresForm((prev) => ({ ...prev, [field.key]: nextVal }));
+                      if (scoresErrors[field.key]) {
+                        setScoresErrors((prev) => ({ ...prev, [field.key]: undefined }));
+                      }
+                    }}
                     placeholder="e.g. 85.50"
-                    className="h-10 font-mono text-sm"
+                    className={errorInputClass(Boolean(scoresErrors[field.key]), "h-10 font-mono text-sm")}
                   />
+                  <FieldError message={scoresErrors[field.key]} />
                 </div>
               ))}
             </div>
@@ -1669,7 +1802,13 @@ export default function StudentDetailPage() {
       </Dialog>
 
       {/* ── Edit ICSI Registration & Exam Roll Numbers Dialog ── */}
-      <Dialog open={icsiEditOpen} onOpenChange={setIcsiEditOpen}>
+      <Dialog
+        open={icsiEditOpen}
+        onOpenChange={(o) => {
+          setIcsiEditOpen(o);
+          if (!o) setIcsiErrors({});
+        }}
+      >
         <DialogContent className="max-w-lg">
           <DialogHeader>
             <DialogTitle className="flex items-center gap-2">
@@ -1677,7 +1816,7 @@ export default function StudentDetailPage() {
               Edit ICSI Registration &amp; Exam Roll Numbers
             </DialogTitle>
           </DialogHeader>
-          <form onSubmit={handleSaveIcsi} className="space-y-4 py-2">
+          <form onSubmit={handleSaveIcsi} noValidate className="space-y-4 py-2">
             {ICSI_LEVELS.map((lvl) => (
               <div
                 key={lvl.title}
@@ -1693,13 +1832,18 @@ export default function StudentDetailPage() {
                     </Label>
                     <Input
                       id={`icsi-${lvl.regKey}`}
+                      maxLength={50}
                       value={(icsiForm as any)[lvl.regKey]}
-                      onChange={(e) =>
-                        setIcsiForm((prev) => ({ ...prev, [lvl.regKey]: e.target.value }))
-                      }
+                      onChange={(e) => {
+                        setIcsiForm((prev) => ({ ...prev, [lvl.regKey]: e.target.value }));
+                        if (icsiErrors[lvl.regKey]) {
+                          setIcsiErrors((prev) => ({ ...prev, [lvl.regKey]: undefined }));
+                        }
+                      }}
                       placeholder="e.g. 123456789/12/2026"
-                      className="h-9 font-mono text-xs bg-background"
+                      className={errorInputClass(Boolean(icsiErrors[lvl.regKey]), "h-9 font-mono text-xs bg-background")}
                     />
+                    <FieldError message={icsiErrors[lvl.regKey]} />
                   </div>
                   <div className="space-y-1.5">
                     <Label htmlFor={`icsi-${lvl.rollKey}`} className="text-xs font-medium">
@@ -1707,13 +1851,18 @@ export default function StudentDetailPage() {
                     </Label>
                     <Input
                       id={`icsi-${lvl.rollKey}`}
+                      maxLength={50}
                       value={(icsiForm as any)[lvl.rollKey]}
-                      onChange={(e) =>
-                        setIcsiForm((prev) => ({ ...prev, [lvl.rollKey]: e.target.value }))
-                      }
+                      onChange={(e) => {
+                        setIcsiForm((prev) => ({ ...prev, [lvl.rollKey]: e.target.value }));
+                        if (icsiErrors[lvl.rollKey]) {
+                          setIcsiErrors((prev) => ({ ...prev, [lvl.rollKey]: undefined }));
+                        }
+                      }}
                       placeholder="e.g. 543210"
-                      className="h-9 font-mono text-xs bg-background"
+                      className={errorInputClass(Boolean(icsiErrors[lvl.rollKey]), "h-9 font-mono text-xs bg-background")}
                     />
+                    <FieldError message={icsiErrors[lvl.rollKey]} />
                   </div>
                 </div>
               </div>

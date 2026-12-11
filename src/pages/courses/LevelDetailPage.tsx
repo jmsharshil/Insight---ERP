@@ -49,6 +49,18 @@ import { levelActions, subjectAction, chapterAction, subjectPaperAction, userAct
 import { API } from "@/service/api";
 import { cn } from "@/lib/utils";
 import { updateLevelInList, removeLevelFromList } from "@/redux/slices/levelsSlice";
+import { FieldError, errorInputClass } from "@/components/common/FieldError";
+import {
+  FieldErrors,
+  sanitizeDigits,
+  validateRequired,
+  validatePositiveNumber,
+  validateNonNegativeNumber,
+  validateNumberRange,
+  validateDateRange,
+  hasErrors,
+  firstError,
+} from "@/utils/formValidation";
 
 function LevelDetailSkeleton() {
   return (
@@ -193,6 +205,13 @@ export default function LevelDetailPage() {
 
   const [facultyOptions, setFacultyOptions] = useState<{ id: string; name: string; levels: string[] }[]>([]);
 
+  const [levelErrors, setLevelErrors] = useState<FieldErrors<"name">>({});
+  const [syllabusErrors, setSyllabusErrors] = useState<FieldErrors<"name" | "year" | "start_date" | "end_date">>({});
+  const [moduleErrors, setModuleErrors] = useState<FieldErrors<"name" | "order">>({});
+  const [subjectErrors, setSubjectErrors] = useState<FieldErrors<"name">>({});
+  const [chapterErrors, setChapterErrors] = useState<FieldErrors<"name" | "duration_hours">>({});
+  const [paperErrors, setPaperErrors] = useState<FieldErrors<"set_name" | "no_of_questions" | "file">>({});
+
   const canEdit =
     user && ["super_admin", "branch_manager", "admin_senior_executive"].includes(user.role);
 
@@ -260,8 +279,12 @@ export default function LevelDetailPage() {
 
   const handleUpdate = () => {
     if (!courseId || !levelId || !level) return;
-    if (!form.name.trim()) {
-      toast.error("Level name is required.");
+    const errors: FieldErrors<"name"> = {
+      name: validateRequired(form.name, "Level name"),
+    };
+    if (hasErrors(errors)) {
+      setLevelErrors(errors);
+      toast.error(firstError(errors) || "Please fix validation errors.");
       return;
     }
 
@@ -320,6 +343,7 @@ export default function LevelDetailPage() {
   };
 
   const openSyllabusModal = (syllabus: any = null) => {
+    setSyllabusErrors({});
     if (syllabus) {
       setEditingSyllabus(syllabus);
       setSyllabusForm({
@@ -345,10 +369,16 @@ export default function LevelDetailPage() {
   };
 
   const saveSyllabus = () => {
-    if (!syllabusForm.name.trim()) return toast.error("Syllabus name is required");
-    if (!syllabusForm.start_date) return toast.error("Start date is required");
-    if (syllabusForm.end_date && syllabusForm.end_date < syllabusForm.start_date) {
-      return toast.error("End date cannot be earlier than start date.");
+    const errors: FieldErrors<"name" | "year" | "start_date" | "end_date"> = {
+      name: validateRequired(syllabusForm.name, "Syllabus name"),
+      year: validateNumberRange(syllabusForm.year, 2000, 2100, true, "Year"),
+      start_date: validateRequired(syllabusForm.start_date, "Start date"),
+      end_date: validateDateRange(syllabusForm.start_date, syllabusForm.end_date, "Start date", "End date"),
+    };
+    if (hasErrors(errors)) {
+      setSyllabusErrors(errors);
+      toast.error(firstError(errors) || "Please fix validation errors.");
+      return;
     }
     const payload = {
       level: levelId,
@@ -397,6 +427,7 @@ export default function LevelDetailPage() {
 
   /* ── Modules Handlers ────────────────────────────────────────── */
   const openModuleModal = (syllabusId: string, mod: any = null) => {
+    setModuleErrors({});
     setActiveSyllabusId(syllabusId);
     if (mod) {
       setEditingModule(mod);
@@ -421,7 +452,15 @@ export default function LevelDetailPage() {
   };
 
   const saveModule = () => {
-    if (!moduleForm.name.trim()) return toast.error("Module name is required");
+    const errors: FieldErrors<"name" | "order"> = {
+      name: validateRequired(moduleForm.name, "Module name"),
+      order: validatePositiveNumber(moduleForm.order, true, "Sort order"),
+    };
+    if (hasErrors(errors)) {
+      setModuleErrors(errors);
+      toast.error(firstError(errors) || "Please fix validation errors.");
+      return;
+    }
     const payload = {
       name: moduleForm.name.trim(),
       order: Number(moduleForm.order || 1),
@@ -471,6 +510,7 @@ export default function LevelDetailPage() {
     defaultSyllabus: string = "",
     defaultModule: string = ""
   ) => {
+    setSubjectErrors({});
     if (subject) {
       setEditingSubject(subject);
       setSubjectForm({
@@ -492,7 +532,14 @@ export default function LevelDetailPage() {
   };
 
   const saveSubject = () => {
-    if (!subjectForm.name.trim()) return toast.error("Subject name is required");
+    const errors: FieldErrors<"name"> = {
+      name: validateRequired(subjectForm.name, "Subject name"),
+    };
+    if (hasErrors(errors)) {
+      setSubjectErrors(errors);
+      toast.error(firstError(errors) || "Please fix validation errors.");
+      return;
+    }
     const payload = {
       level: levelId,
       syllabus: subjectForm.syllabus || null,
@@ -538,6 +585,7 @@ export default function LevelDetailPage() {
     target: { type: "subject" | "module" | "syllabus"; id: string; syllabusId?: string; title?: string },
     chapter: any = null
   ) => {
+    setChapterErrors({});
     setChapterTarget(target);
     if (target.type === "subject") {
       setActiveSubjectId(target.id);
@@ -567,7 +615,17 @@ export default function LevelDetailPage() {
   };
 
   const saveChapter = () => {
-    if (!chapterForm.name.trim()) return toast.error("Chapter name is required");
+    const errors: FieldErrors<"name" | "duration_hours"> = {
+      name: validateRequired(chapterForm.name, "Chapter name"),
+      duration_hours:
+        validateNonNegativeNumber(chapterForm.duration_hours, false, "Duration hours") ||
+        validateNumberRange(chapterForm.duration_hours, 0, 1000, false, "Duration hours"),
+    };
+    if (hasErrors(errors)) {
+      setChapterErrors(errors);
+      toast.error(firstError(errors) || "Please fix validation errors.");
+      return;
+    }
     const isEdit = !!editingChapter;
     const payload: any = {
       name: chapterForm.name.trim(),
@@ -644,6 +702,7 @@ export default function LevelDetailPage() {
   };
 
   const openPaperModal = (subjectId: string, paper: any = null) => {
+    setPaperErrors({});
     setActiveSubjectId(subjectId);
     if (paper) {
       setEditingPaper(paper);
@@ -661,9 +720,17 @@ export default function LevelDetailPage() {
   };
 
   const savePaper = () => {
-    if (!paperForm.set_name.trim()) return toast.error("Set name is required");
     const isEdit = !!editingPaper;
-    if (!isEdit && !paperForm.file) return toast.error("Paper file is required");
+    const errors: FieldErrors<"set_name" | "no_of_questions" | "file"> = {
+      set_name: validateRequired(paperForm.set_name, "Set name"),
+      no_of_questions: validateNumberRange(paperForm.no_of_questions, 0, 1000, false, "Number of questions"),
+      file: !isEdit && !paperForm.file ? "Question paper file is required." : undefined,
+    };
+    if (hasErrors(errors)) {
+      setPaperErrors(errors);
+      toast.error(firstError(errors) || "Please fix validation errors.");
+      return;
+    }
 
     const formData = new FormData();
     formData.append("set_name", paperForm.set_name.trim());
@@ -961,13 +1028,19 @@ export default function LevelDetailPage() {
               <CardContent className="space-y-4">
                 <div className="grid grid-cols-1 gap-4">
                   <div className="space-y-1">
-                    <Label htmlFor="level-name" className="text-xs font-semibold uppercase tracking-wider text-muted-foreground">Level Name</Label>
+                    <Label htmlFor="level-name" className="text-xs font-semibold uppercase tracking-wider text-muted-foreground">Level Name <span className="text-destructive">*</span></Label>
                     <Input
                       id="level-name"
+                      maxLength={120}
                       value={form.name}
-                      onChange={(e) => setForm({ ...form, name: e.target.value })}
+                      onChange={(e) => {
+                        setForm({ ...form, name: e.target.value });
+                        if (levelErrors.name) setLevelErrors((prev) => ({ ...prev, name: undefined }));
+                      }}
                       placeholder="e.g. CSEET"
+                      className={errorInputClass(Boolean(levelErrors.name))}
                     />
+                    <FieldError message={levelErrors.name} />
                   </div>
                 </div>
 
@@ -975,6 +1048,7 @@ export default function LevelDetailPage() {
                   <Label htmlFor="level-desc" className="text-xs font-semibold uppercase tracking-wider text-muted-foreground">Description</Label>
                   <Textarea
                     id="level-desc"
+                    maxLength={2000}
                     value={form.description}
                     onChange={(e) => setForm({ ...form, description: e.target.value })}
                     placeholder="Describe this academic level..."
@@ -1403,7 +1477,7 @@ export default function LevelDetailPage() {
       />
 
       {/* Subject Modal */}
-      <Dialog open={subjectModalOpen} onOpenChange={setSubjectModalOpen}>
+      <Dialog open={subjectModalOpen} onOpenChange={(o) => { setSubjectModalOpen(o); if (!o) setSubjectErrors({}); }}>
         <DialogContent className="max-w-md">
           <DialogHeader>
             <DialogTitle>{editingSubject ? "Edit Subject" : "Add Subject"}</DialogTitle>
@@ -1471,10 +1545,16 @@ export default function LevelDetailPage() {
               <Label htmlFor="sub-name">Subject Name <span className="text-destructive">*</span></Label>
               <Input
                 id="sub-name"
+                maxLength={120}
                 value={subjectForm.name}
-                onChange={(e) => setSubjectForm({ ...subjectForm, name: e.target.value })}
+                onChange={(e) => {
+                  setSubjectForm({ ...subjectForm, name: e.target.value });
+                  if (subjectErrors.name) setSubjectErrors((prev) => ({ ...prev, name: undefined }));
+                }}
                 placeholder="e.g. Jurisprudence, Interpretation & General Laws"
+                className={errorInputClass(Boolean(subjectErrors.name))}
               />
+              <FieldError message={subjectErrors.name} />
             </div>
 
             <div className="flex items-center justify-between rounded-lg border border-border px-3 py-2 bg-muted/30">
@@ -1494,7 +1574,7 @@ export default function LevelDetailPage() {
       </Dialog>
 
       {/* Chapter Modal */}
-      <Dialog open={chapterModalOpen} onOpenChange={setChapterModalOpen}>
+      <Dialog open={chapterModalOpen} onOpenChange={(o) => { setChapterModalOpen(o); if (!o) setChapterErrors({}); }}>
         <DialogContent className="max-w-md">
           <DialogHeader>
             <DialogTitle className="flex items-center justify-between">
@@ -1511,15 +1591,22 @@ export default function LevelDetailPage() {
               <Label htmlFor="chap-name">Chapter Name <span className="text-destructive">*</span></Label>
               <Input
                 id="chap-name"
+                maxLength={150}
                 value={chapterForm.name}
-                onChange={(e) => setChapterForm({ ...chapterForm, name: e.target.value })}
+                onChange={(e) => {
+                  setChapterForm({ ...chapterForm, name: e.target.value });
+                  if (chapterErrors.name) setChapterErrors((prev) => ({ ...prev, name: undefined }));
+                }}
                 placeholder="e.g. Sources of Law"
+                className={errorInputClass(Boolean(chapterErrors.name))}
               />
+              <FieldError message={chapterErrors.name} />
             </div>
             <div className="space-y-1">
               <Label htmlFor="chap-desc">Description</Label>
               <Textarea
                 id="chap-desc"
+                maxLength={2000}
                 rows={3}
                 value={chapterForm.description}
                 onChange={(e) => setChapterForm({ ...chapterForm, description: e.target.value })}
@@ -1532,9 +1619,16 @@ export default function LevelDetailPage() {
                 id="chap-hours"
                 type="number"
                 min="0"
+                max="1000"
                 value={chapterForm.duration_hours}
-                onChange={(e) => setChapterForm({ ...chapterForm, duration_hours: Number(e.target.value) })}
+                onChange={(e) => {
+                  const digits = sanitizeDigits(e.target.value, 4);
+                  setChapterForm({ ...chapterForm, duration_hours: digits === "" ? 0 : Number(digits) });
+                  if (chapterErrors.duration_hours) setChapterErrors((prev) => ({ ...prev, duration_hours: undefined }));
+                }}
+                className={errorInputClass(Boolean(chapterErrors.duration_hours))}
               />
+              <FieldError message={chapterErrors.duration_hours} />
             </div>
             <div className="space-y-1 flex flex-col">
               <Label className="text-xs font-medium">Assigned Faculties</Label>
@@ -1624,7 +1718,7 @@ export default function LevelDetailPage() {
       />
 
       {/* Module Modal */}
-      <Dialog open={moduleModalOpen} onOpenChange={setModuleModalOpen}>
+      <Dialog open={moduleModalOpen} onOpenChange={(o) => { setModuleModalOpen(o); if (!o) setModuleErrors({}); }}>
         <DialogContent className="max-w-md">
           <DialogHeader>
             <DialogTitle>{editingModule ? "Edit Module" : "Add Module"}</DialogTitle>
@@ -1633,24 +1727,38 @@ export default function LevelDetailPage() {
             <div className="space-y-1">
               <Label>Module Name <span className="text-destructive">*</span></Label>
               <Input
+                maxLength={120}
                 value={moduleForm.name}
-                onChange={(e) => setModuleForm({ ...moduleForm, name: e.target.value })}
+                onChange={(e) => {
+                  setModuleForm({ ...moduleForm, name: e.target.value });
+                  if (moduleErrors.name) setModuleErrors((prev) => ({ ...prev, name: undefined }));
+                }}
                 placeholder="e.g. Module 1"
+                className={errorInputClass(Boolean(moduleErrors.name))}
               />
+              <FieldError message={moduleErrors.name} />
             </div>
             <div className="space-y-1">
-              <Label>Sort Order</Label>
+              <Label>Sort Order <span className="text-destructive">*</span></Label>
               <Input
                 type="number"
                 min="1"
-                value={moduleForm.order}
-                onChange={(e) => setModuleForm({ ...moduleForm, order: Number(e.target.value) })}
+                max="999"
+                value={moduleForm.order || ""}
+                onChange={(e) => {
+                  const digits = sanitizeDigits(e.target.value, 3);
+                  setModuleForm({ ...moduleForm, order: digits === "" ? 0 : Number(digits) });
+                  if (moduleErrors.order) setModuleErrors((prev) => ({ ...prev, order: undefined }));
+                }}
                 placeholder="e.g. 1"
+                className={errorInputClass(Boolean(moduleErrors.order))}
               />
+              <FieldError message={moduleErrors.order} />
             </div>
             <div className="space-y-1">
               <Label>Description</Label>
               <Textarea
+                maxLength={1000}
                 value={moduleForm.description}
                 onChange={(e) => setModuleForm({ ...moduleForm, description: e.target.value })}
                 placeholder="Module description..."
@@ -1687,7 +1795,7 @@ export default function LevelDetailPage() {
       />
 
       {/* Paper Modal */}
-      <Dialog open={paperModalOpen} onOpenChange={setPaperModalOpen}>
+      <Dialog open={paperModalOpen} onOpenChange={(o) => { setPaperModalOpen(o); if (!o) setPaperErrors({}); }}>
         <DialogContent>
           <DialogHeader>
             <DialogTitle>{editingPaper ? "Edit Paper" : "Upload Paper"}</DialogTitle>
@@ -1697,10 +1805,16 @@ export default function LevelDetailPage() {
               <Label htmlFor="paper-name">Set Name <span className="text-destructive">*</span></Label>
               <Input
                 id="paper-name"
+                maxLength={100}
                 placeholder="e.g. Set A, Morning Shift"
                 value={paperForm.set_name}
-                onChange={(e) => setPaperForm({ ...paperForm, set_name: e.target.value })}
+                onChange={(e) => {
+                  setPaperForm({ ...paperForm, set_name: e.target.value });
+                  if (paperErrors.set_name) setPaperErrors((prev) => ({ ...prev, set_name: undefined }));
+                }}
+                className={errorInputClass(Boolean(paperErrors.set_name))}
               />
+              <FieldError message={paperErrors.set_name} />
             </div>
             <div className="space-y-1">
               <Label htmlFor="paper-no-of-questions">No. of Questions</Label>
@@ -1708,17 +1822,29 @@ export default function LevelDetailPage() {
                 id="paper-no-of-questions"
                 type="number"
                 min="0"
+                max="1000"
                 value={paperForm.no_of_questions}
-                onChange={(e) => setPaperForm({ ...paperForm, no_of_questions: Number(e.target.value) })}
+                onChange={(e) => {
+                  const digits = sanitizeDigits(e.target.value, 4);
+                  setPaperForm({ ...paperForm, no_of_questions: digits === "" ? 0 : Number(digits) });
+                  if (paperErrors.no_of_questions) setPaperErrors((prev) => ({ ...prev, no_of_questions: undefined }));
+                }}
+                className={errorInputClass(Boolean(paperErrors.no_of_questions))}
               />
+              <FieldError message={paperErrors.no_of_questions} />
             </div>
             <div className="space-y-1">
               <Label htmlFor="paper-file">Question Paper (PDF/Doc) {editingPaper ? <span className="text-xs text-muted-foreground ml-2">(Leave blank to keep current)</span> : <span className="text-destructive">*</span>}</Label>
               <Input
                 id="paper-file"
                 type="file"
-                onChange={(e) => setPaperForm({ ...paperForm, file: e.target.files?.[0] || null })}
+                onChange={(e) => {
+                  setPaperForm({ ...paperForm, file: e.target.files?.[0] || null });
+                  if (paperErrors.file) setPaperErrors((prev) => ({ ...prev, file: undefined }));
+                }}
+                className={errorInputClass(Boolean(paperErrors.file))}
               />
+              <FieldError message={paperErrors.file} />
             </div>
             <div className="space-y-1">
               <Label htmlFor="paper-answer-key">Answer Key (PDF/Doc) {editingPaper ? <span className="text-xs text-muted-foreground ml-2">(Leave blank to keep current)</span> : <span className="text-destructive">*</span>}</Label>
@@ -1746,7 +1872,7 @@ export default function LevelDetailPage() {
       />
 
       {/* Syllabus Modal */}
-      <Dialog open={syllabusModalOpen} onOpenChange={setSyllabusModalOpen}>
+      <Dialog open={syllabusModalOpen} onOpenChange={(o) => { setSyllabusModalOpen(o); if (!o) setSyllabusErrors({}); }}>
         <DialogContent className="max-w-md">
           <DialogHeader>
             <DialogTitle>{editingSyllabus ? "Edit Syllabus" : "Add Syllabus"}</DialogTitle>
@@ -1755,19 +1881,33 @@ export default function LevelDetailPage() {
             <div className="space-y-1">
               <Label>Syllabus Name <span className="text-destructive">*</span></Label>
               <Input
+                maxLength={150}
                 value={syllabusForm.name}
-                onChange={(e) => setSyllabusForm({ ...syllabusForm, name: e.target.value })}
+                onChange={(e) => {
+                  setSyllabusForm({ ...syllabusForm, name: e.target.value });
+                  if (syllabusErrors.name) setSyllabusErrors((prev) => ({ ...prev, name: undefined }));
+                }}
                 placeholder="e.g. 2026 New Syllabus"
+                className={errorInputClass(Boolean(syllabusErrors.name))}
               />
+              <FieldError message={syllabusErrors.name} />
             </div>
             <div className="space-y-1">
-              <Label>Year</Label>
+              <Label>Year <span className="text-destructive">*</span></Label>
               <Input
                 type="number"
-                value={syllabusForm.year}
-                onChange={(e) => setSyllabusForm({ ...syllabusForm, year: Number(e.target.value) })}
+                min="2000"
+                max="2100"
+                value={syllabusForm.year || ""}
+                onChange={(e) => {
+                  const digits = sanitizeDigits(e.target.value, 4);
+                  setSyllabusForm({ ...syllabusForm, year: digits === "" ? 0 : Number(digits) });
+                  if (syllabusErrors.year) setSyllabusErrors((prev) => ({ ...prev, year: undefined }));
+                }}
                 placeholder="e.g. 2026"
+                className={errorInputClass(Boolean(syllabusErrors.year))}
               />
+              <FieldError message={syllabusErrors.year} />
             </div>
             <div className="grid grid-cols-2 gap-3">
               <div className="space-y-1">
@@ -1775,21 +1915,35 @@ export default function LevelDetailPage() {
                 <Input
                   type="date"
                   value={syllabusForm.start_date}
-                  onChange={(e) => setSyllabusForm({ ...syllabusForm, start_date: e.target.value })}
+                  onChange={(e) => {
+                    setSyllabusForm({ ...syllabusForm, start_date: e.target.value });
+                    if (syllabusErrors.start_date || syllabusErrors.end_date) {
+                      setSyllabusErrors((prev) => ({ ...prev, start_date: undefined, end_date: undefined }));
+                    }
+                  }}
+                  className={errorInputClass(Boolean(syllabusErrors.start_date))}
                 />
+                <FieldError message={syllabusErrors.start_date} />
               </div>
               <div className="space-y-1">
                 <Label>End Date <span className="text-xs text-muted-foreground">(Optional)</span></Label>
                 <Input
                   type="date"
+                  min={syllabusForm.start_date || undefined}
                   value={syllabusForm.end_date}
-                  onChange={(e) => setSyllabusForm({ ...syllabusForm, end_date: e.target.value })}
+                  onChange={(e) => {
+                    setSyllabusForm({ ...syllabusForm, end_date: e.target.value });
+                    if (syllabusErrors.end_date) setSyllabusErrors((prev) => ({ ...prev, end_date: undefined }));
+                  }}
+                  className={errorInputClass(Boolean(syllabusErrors.end_date))}
                 />
+                <FieldError message={syllabusErrors.end_date} />
               </div>
             </div>
             <div className="space-y-1">
               <Label>Description</Label>
               <Textarea
+                maxLength={1000}
                 value={syllabusForm.description}
                 onChange={(e) => setSyllabusForm({ ...syllabusForm, description: e.target.value })}
                 placeholder="Brief description of this syllabus..."

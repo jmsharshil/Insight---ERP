@@ -18,8 +18,33 @@ import {
   SelectValue,
 } from "@/components/ui/select";
 import { Button } from "@/components/ui/button";
+import { useToast } from "@/hooks/useToast";
+import { FieldError, errorInputClass } from "@/components/common/FieldError";
+import {
+  type FieldErrors,
+  sanitizeDecimal,
+  validateRequired,
+  validatePositiveNumber,
+  cleanErrors,
+  hasErrors,
+  firstError,
+} from "@/utils/formValidation";
 import { cn, formatCurrency, formatDate } from "@/lib/utils";
 import { AlertCircle, Building2, Clock } from "lucide-react";
+
+const MAX_SLIP_SIZE_BYTES = 5 * 1024 * 1024;
+
+type VerifyField =
+  | "status"
+  | "payerBankName"
+  | "chequeNumber"
+  | "nameOnCheque"
+  | "chequeDate"
+  | "depositedAmount"
+  | "depositBankAccount"
+  | "depositSlip"
+  | "bounceReason"
+  | "note";
 
 function getBankAccountDisplay(b: any) {
   const title = b.name || b.bank_name || "Bank Account";
@@ -161,6 +186,7 @@ export function VerifyPaymentDialog({
   bankAccounts = [],
   initialAction,
 }: VerifyPaymentDialogProps) {
+  const toast = useToast();
   const allowedActions = useMemo(
     () => getAllowedPaymentActions(payment, userRole),
     [payment, userRole],
@@ -179,6 +205,11 @@ export function VerifyPaymentDialog({
   const [depositBankAccount, setDepositBankAccount] = useState("");
   const [depositDate, setDepositDate] = useState("");
   const [depositSlip, setDepositSlip] = useState<File | null>(null);
+  const [fieldErrors, setFieldErrors] = useState<FieldErrors<VerifyField>>({});
+
+  const clearError = (field: VerifyField) => {
+    setFieldErrors((prev) => (prev[field] ? { ...prev, [field]: undefined } : prev));
+  };
 
   const activeBankAccounts = useMemo(
     () =>
@@ -218,6 +249,7 @@ export function VerifyPaymentDialog({
         payment.deposit_date || new Date().toISOString().split("T")[0],
       );
       setDepositSlip(null);
+      setFieldErrors({});
     }
   }, [open, payment, initialAction, allowedActions]);
 
@@ -233,24 +265,38 @@ export function VerifyPaymentDialog({
   const isBouncing = status === "bounced";
   const isRejecting = status === "rejected";
 
-  const isDepositValid =
-    !isDepositing ||
-    (payerBankName.trim() !== "" &&
-      chequeNumber.trim() !== "" &&
-      nameOnCheque.trim() !== "" &&
-      chequeDate.trim() !== "" &&
-      Number(depositedAmount) > 0 &&
-      depositBankAccount.trim() !== "");
-
-  const canSubmit =
-    !isReadOnly &&
-    Boolean(status) &&
-    isDepositValid &&
-    (!isRejecting || note.trim() !== "") &&
-    (!isBouncing || bounceReason.trim() !== "");
-
   const handleConfirm = () => {
-    if (!canSubmit) return;
+    if (isReadOnly) return;
+
+    const slipErr =
+      isDepositing && depositSlip && depositSlip.size > MAX_SLIP_SIZE_BYTES
+        ? "Deposit slip must be 5 MB or smaller."
+        : undefined;
+
+    const errors = cleanErrors<VerifyField>({
+      status: validateRequired(status, "Action"),
+      payerBankName: isDepositing ? validateRequired(payerBankName, "Payer bank name") : undefined,
+      chequeNumber: isDepositing ? validateRequired(chequeNumber, "Cheque number") : undefined,
+      nameOnCheque: isDepositing ? validateRequired(nameOnCheque, "Name on cheque") : undefined,
+      chequeDate: isDepositing ? validateRequired(chequeDate, "Cheque date") : undefined,
+      depositedAmount: isDepositing
+        ? validatePositiveNumber(depositedAmount, true, "Deposited amount")
+        : undefined,
+      depositBankAccount: isDepositing
+        ? validateRequired(depositBankAccount, "Deposit bank account")
+        : undefined,
+      depositSlip: slipErr,
+      bounceReason: isBouncing ? validateRequired(bounceReason, "Bounce reason") : undefined,
+      note: isRejecting ? validateRequired(note, "Rejection reason") : undefined,
+    });
+
+    if (hasErrors(errors)) {
+      setFieldErrors(errors);
+      toast.error(firstError(errors) || "Please fix the errors before submitting.");
+      return;
+    }
+
+    setFieldErrors({});
 
     if (isDepositing) {
       if (depositSlip) {
@@ -487,8 +533,14 @@ export function VerifyPaymentDialog({
             <div className="space-y-4 pt-1">
               <div className="space-y-1.5">
                 <Label htmlFor="verify-status">Next Stage / Action *</Label>
-                <Select value={status} onValueChange={setStatus}>
-                  <SelectTrigger id="verify-status">
+                <Select
+                  value={status}
+                  onValueChange={(val) => {
+                    setStatus(val);
+                    setFieldErrors({});
+                  }}
+                >
+                  <SelectTrigger id="verify-status" className={errorInputClass(Boolean(fieldErrors.status))}>
                     <SelectValue placeholder="Select action" />
                   </SelectTrigger>
                   <SelectContent>
@@ -499,6 +551,7 @@ export function VerifyPaymentDialog({
                     ))}
                   </SelectContent>
                 </Select>
+                <FieldError message={fieldErrors.status} />
               </div>
 
               {/* Cheque Deposit Details Form */}
@@ -514,9 +567,14 @@ export function VerifyPaymentDialog({
                       <Input
                         placeholder="e.g. ICICI Bank"
                         value={payerBankName}
-                        onChange={(e) => setPayerBankName(e.target.value)}
-                        className="h-9 text-xs bg-background"
+                        maxLength={120}
+                        onChange={(e) => {
+                          setPayerBankName(e.target.value);
+                          clearError("payerBankName");
+                        }}
+                        className={errorInputClass(Boolean(fieldErrors.payerBankName), "h-9 text-xs bg-background")}
                       />
+                      <FieldError message={fieldErrors.payerBankName} />
                     </div>
 
                     <div className="space-y-1">
@@ -524,9 +582,14 @@ export function VerifyPaymentDialog({
                       <Input
                         placeholder="e.g. CHQ-456789"
                         value={chequeNumber}
-                        onChange={(e) => setChequeNumber(e.target.value)}
-                        className="h-9 text-xs font-mono bg-background"
+                        maxLength={50}
+                        onChange={(e) => {
+                          setChequeNumber(e.target.value);
+                          clearError("chequeNumber");
+                        }}
+                        className={errorInputClass(Boolean(fieldErrors.chequeNumber), "h-9 text-xs font-mono bg-background")}
                       />
+                      <FieldError message={fieldErrors.chequeNumber} />
                     </div>
 
                     <div className="space-y-1">
@@ -534,9 +597,14 @@ export function VerifyPaymentDialog({
                       <Input
                         placeholder="Drawer / Account holder name"
                         value={nameOnCheque}
-                        onChange={(e) => setNameOnCheque(e.target.value)}
-                        className="h-9 text-xs bg-background"
+                        maxLength={120}
+                        onChange={(e) => {
+                          setNameOnCheque(e.target.value);
+                          clearError("nameOnCheque");
+                        }}
+                        className={errorInputClass(Boolean(fieldErrors.nameOnCheque), "h-9 text-xs bg-background")}
                       />
+                      <FieldError message={fieldErrors.nameOnCheque} />
                     </div>
 
                     <div className="space-y-1">
@@ -544,22 +612,29 @@ export function VerifyPaymentDialog({
                       <Input
                         type="date"
                         value={chequeDate}
-                        onChange={(e) => setChequeDate(e.target.value)}
-                        className="h-9 text-xs bg-background"
+                        onChange={(e) => {
+                          setChequeDate(e.target.value);
+                          clearError("chequeDate");
+                        }}
+                        className={errorInputClass(Boolean(fieldErrors.chequeDate), "h-9 text-xs bg-background")}
                       />
+                      <FieldError message={fieldErrors.chequeDate} />
                     </div>
 
                     <div className="space-y-1">
                       <Label className="text-xs">Deposited Amount (₹) *</Label>
                       <Input
-                        type="number"
-                        step="0.01"
-                        min="0.01"
+                        type="text"
+                        inputMode="decimal"
                         placeholder="20000.00"
                         value={depositedAmount}
-                        onChange={(e) => setDepositedAmount(e.target.value)}
-                        className="h-9 text-xs font-mono bg-background"
+                        onChange={(e) => {
+                          setDepositedAmount(sanitizeDecimal(e.target.value));
+                          clearError("depositedAmount");
+                        }}
+                        className={errorInputClass(Boolean(fieldErrors.depositedAmount), "h-9 text-xs font-mono bg-background")}
                       />
+                      <FieldError message={fieldErrors.depositedAmount} />
                     </div>
 
                     <div className="space-y-1">
@@ -574,8 +649,19 @@ export function VerifyPaymentDialog({
 
                     <div className="sm:col-span-2 space-y-1.5">
                       <Label className="text-xs">Deposit Bank Account *</Label>
-                      <Select value={depositBankAccount} onValueChange={setDepositBankAccount}>
-                        <SelectTrigger className="h-10 text-xs bg-background [&>span]:flex [&>span]:items-center [&>span]:w-full [&>span]:min-w-0">
+                      <Select
+                        value={depositBankAccount}
+                        onValueChange={(val) => {
+                          setDepositBankAccount(val);
+                          clearError("depositBankAccount");
+                        }}
+                      >
+                        <SelectTrigger
+                          className={errorInputClass(
+                            Boolean(fieldErrors.depositBankAccount),
+                            "h-10 text-xs bg-background [&>span]:flex [&>span]:items-center [&>span]:w-full [&>span]:min-w-0",
+                          )}
+                        >
                           <SelectValue placeholder="Select active bank account">
                             {selectedBank ? (() => {
                               const info = getBankAccountDisplay(selectedBank);
@@ -649,6 +735,7 @@ export function VerifyPaymentDialog({
                             </span>
                           </div>
                         )}
+                      <FieldError message={fieldErrors.depositBankAccount} />
                     </div>
 
                     <div className="sm:col-span-2 space-y-1">
@@ -656,9 +743,23 @@ export function VerifyPaymentDialog({
                       <Input
                         type="file"
                         accept="image/*,.pdf"
-                        onChange={(e) => setDepositSlip(e.target.files?.[0] || null)}
-                        className="h-9 text-xs bg-background file:mr-2 file:text-xs"
+                        onChange={(e) => {
+                          const file = e.target.files?.[0] || null;
+                          if (file && file.size > MAX_SLIP_SIZE_BYTES) {
+                            setFieldErrors((prev) => ({
+                              ...prev,
+                              depositSlip: "Deposit slip must be 5 MB or smaller.",
+                            }));
+                            setDepositSlip(null);
+                            e.target.value = "";
+                            return;
+                          }
+                          setDepositSlip(file);
+                          clearError("depositSlip");
+                        }}
+                        className={errorInputClass(Boolean(fieldErrors.depositSlip), "h-9 text-xs bg-background file:mr-2 file:text-xs")}
                       />
+                      <FieldError message={fieldErrors.depositSlip} />
                     </div>
                   </div>
                 </div>
@@ -672,8 +773,14 @@ export function VerifyPaymentDialog({
                     id="bounce-reason"
                     placeholder="e.g. Insufficient funds / Signature mismatch"
                     value={bounceReason}
-                    onChange={(e) => setBounceReason(e.target.value)}
+                    maxLength={300}
+                    onChange={(e) => {
+                      setBounceReason(e.target.value);
+                      clearError("bounceReason");
+                    }}
+                    className={errorInputClass(Boolean(fieldErrors.bounceReason))}
                   />
+                  <FieldError message={fieldErrors.bounceReason} />
                 </div>
               )}
 
@@ -693,9 +800,15 @@ export function VerifyPaymentDialog({
                           : "Optional remarks..."
                   }
                   value={note}
-                  onChange={(e) => setNote(e.target.value)}
+                  maxLength={500}
+                  onChange={(e) => {
+                    setNote(e.target.value);
+                    clearError("note");
+                  }}
                   rows={2}
+                  className={errorInputClass(Boolean(fieldErrors.note))}
                 />
+                <FieldError message={fieldErrors.note} />
               </div>
             </div>
           )}
@@ -708,7 +821,7 @@ export function VerifyPaymentDialog({
           {!isReadOnly && (
             <Button
               onClick={handleConfirm}
-              disabled={loading || !canSubmit}
+              disabled={loading}
               className={submitButtonClass}
             >
               {loading ? "Processing..." : ACTION_LABELS[status] || "Submit"}

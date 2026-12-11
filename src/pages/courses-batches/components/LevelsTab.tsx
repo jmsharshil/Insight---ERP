@@ -51,6 +51,13 @@ import {
 } from "@/components/ui/dialog";
 import { Skeleton } from "@/components/ui/skeleton";
 import ConfirmDialog from "@/components/common/ConfirmDialog";
+import { FieldError, errorInputClass } from "@/components/common/FieldError";
+import {
+  FieldErrors,
+  validateRequired,
+  hasErrors,
+  firstError,
+} from "@/utils/formValidation";
 
 export default function LevelsTab() {
   const dispatch = useDispatch<AppDispatch>();
@@ -82,6 +89,7 @@ export default function LevelsTab() {
     fee_amount: "0.00",
     is_active: true,
   });
+  const [fieldErrors, setFieldErrors] = useState<FieldErrors<"name">>({});
 
   // Delete Dialog States
   const [isDeleteOpen, setIsDeleteOpen] = useState(false);
@@ -141,6 +149,7 @@ export default function LevelsTab() {
       levels.length > 0 ? Math.max(...levels.map((l) => Number(l.order || 0))) + 1 : 1;
 
     setEditingLevel(null);
+    setFieldErrors({});
     setLevelForm({
       name: "",
       order: nextOrder,
@@ -157,6 +166,7 @@ export default function LevelsTab() {
     if (!selectedCourseId) return;
 
     setEditingLevel(level);
+    setFieldErrors({});
     
     dispatch({
       type: levelActions.GET_LEVEL_DETAILS,
@@ -205,8 +215,12 @@ export default function LevelsTab() {
       toast.error("Please select a course first.");
       return;
     }
-    if (!levelForm.name.trim()) {
-      toast.error("Level name is required.");
+    const errors: FieldErrors<"name"> = {
+      name: validateRequired(levelForm.name, "Level name"),
+    };
+    if (hasErrors(errors)) {
+      setFieldErrors(errors);
+      toast.error(firstError(errors) || "Please fix validation errors.");
       return;
     }
 
@@ -457,7 +471,7 @@ export default function LevelsTab() {
       )}
 
       {/* Add / Edit Level Dialog */}
-      <Dialog open={isFormOpen} onOpenChange={setIsFormOpen}>
+      <Dialog open={isFormOpen} onOpenChange={(o) => { setIsFormOpen(o); if (!o) setFieldErrors({}); }}>
         <DialogContent className="sm:max-w-[425px]">
           <form onSubmit={handleSaveLevel} className="space-y-4">
             <DialogHeader>
@@ -472,14 +486,19 @@ export default function LevelsTab() {
             <div className="space-y-4 py-2">
               <div className="grid grid-cols-1 sm:grid-cols-2 gap-4">
                 <div className="space-y-2">
-                  <Label htmlFor="name">Level Name</Label>
+                  <Label htmlFor="name">Level Name <span className="text-destructive">*</span></Label>
                   <Input
                     id="name"
                     placeholder="e.g. CSEET"
+                    maxLength={120}
                     value={levelForm.name}
-                    onChange={(e) => setLevelForm({ ...levelForm, name: e.target.value })}
-                    required
+                    onChange={(e) => {
+                      setLevelForm({ ...levelForm, name: e.target.value });
+                      if (fieldErrors.name) setFieldErrors((prev) => ({ ...prev, name: undefined }));
+                    }}
+                    className={errorInputClass(Boolean(fieldErrors.name))}
                   />
+                  <FieldError message={fieldErrors.name} />
                 </div>
 
                 <div className="flex flex-col justify-end pb-0 sm:pb-0">
@@ -506,6 +525,7 @@ export default function LevelsTab() {
                 <Textarea
                   id="description"
                   placeholder="Brief summary of syllabus or targets for this level"
+                  maxLength={1000}
                   value={levelForm.description}
                   onChange={(e) => setLevelForm({ ...levelForm, description: e.target.value })}
                   className="resize-none h-20"

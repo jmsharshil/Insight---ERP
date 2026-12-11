@@ -10,6 +10,19 @@ import { API } from "@/service/api";
 import { useToast } from "@/hooks/useToast";
 import { useAppDispatch } from "@/store/hooks";
 import { Loader2 } from "lucide-react";
+import { FieldError, errorInputClass } from "@/components/common/FieldError";
+import {
+  FieldErrors,
+  cleanErrors,
+  firstError,
+  hasErrors,
+  sanitizeDecimal,
+  sanitizePhone,
+  validateEmail,
+  validatePercentage,
+  validatePhone,
+  validateRequired,
+} from "@/utils/formValidation";
 
 interface EditLeadDialogProps {
   lead: any | null;
@@ -34,9 +47,15 @@ export default function EditLeadDialog({ lead, open, onOpenChange, onSuccess }: 
 
   // Form State
   const [formData, setFormData] = useState<any>({});
+  const [fieldErrors, setFieldErrors] = useState<FieldErrors<string>>({});
 
   useEffect(() => {
+    if (!open) {
+      setFieldErrors({});
+      return;
+    }
     if (lead && open) {
+      setFieldErrors({});
       setFormData({
         branch: lead.branch || "",
         first_name: lead.first_name || "",
@@ -81,13 +100,54 @@ export default function EditLeadDialog({ lead, open, onOpenChange, onSuccess }: 
   }, [lead, open]);
 
   const handleChange = (field: string, value: any) => {
-    setFormData((prev: any) => ({ ...prev, [field]: value }));
+    let nextValue = value;
+    if (typeof value === "string") {
+      if (field === "phone_student" || field === "phone_father") {
+        nextValue = sanitizePhone(value);
+      } else if (
+        field === "tenth_percentage" ||
+        field === "tenth_percentile" ||
+        field === "twelfth_percentage" ||
+        field === "twelfth_percentile"
+      ) {
+        nextValue = sanitizeDecimal(value, 2);
+      }
+    }
+    setFormData((prev: any) => ({ ...prev, [field]: nextValue }));
+    if (fieldErrors[field]) {
+      setFieldErrors((prev) => ({ ...prev, [field]: undefined }));
+    }
   };
 
   const handleSubmit = (e: React.FormEvent) => {
     e.preventDefault();
     if (!lead) return;
 
+    const cleanStudent = String(formData.phone_student || "").replace(/\D/g, "");
+    const cleanFather = String(formData.phone_father || "").replace(/\D/g, "");
+    let phoneFatherErr = validatePhone(formData.phone_father, false, "Father's phone");
+    if (!phoneFatherErr && cleanStudent && cleanFather && cleanStudent.slice(-10) === cleanFather.slice(-10)) {
+      phoneFatherErr = "Father's phone number cannot be the same as Student's phone number.";
+    }
+
+    const errors = cleanErrors({
+      first_name: validateRequired(formData.first_name, "First name"),
+      surname: validateRequired(formData.surname, "Surname"),
+      email: validateEmail(formData.email, false, "Email"),
+      phone_student: validatePhone(formData.phone_student, true, "Student phone"),
+      phone_father: phoneFatherErr,
+      tenth_percentage: validatePercentage(formData.tenth_percentage, false, "10th percentage"),
+      tenth_percentile: validatePercentage(formData.tenth_percentile, false, "10th percentile"),
+      twelfth_percentage: validatePercentage(formData.twelfth_percentage, false, "12th percentage"),
+      twelfth_percentile: validatePercentage(formData.twelfth_percentile, false, "12th percentile"),
+    });
+
+    if (hasErrors(errors)) {
+      setFieldErrors(errors);
+      toast.error(firstError(errors) || "Please fix the highlighted fields.");
+      return;
+    }
+    setFieldErrors({});
     setLoading(true);
 
     const payload = { ...formData };
@@ -114,6 +174,14 @@ export default function EditLeadDialog({ lead, open, onOpenChange, onSuccess }: 
         onOpenChange(false);
       },
       getError: (err: any) => {
+        const backendErrors = err?.response?.data?.errors;
+        if (backendErrors && typeof backendErrors === "object") {
+          const mapped: FieldErrors<string> = {};
+          Object.entries(backendErrors).forEach(([k, v]) => {
+            mapped[k] = Array.isArray(v) ? String(v[0]) : String(v);
+          });
+          setFieldErrors((prev) => ({ ...prev, ...mapped }));
+        }
         toast.error(err?.response?.data?.message || "Failed to update lead");
         setLoading(false);
       },
@@ -129,7 +197,7 @@ export default function EditLeadDialog({ lead, open, onOpenChange, onSuccess }: 
           <DialogTitle>Edit Lead: {lead.first_name} {lead.surname}</DialogTitle>
         </DialogHeader>
 
-        <form onSubmit={handleSubmit} className="space-y-6 mt-4">
+        <form onSubmit={handleSubmit} noValidate className="space-y-6 mt-4">
           
           {/* Section: Basic Info */}
           <div className="space-y-4">
@@ -147,23 +215,28 @@ export default function EditLeadDialog({ lead, open, onOpenChange, onSuccess }: 
               </div>
               <div>
                 <Label>First Name <span className="text-destructive">*</span></Label>
-                <Input className="mt-1" required value={formData.first_name} onChange={(e) => handleChange("first_name", e.target.value)} />
+                <Input className={errorInputClass(Boolean(fieldErrors.first_name), "mt-1")} required maxLength={100} value={formData.first_name} onChange={(e) => handleChange("first_name", e.target.value)} />
+                <FieldError message={fieldErrors.first_name} />
               </div>
               <div>
                 <Label>Surname <span className="text-destructive">*</span></Label>
-                <Input className="mt-1" required value={formData.surname} onChange={(e) => handleChange("surname", e.target.value)} />
+                <Input className={errorInputClass(Boolean(fieldErrors.surname), "mt-1")} required maxLength={100} value={formData.surname} onChange={(e) => handleChange("surname", e.target.value)} />
+                <FieldError message={fieldErrors.surname} />
               </div>
               <div>
                 <Label>Email</Label>
-                <Input type="email" className="mt-1" value={formData.email} onChange={(e) => handleChange("email", e.target.value)} />
+                <Input type="email" className={errorInputClass(Boolean(fieldErrors.email), "mt-1")} maxLength={150} value={formData.email} onChange={(e) => handleChange("email", e.target.value)} />
+                <FieldError message={fieldErrors.email} />
               </div>
               <div>
                 <Label>Student Phone <span className="text-destructive">*</span></Label>
-                <Input className="mt-1" required value={formData.phone_student} onChange={(e) => handleChange("phone_student", e.target.value)} />
+                <Input type="tel" inputMode="numeric" maxLength={10} className={errorInputClass(Boolean(fieldErrors.phone_student), "mt-1")} required value={formData.phone_student} onChange={(e) => handleChange("phone_student", e.target.value)} />
+                <FieldError message={fieldErrors.phone_student} />
               </div>
               <div>
                 <Label>Father's Phone</Label>
-                <Input className="mt-1" value={formData.phone_father} onChange={(e) => handleChange("phone_father", e.target.value)} />
+                <Input type="tel" inputMode="numeric" maxLength={10} className={errorInputClass(Boolean(fieldErrors.phone_father), "mt-1")} value={formData.phone_father} onChange={(e) => handleChange("phone_father", e.target.value)} />
+                <FieldError message={fieldErrors.phone_father} />
               </div>
               <div>
                 <Label>Father's Name</Label>
@@ -289,11 +362,13 @@ export default function EditLeadDialog({ lead, open, onOpenChange, onSuccess }: 
                   </div>
                   <div>
                     <Label className="text-xs">Percentage</Label>
-                    <Input className="mt-1 h-8" value={formData.tenth_percentage} onChange={(e) => handleChange("tenth_percentage", e.target.value)} />
+                    <Input type="text" inputMode="decimal" maxLength={6} className={errorInputClass(Boolean(fieldErrors.tenth_percentage), "mt-1 h-8")} value={formData.tenth_percentage} onChange={(e) => handleChange("tenth_percentage", e.target.value)} />
+                    <FieldError message={fieldErrors.tenth_percentage} />
                   </div>
                   <div>
                     <Label className="text-xs">Percentile</Label>
-                    <Input className="mt-1 h-8" value={formData.tenth_percentile} onChange={(e) => handleChange("tenth_percentile", e.target.value)} />
+                    <Input type="text" inputMode="decimal" maxLength={6} className={errorInputClass(Boolean(fieldErrors.tenth_percentile), "mt-1 h-8")} value={formData.tenth_percentile} onChange={(e) => handleChange("tenth_percentile", e.target.value)} />
+                    <FieldError message={fieldErrors.tenth_percentile} />
                   </div>
                 </div>
               </div>
@@ -332,11 +407,13 @@ export default function EditLeadDialog({ lead, open, onOpenChange, onSuccess }: 
                   </div>
                   <div>
                     <Label className="text-xs">Percentage</Label>
-                    <Input className="mt-1 h-8" value={formData.twelfth_percentage} onChange={(e) => handleChange("twelfth_percentage", e.target.value)} />
+                    <Input type="text" inputMode="decimal" maxLength={6} className={errorInputClass(Boolean(fieldErrors.twelfth_percentage), "mt-1 h-8")} value={formData.twelfth_percentage} onChange={(e) => handleChange("twelfth_percentage", e.target.value)} />
+                    <FieldError message={fieldErrors.twelfth_percentage} />
                   </div>
                   <div>
                     <Label className="text-xs">Percentile</Label>
-                    <Input className="mt-1 h-8" value={formData.twelfth_percentile} onChange={(e) => handleChange("twelfth_percentile", e.target.value)} />
+                    <Input type="text" inputMode="decimal" maxLength={6} className={errorInputClass(Boolean(fieldErrors.twelfth_percentile), "mt-1 h-8")} value={formData.twelfth_percentile} onChange={(e) => handleChange("twelfth_percentile", e.target.value)} />
+                    <FieldError message={fieldErrors.twelfth_percentile} />
                   </div>
                 </div>
               </div>

@@ -15,6 +15,13 @@ import { format } from "date-fns";
 import { useAuth } from "@/hooks/useAuth";
 import { useUI } from "@/hooks/useUI";
 import { SupportTicketDetailSkeleton } from "@/components/common/Skeletons";
+import { FieldError, errorInputClass } from "@/components/common/FieldError";
+import {
+  FieldErrors,
+  validateRequired,
+  hasErrors,
+  firstError,
+} from "@/utils/formValidation";
 
 export default function SupportTicketDetailPage() {
   const { id } = useParams<{ id: string }>();
@@ -34,6 +41,8 @@ export default function SupportTicketDetailPage() {
   const [staffUsers, setStaffUsers] = useState<any[]>([]);
   const [selectedStaffId, setSelectedStaffId] = useState("");
   const [forwarding, setForwarding] = useState(false);
+  const [replyErrors, setReplyErrors] = useState<FieldErrors<"message">>({});
+  const [forwardErrors, setForwardErrors] = useState<FieldErrors<"selectedStaffId">>({});
 
   const fetchTicket = async () => {
     if (!id) return;
@@ -93,7 +102,15 @@ export default function SupportTicketDetailPage() {
   }, [forwardOpen]);
 
   const handleForward = async () => {
-    if (!id || !selectedStaffId) return;
+    if (!id) return;
+    const errors: FieldErrors<"selectedStaffId"> = {
+      selectedStaffId: validateRequired(selectedStaffId, "Staff member"),
+    };
+    if (hasErrors(errors)) {
+      setForwardErrors(errors);
+      toast.error(firstError(errors) || "Please select a staff member.");
+      return;
+    }
 
     setForwarding(true);
     try {
@@ -124,7 +141,15 @@ export default function SupportTicketDetailPage() {
   };
 
   const handleSubmit = async (action: 'reply' | 'resolve') => {
-    if (!id || !message.trim()) return;
+    if (!id) return;
+    const errors: FieldErrors<"message"> = {
+      message: validateRequired(message, action === "resolve" ? "Resolution message" : "Reply message"),
+    };
+    if (hasErrors(errors)) {
+      setReplyErrors(errors);
+      toast.error(firstError(errors) || "Please enter a message.");
+      return;
+    }
 
     setSubmitting(true);
     try {
@@ -133,7 +158,7 @@ export default function SupportTicketDetailPage() {
       const baseUrl = import.meta.env.VITE_APP_BASE_URL || "";
 
       const formData = new FormData();
-      formData.append("message", message);
+      formData.append("message", message.trim());
       if (file) {
         formData.append("attachment", file);
       }
@@ -269,14 +294,20 @@ export default function SupportTicketDetailPage() {
         {canReply && (
           <SectionCard title={data.status === 'resolved' ? "Reopen Ticket" : "Send Reply"}>
             <div className="space-y-4 p-4">
-              <Textarea 
-                placeholder={data.status === 'resolved' ? "Provide a message to reopen this ticket..." : "Type your reply here..."}
-                value={message}
-                onChange={(e) => setMessage(e.target.value)}
-                className="min-h-[120px] resize-none"
-                disabled={submitting}
-                required
-              />
+              <div>
+                <Textarea 
+                  maxLength={2000}
+                  placeholder={data.status === 'resolved' ? "Provide a message to reopen this ticket..." : "Type your reply here..."}
+                  value={message}
+                  onChange={(e) => {
+                    setMessage(e.target.value);
+                    if (replyErrors.message) setReplyErrors({});
+                  }}
+                  className={errorInputClass(Boolean(replyErrors.message), "min-h-[120px] resize-none")}
+                  disabled={submitting}
+                />
+                <FieldError message={replyErrors.message} />
+              </div>
               <div className="flex items-center justify-between">
                 <div className="flex items-center gap-3">
                   <input 
@@ -305,7 +336,7 @@ export default function SupportTicketDetailPage() {
                   <Button 
                     type="button" 
                     variant={canResolve ? "outline" : "default"}
-                    disabled={submitting || !message.trim()} 
+                    disabled={submitting} 
                     onClick={() => handleSubmit('reply')}
                   >
                     {submitting ? <Loader2 className="w-4 h-4 mr-2 animate-spin" /> : <Send className="w-4 h-4 mr-2" />}
@@ -315,7 +346,7 @@ export default function SupportTicketDetailPage() {
                     <Button 
                       type="button" 
                       variant="default"
-                      disabled={submitting || !message.trim()} 
+                      disabled={submitting} 
                       onClick={() => handleSubmit('resolve')}
                     >
                       {submitting ? <Loader2 className="w-4 h-4 mr-2 animate-spin" /> : <CheckCircle2 className="w-4 h-4 mr-2" />}
@@ -329,15 +360,18 @@ export default function SupportTicketDetailPage() {
         )}
       </div>
 
-      <Dialog open={forwardOpen} onOpenChange={setForwardOpen}>
+      <Dialog open={forwardOpen} onOpenChange={(o) => { setForwardOpen(o); if (!o) setForwardErrors({}); }}>
         <DialogContent>
           <DialogHeader>
             <DialogTitle>Forward Ticket</DialogTitle>
           </DialogHeader>
           <div className="py-4">
-            <Label className="mb-2 block">Select Staff Member</Label>
-            <Select value={selectedStaffId} onValueChange={setSelectedStaffId}>
-              <SelectTrigger>
+            <Label className="mb-2 block">Select Staff Member <span className="text-destructive">*</span></Label>
+            <Select value={selectedStaffId} onValueChange={(v) => {
+              setSelectedStaffId(v);
+              if (forwardErrors.selectedStaffId) setForwardErrors({});
+            }}>
+              <SelectTrigger className={errorInputClass(Boolean(forwardErrors.selectedStaffId))}>
                 <SelectValue placeholder="Choose a user..." />
               </SelectTrigger>
               <SelectContent>
@@ -348,10 +382,11 @@ export default function SupportTicketDetailPage() {
                 ))}
               </SelectContent>
             </Select>
+            <FieldError message={forwardErrors.selectedStaffId} />
           </div>
           <DialogFooter>
             <Button variant="outline" onClick={() => setForwardOpen(false)}>Cancel</Button>
-            <Button onClick={handleForward} disabled={forwarding || !selectedStaffId}>
+            <Button onClick={handleForward} disabled={forwarding}>
               {forwarding && <Loader2 className="w-4 h-4 mr-2 animate-spin" />}
               Forward
             </Button>

@@ -10,7 +10,9 @@ import { useToast } from "@/hooks/useToast";
 import { useDropdown } from "@/hooks/useDropdown";
 
 import DataTable, { type DataTableColumn } from "@/components/common/DataTable";
-import ConfirmDialog from "@/components/common/ConfirmDialog";
+import { Dialog, DialogContent, DialogDescription, DialogFooter, DialogHeader, DialogTitle } from "@/components/ui/dialog";
+import { FieldError, errorInputClass } from "@/components/common/FieldError";
+import { validateRequired } from "@/utils/formValidation";
 import { Button } from "@/components/ui/button";
 import { Badge } from "@/components/ui/badge";
 import { Label } from "@/components/ui/label";
@@ -30,6 +32,7 @@ export default function AdmissionsTab() {
   
   const { admissions, count: admissionsCount, loading: admissionsLoading } = useSelector((state: RootState) => state.admissions);
   const [rejectState, setRejectState] = useState<{ id: string | number; reason: string } | null>(null);
+  const [rejectError, setRejectError] = useState<string | undefined>(undefined);
 
   const [page, setPage] = useState<number>(1);
   const pageSize = 50;
@@ -225,6 +228,7 @@ export default function AdmissionsTab() {
                   className="text-red-600 focus:text-red-700 focus:bg-red-50"
                   onClick={(e) => {
                     e.stopPropagation();
+                    setRejectError(undefined);
                     setRejectState({ id: r.id, reason: "Student does not meet the eligibility criteria." });
                   }}
                 >
@@ -299,54 +303,95 @@ export default function AdmissionsTab() {
         loading={admissionsLoading}
       />
 
-      <ConfirmDialog
+      <Dialog
         open={!!rejectState}
-        onOpenChange={(o) => !o && setRejectState(null)}
-        title="Reject Admission"
-        description="Please provide a reason for rejecting this admission."
-        variant="danger"
-        confirmLabel="Reject"
-        onConfirm={() => {
-          if (!rejectState) return;
-          dispatch({
-            type: admissionActions.REJECT_ADMISSION,
-            method: "POST",
-            endPoint: API.ADMISSIONS.REJECT(rejectState.id),
-            body: { reason: rejectState.reason },
-            auth: true,
-            setLoading: (val: boolean) => dispatch(setAdmissionsLoading(val)),
-            getResponse: () => {
-              toast.success("Admission rejected.");
-              dispatch({
-                type: admissionActions.GET_ADMISSIONS,
-                method: "GET",
-                endPoint: buildEndPoint(),
-                auth: true,
-                setLoading: (val: boolean) => dispatch(setAdmissionsLoading(val)),
-                getResponse: (res: any) => {
-                  if (res?.success && res?.data) {
-                    dispatch(setAdmissions(res.data));
-                  }
-                },
-                getError: () => {}
-              });
-            },
-            getError: (err: any) => {
-              toast.error(err?.response?.data?.message || err?.message || "Failed to reject admission");
-            }
-          });
+        onOpenChange={(o) => {
+          if (!o) {
+            setRejectState(null);
+            setRejectError(undefined);
+          }
         }}
       >
-        <div className="mt-2">
-          <Label className="mb-1 block text-sm">Reason for rejection</Label>
-          <Textarea 
-            value={rejectState?.reason || ""} 
-            onChange={(e) => setRejectState(prev => prev ? { ...prev, reason: e.target.value } : null)}
-            placeholder="Enter reason..."
-            rows={3}
-          />
-        </div>
-      </ConfirmDialog>
+        <DialogContent className="sm:max-w-md">
+          <DialogHeader>
+            <DialogTitle className="font-heading break-all whitespace-pre-wrap">Reject Admission</DialogTitle>
+            <DialogDescription>Please provide a reason for rejecting this admission.</DialogDescription>
+          </DialogHeader>
+          <div className="py-2">
+            <Label className="mb-1 block text-sm">
+              Reason for rejection <span className="text-destructive">*</span>
+            </Label>
+            <Textarea
+              value={rejectState?.reason || ""}
+              maxLength={500}
+              onChange={(e) => {
+                setRejectState((prev) => (prev ? { ...prev, reason: e.target.value } : null));
+                if (rejectError) setRejectError(undefined);
+              }}
+              placeholder="Enter reason..."
+              rows={3}
+              className={errorInputClass(Boolean(rejectError))}
+            />
+            <FieldError message={rejectError} />
+          </div>
+          <DialogFooter className="gap-2 sm:gap-2">
+            <Button
+              variant="outline"
+              onClick={() => {
+                setRejectState(null);
+                setRejectError(undefined);
+              }}
+            >
+              Cancel
+            </Button>
+            <Button
+              className="bg-destructive text-white hover:bg-destructive/90"
+              onClick={() => {
+                if (!rejectState) return;
+                const errMsg = validateRequired(rejectState.reason, "Reason for rejection");
+                if (errMsg) {
+                  setRejectError(errMsg);
+                  toast.error(errMsg);
+                  return;
+                }
+                const targetId = rejectState.id;
+                const trimmedReason = rejectState.reason.trim();
+                setRejectState(null);
+                setRejectError(undefined);
+                dispatch({
+                  type: admissionActions.REJECT_ADMISSION,
+                  method: "POST",
+                  endPoint: API.ADMISSIONS.REJECT(targetId),
+                  body: { reason: trimmedReason },
+                  auth: true,
+                  setLoading: (val: boolean) => dispatch(setAdmissionsLoading(val)),
+                  getResponse: () => {
+                    toast.success("Admission rejected.");
+                    dispatch({
+                      type: admissionActions.GET_ADMISSIONS,
+                      method: "GET",
+                      endPoint: buildEndPoint(),
+                      auth: true,
+                      setLoading: (val: boolean) => dispatch(setAdmissionsLoading(val)),
+                      getResponse: (res: any) => {
+                        if (res?.success && res?.data) {
+                          dispatch(setAdmissions(res.data));
+                        }
+                      },
+                      getError: () => {}
+                    });
+                  },
+                  getError: (err: any) => {
+                    toast.error(err?.response?.data?.message || err?.message || "Failed to reject admission");
+                  }
+                });
+              }}
+            >
+              Reject
+            </Button>
+          </DialogFooter>
+        </DialogContent>
+      </Dialog>
     </div>
   );
 }

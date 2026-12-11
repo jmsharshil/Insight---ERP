@@ -19,9 +19,31 @@ import {
 } from "@/components/ui/select";
 import { Button } from "@/components/ui/button";
 import { useToast } from "@/hooks/useToast";
+import { FieldError, errorInputClass } from "@/components/common/FieldError";
+import {
+  type FieldErrors,
+  sanitizeDecimal,
+  validateRequired,
+  validatePositiveNumber,
+  cleanErrors,
+  hasErrors,
+  firstError,
+} from "@/utils/formValidation";
 import { formatCurrency, formatDate } from "@/lib/utils";
 import { type StudentFee } from "@/redux/slices/feesSlice";
 import { X, CheckCircle2, FileImage } from "lucide-react";
+
+const MAX_PROOF_SIZE_BYTES = 5 * 1024 * 1024;
+
+type RecordPaymentField =
+  | "selectedStudentId"
+  | "studentFeeId"
+  | "amount"
+  | "mode"
+  | "txnRef"
+  | "date"
+  | "paymentProof"
+  | "note";
 
 interface RecordPaymentDialogProps {
   open: boolean;
@@ -57,7 +79,12 @@ export function RecordPaymentDialog({
   const [note, setNote] = useState("");
   const [bankAccountId, setBankAccountId] = useState("");
   const [paymentProof, setPaymentProof] = useState<File | null>(null);
+  const [fieldErrors, setFieldErrors] = useState<FieldErrors<RecordPaymentField>>({});
   const fileInputRef = useRef<HTMLInputElement>(null);
+
+  const clearError = (field: RecordPaymentField) => {
+    setFieldErrors((prev) => (prev[field] ? { ...prev, [field]: undefined } : prev));
+  };
 
   // Determine active student ID
   const studentId = initialStudentId || selectedStudentId;
@@ -93,6 +120,7 @@ export function RecordPaymentDialog({
       setNote("");
       setBankAccountId("");
       setPaymentProof(null);
+      setFieldErrors({});
       if (fileInputRef.current) fileInputRef.current.value = "";
     }
   }, [open]);
@@ -102,6 +130,7 @@ export function RecordPaymentDialog({
       const selected = filteredStudentFees.find((sf) => sf.id === studentFeeId);
       if (selected) {
         setAmount(String(selected.amount_due));
+        clearError("amount");
       }
     } else {
       setAmount("");
@@ -113,23 +142,47 @@ export function RecordPaymentDialog({
       const selectedItem = availableInstallmentItems.find((item: any) => item.id === installmentItemId);
       if (selectedItem) {
         setAmount(String(selectedItem.amount));
+        clearError("amount");
       }
     }
   }, [installmentItemId, availableInstallmentItems]);
 
   const handleSave = () => {
-    if (!studentId || !studentFeeId || !amount || !mode || !txnRef || !date) {
-      toast.error("Please fill in all required fields.");
+    const proofErr =
+      paymentProof && paymentProof.size > MAX_PROOF_SIZE_BYTES
+        ? "Payment proof file must be 5 MB or smaller."
+        : undefined;
+
+    const errors = cleanErrors<RecordPaymentField>({
+      selectedStudentId: students ? validateRequired(selectedStudentId, "Student") : undefined,
+      studentFeeId: validateRequired(studentFeeId, "Fee allocation"),
+      amount: validatePositiveNumber(amount, true, "Amount"),
+      mode: validateRequired(mode, "Payment mode"),
+      txnRef: validateRequired(txnRef, "Transaction reference"),
+      date: validateRequired(date, "Payment date"),
+      paymentProof: proofErr,
+    });
+
+    if (!studentId && !students) {
+      toast.error("Student information is missing.");
       return;
     }
+
+    if (hasErrors(errors)) {
+      setFieldErrors(errors);
+      toast.error(firstError(errors) || "Please fill in all required fields.");
+      return;
+    }
+
+    setFieldErrors({});
     const formData = new FormData();
     formData.append("student", studentId);
     formData.append("student_fee", studentFeeId);
     formData.append("amount", String(parseFloat(amount)));
     formData.append("payment_mode", mode);
-    formData.append("transaction_ref", txnRef);
+    formData.append("transaction_ref", txnRef.trim());
     formData.append("payment_date", date);
-    if (note) formData.append("note", note);
+    if (note.trim()) formData.append("note", note.trim());
     if (installmentItemId && installmentItemId !== "none") {
       formData.append("installment_item", installmentItemId);
     }
@@ -156,8 +209,11 @@ export function RecordPaymentDialog({
           <div className="space-y-1.5">
             <Label>Payment Proof <span className="text-muted-foreground text-xs font-normal">(Optional)</span></Label>
             <div
-              className="relative rounded-xl border-2 border-dashed p-4 text-center transition-all duration-200 cursor-pointer hover:border-primary/50 hover:bg-primary/5"
-              style={{ borderColor: paymentProof ? 'hsl(var(--primary))' : undefined }}
+              className={errorInputClass(
+                Boolean(fieldErrors.paymentProof),
+                "relative rounded-xl border-2 border-dashed p-4 text-center transition-all duration-200 cursor-pointer hover:border-primary/50 hover:bg-primary/5"
+              )}
+              style={{ borderColor: paymentProof && !fieldErrors.paymentProof ? 'hsl(var(--primary))' : undefined }}
               onClick={() => fileInputRef.current?.click()}
             >
               <input
@@ -166,8 +222,19 @@ export function RecordPaymentDialog({
                 className="hidden"
                 accept="image/*,.pdf"
                 onChange={(e) => {
-                  if (e.target.files && e.target.files[0]) {
-                    setPaymentProof(e.target.files[0]);
+                  const file = e.target.files?.[0] || null;
+                  if (file && file.size > MAX_PROOF_SIZE_BYTES) {
+                    setFieldErrors((prev) => ({
+                      ...prev,
+                      paymentProof: "Payment proof file must be 5 MB or smaller.",
+                    }));
+                    setPaymentProof(null);
+                    e.target.value = "";
+                    return;
+                  }
+                  if (file) {
+                    setPaymentProof(file);
+                    clearError("paymentProof");
                   }
                 }}
               />
@@ -187,6 +254,7 @@ export function RecordPaymentDialog({
                     onClick={(e) => {
                       e.stopPropagation();
                       setPaymentProof(null);
+                      clearError("paymentProof");
                       if (fileInputRef.current) fileInputRef.current.value = "";
                     }}
                   >
@@ -205,6 +273,7 @@ export function RecordPaymentDialog({
                 </div>
               )}
             </div>
+            <FieldError message={fieldErrors.paymentProof} />
           </div>
 
           {students && (
@@ -216,9 +285,14 @@ export function RecordPaymentDialog({
                   setSelectedStudentId(v);
                   setStudentFeeId("");
                   setInstallmentItemId("");
+                  clearError("selectedStudentId");
+                  clearError("studentFeeId");
                 }}
               >
-                <SelectTrigger id="student-select">
+                <SelectTrigger
+                  id="student-select"
+                  className={errorInputClass(Boolean(fieldErrors.selectedStudentId))}
+                >
                   <SelectValue placeholder="Select a student..." />
                 </SelectTrigger>
                 <SelectContent className="max-h-60 overflow-y-auto">
@@ -229,13 +303,24 @@ export function RecordPaymentDialog({
                   ))}
                 </SelectContent>
               </Select>
+              <FieldError message={fieldErrors.selectedStudentId} />
             </div>
           )}
 
           <div className="space-y-1.5">
             <Label htmlFor="student-fee">Select Fee Allocation *</Label>
-            <Select value={studentFeeId} onValueChange={setStudentFeeId} disabled={students && !selectedStudentId}>
-              <SelectTrigger id="student-fee">
+            <Select
+              value={studentFeeId}
+              onValueChange={(val) => {
+                setStudentFeeId(val);
+                clearError("studentFeeId");
+              }}
+              disabled={students && !selectedStudentId}
+            >
+              <SelectTrigger
+                id="student-fee"
+                className={errorInputClass(Boolean(fieldErrors.studentFeeId))}
+              >
                 <SelectValue placeholder={students && !selectedStudentId ? "Select student first..." : "Select fee structure..."} />
               </SelectTrigger>
               <SelectContent>
@@ -246,6 +331,7 @@ export function RecordPaymentDialog({
                 ))}
               </SelectContent>
             </Select>
+            <FieldError message={fieldErrors.studentFeeId} />
           </div>
 
           {availableInstallmentItems.length > 0 && (
@@ -272,18 +358,29 @@ export function RecordPaymentDialog({
               <Label htmlFor="payment-amount">Amount *</Label>
               <Input
                 id="payment-amount"
-                type="number" min="0"
-                step="0.01"
+                type="text"
+                inputMode="decimal"
                 placeholder="0.00"
                 value={amount}
-                onChange={(e) => setAmount(e.target.value)}
+                onChange={(e) => {
+                  setAmount(sanitizeDecimal(e.target.value));
+                  clearError("amount");
+                }}
+                className={errorInputClass(Boolean(fieldErrors.amount))}
               />
+              <FieldError message={fieldErrors.amount} />
             </div>
 
             <div className="space-y-1.5">
               <Label htmlFor="payment-mode">Payment Mode *</Label>
-              <Select value={mode} onValueChange={setMode}>
-                <SelectTrigger id="payment-mode">
+              <Select
+                value={mode}
+                onValueChange={(val) => {
+                  setMode(val);
+                  clearError("mode");
+                }}
+              >
+                <SelectTrigger id="payment-mode" className={errorInputClass(Boolean(fieldErrors.mode))}>
                   <SelectValue />
                 </SelectTrigger>
                 <SelectContent>
@@ -293,6 +390,7 @@ export function RecordPaymentDialog({
                   <SelectItem value="cash">Cash</SelectItem>
                 </SelectContent>
               </Select>
+              <FieldError message={fieldErrors.mode} />
             </div>
           </div>
 
@@ -303,8 +401,14 @@ export function RecordPaymentDialog({
                 id="txn-ref"
                 placeholder="e.g. TXN12345678"
                 value={txnRef}
-                onChange={(e) => setTxnRef(e.target.value)}
+                maxLength={100}
+                onChange={(e) => {
+                  setTxnRef(e.target.value);
+                  clearError("txnRef");
+                }}
+                className={errorInputClass(Boolean(fieldErrors.txnRef))}
               />
+              <FieldError message={fieldErrors.txnRef} />
             </div>
 
             <div className="space-y-1.5">
@@ -313,8 +417,13 @@ export function RecordPaymentDialog({
                 id="payment-date"
                 type="date"
                 value={date}
-                onChange={(e) => setDate(e.target.value)}
+                onChange={(e) => {
+                  setDate(e.target.value);
+                  clearError("date");
+                }}
+                className={errorInputClass(Boolean(fieldErrors.date))}
               />
+              <FieldError message={fieldErrors.date} />
             </div>
           </div>
 
@@ -350,9 +459,15 @@ export function RecordPaymentDialog({
               id="payment-note"
               placeholder="e.g. First installment payment"
               value={note}
-              onChange={(e) => setNote(e.target.value)}
+              maxLength={500}
+              onChange={(e) => {
+                setNote(e.target.value);
+                clearError("note");
+              }}
               rows={2.5}
+              className={errorInputClass(Boolean(fieldErrors.note))}
             />
+            <FieldError message={fieldErrors.note} />
           </div>
 
 
@@ -364,7 +479,7 @@ export function RecordPaymentDialog({
           </Button>
           <Button
             onClick={handleSave}
-            disabled={loading || !studentId || !studentFeeId || !amount || !mode || !txnRef || !date}
+            disabled={loading}
             className="bg-primary hover:bg-primary-dark text-primary-foreground font-semibold"
           >
             {loading ? "Recording..." : "Record Payment"}

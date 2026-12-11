@@ -20,6 +20,8 @@ import { userActions } from "@/redux/actions";
 import { API } from "@/service/api";
 import { APILead } from "@/types/crm";
 import { AppDispatch } from "@/store";
+import { FieldError, errorInputClass } from "@/components/common/FieldError";
+import { FieldErrors, cleanErrors, firstError, hasErrors, validateRequired } from "@/utils/formValidation";
 import {
   filterLeadAssignees,
   getLeadAssigneeRoleBadge,
@@ -51,6 +53,7 @@ export default function TransferRequestDialog({
   const [selectedUser, setSelectedUser] = useState<UserOption | null>(null);
   const [reason, setReason] = useState("");
   const [isSubmitting, setIsSubmitting] = useState(false);
+  const [fieldErrors, setFieldErrors] = useState<FieldErrors<"selectedUser" | "reason">>({});
 
   /* ─── Fetch counsellors/users on dialog open ────────────────── */
   useEffect(() => {
@@ -59,6 +62,7 @@ export default function TransferRequestDialog({
     setSearch("");
     setSelectedUser(null);
     setReason("");
+    setFieldErrors({});
 
     dispatch({
       type: userActions.GET_USERS_FOR_ASSIGN,
@@ -92,14 +96,16 @@ export default function TransferRequestDialog({
 
   const handleSubmit = async () => {
     if (!lead) return;
-    if (!selectedUser) {
-      toast.error("Please select a counsellor / team member to transfer to.");
+    const errors = cleanErrors<"selectedUser" | "reason">({
+      selectedUser: !selectedUser ? "Please select a counsellor / team member to transfer to." : undefined,
+      reason: validateRequired(reason, "Reason for transfer"),
+    });
+    if (hasErrors(errors) || !selectedUser) {
+      setFieldErrors(errors);
+      toast.error(firstError(errors) || "Please complete all required fields.");
       return;
     }
-    if (!reason.trim()) {
-      toast.error("Please provide a reason for the transfer.");
-      return;
-    }
+    setFieldErrors({});
 
     setIsSubmitting(true);
     try {
@@ -173,7 +179,7 @@ export default function TransferRequestDialog({
               />
             </div>
 
-            <div className="border rounded-lg overflow-hidden max-h-48 overflow-y-auto">
+            <div className={errorInputClass(Boolean(fieldErrors.selectedUser), "border rounded-lg overflow-hidden max-h-48 overflow-y-auto")}>
               {usersLoading ? (
                 <div className="flex items-center justify-center py-6 gap-2 text-muted-foreground text-xs">
                   <Loader2 className="w-4 h-4 animate-spin" />
@@ -192,7 +198,10 @@ export default function TransferRequestDialog({
                       <li key={u.id}>
                         <button
                           type="button"
-                          onClick={() => setSelectedUser(isSelected ? null : u)}
+                          onClick={() => {
+                            setSelectedUser(isSelected ? null : u);
+                            setFieldErrors((prev) => ({ ...prev, selectedUser: undefined }));
+                          }}
                           className={cn(
                             "w-full flex items-center gap-2.5 px-3 py-2 text-left transition-colors",
                             isSelected
@@ -237,6 +246,8 @@ export default function TransferRequestDialog({
               )}
             </div>
 
+            <FieldError message={fieldErrors.selectedUser} />
+
             {selectedUser && (
               <div className="text-xs text-muted-foreground flex items-center gap-1.5 pt-0.5">
                 <span>Selected:</span>
@@ -261,9 +272,14 @@ export default function TransferRequestDialog({
               id="reason"
               placeholder="E.g., This lead has specific CS Professional questions..."
               value={reason}
-              onChange={(e) => setReason(e.target.value)}
-              className="min-h-[85px] text-xs"
+              maxLength={500}
+              onChange={(e) => {
+                setReason(e.target.value);
+                if (fieldErrors.reason) setFieldErrors((prev) => ({ ...prev, reason: undefined }));
+              }}
+              className={errorInputClass(Boolean(fieldErrors.reason), "min-h-[85px] text-xs")}
             />
+            <FieldError message={fieldErrors.reason} />
           </div>
         </div>
 
@@ -273,7 +289,7 @@ export default function TransferRequestDialog({
           </Button>
           <Button
             onClick={handleSubmit}
-            disabled={isSubmitting || !selectedUser || !reason.trim()}
+            disabled={isSubmitting}
           >
             {isSubmitting && <Loader2 className="w-4 h-4 mr-2 animate-spin" />}
             Submit Request

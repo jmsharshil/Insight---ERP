@@ -19,6 +19,17 @@ import { Label } from "@/components/ui/label";
 import { Select, SelectContent, SelectItem, SelectTrigger, SelectValue } from "@/components/ui/select";
 import { Checkbox } from "@/components/ui/checkbox";
 import ConfirmDialog from "@/components/common/ConfirmDialog";
+import {
+  type FieldErrors,
+  sanitizeDigits,
+  sanitizeDecimal,
+  validateRequired,
+  validateNonNegativeNumber,
+  cleanErrors,
+  hasErrors,
+  firstError,
+} from "@/utils/formValidation";
+import { FieldError, errorInputClass } from "@/components/common/FieldError";
 
 interface LatePolicyTabProps {
   branches: { id: string; name: string }[];
@@ -33,6 +44,7 @@ export default function LatePolicyTab({ branches }: LatePolicyTabProps) {
   const [editing, setEditing] = useState<LatePolicy | null>(null);
   const [form, setForm] = useState<Partial<LatePolicy>>({});
   const [saveLoading, setSaveLoading] = useState(false);
+  const [fieldErrors, setFieldErrors] = useState<FieldErrors>({});
 
   const [deleteTarget, setDeleteTarget] = useState<string | null>(null);
 
@@ -51,6 +63,7 @@ export default function LatePolicyTab({ branches }: LatePolicyTabProps) {
   useEffect(() => { fetch(); }, []);
 
   const handleOpenSheet = (pol?: LatePolicy) => {
+    setFieldErrors({});
     if (pol) {
       setEditing(pol);
       setForm({ ...pol, branch_id: (pol as any).branch_id || (pol as any).branch });
@@ -63,7 +76,18 @@ export default function LatePolicyTab({ branches }: LatePolicyTabProps) {
 
   const handleSave = () => {
     const branchId = (form as any).branch_id || (form as any).branch;
-    if (!branchId) return toast.error("Select a branch");
+    const errors = cleanErrors({
+      branch_id: validateRequired(branchId, "Branch"),
+      grace_period_minutes: validateNonNegativeNumber(form.grace_period_minutes, true, "Grace period"),
+      deduction_per_minute: validateNonNegativeNumber(form.deduction_per_minute, true, "Deduction per minute"),
+      max_deduction_per_session: validateNonNegativeNumber(form.max_deduction_per_session, true, "Max deduction per session"),
+    });
+    if (hasErrors(errors)) {
+      setFieldErrors(errors);
+      toast.error(firstError(errors) || "Please fix the highlighted errors.");
+      return;
+    }
+    setFieldErrors({});
     const isNew = !editing;
     dispatch({
       type: isNew ? payrollActions.CREATE_LATE_POLICY : payrollActions.UPDATE_LATE_POLICY,
@@ -152,7 +176,7 @@ export default function LatePolicyTab({ branches }: LatePolicyTabProps) {
       )}
 
       {/* Form Sheet */}
-      <Sheet open={sheetOpen} onOpenChange={setSheetOpen}>
+      <Sheet open={sheetOpen} onOpenChange={(o) => { setSheetOpen(o); if (!o) setFieldErrors({}); }}>
         <SheetContent side="right" className="w-full sm:max-w-md overflow-y-auto">
           <SheetHeader className="mb-5">
             <SheetTitle>{editing ? "Edit Late Policy" : "New Late Policy"}</SheetTitle>
@@ -160,24 +184,66 @@ export default function LatePolicyTab({ branches }: LatePolicyTabProps) {
           <div className="space-y-4">
             <div className="space-y-1">
               <Label className="text-xs text-muted-foreground">Branch <span className="text-red-500">*</span></Label>
-              <Select value={(form as any).branch_id || (form as any).branch} onValueChange={v => setForm({ ...form, branch_id: v } as any)}>
-                <SelectTrigger className="h-9"><SelectValue placeholder="Select branch" /></SelectTrigger>
+              <Select
+                value={(form as any).branch_id || (form as any).branch}
+                onValueChange={v => {
+                  setForm({ ...form, branch_id: v } as any);
+                  setFieldErrors(err => ({ ...err, branch_id: undefined }));
+                }}
+              >
+                <SelectTrigger className={errorInputClass(Boolean(fieldErrors.branch_id), "h-9")}><SelectValue placeholder="Select branch" /></SelectTrigger>
                 <SelectContent>{branches.map(b => <SelectItem key={b.id} value={b.id}>{b.name}</SelectItem>)}</SelectContent>
               </Select>
+              <FieldError message={fieldErrors.branch_id} />
             </div>
             <div className="grid grid-cols-2 gap-4">
               <div className="space-y-1">
                 <Label className="text-xs text-muted-foreground">Grace Period (mins)</Label>
-                <Input type="number" min="0" value={form.grace_period_minutes} onChange={e => setForm({...form, grace_period_minutes: Number(e.target.value)})} className="h-9" />
+                <Input
+                  type="number"
+                  min="0"
+                  value={form.grace_period_minutes ?? ""}
+                  onChange={e => {
+                    const clean = sanitizeDigits(e.target.value, 4);
+                    setForm({ ...form, grace_period_minutes: clean === "" ? ("" as any) : Number(clean) });
+                    setFieldErrors(err => ({ ...err, grace_period_minutes: undefined }));
+                  }}
+                  className={errorInputClass(Boolean(fieldErrors.grace_period_minutes), "h-9")}
+                />
+                <FieldError message={fieldErrors.grace_period_minutes} />
               </div>
               <div className="space-y-1">
                 <Label className="text-xs text-muted-foreground">Deduction per min (₹)</Label>
-                <Input type="number" min="0" value={form.deduction_per_minute} onChange={e => setForm({...form, deduction_per_minute: Number(e.target.value)})} className="h-9" />
+                <Input
+                  type="number"
+                  min="0"
+                  step="0.01"
+                  value={form.deduction_per_minute ?? ""}
+                  onChange={e => {
+                    const clean = sanitizeDecimal(e.target.value, 2);
+                    setForm({ ...form, deduction_per_minute: clean === "" ? ("" as any) : Number(clean) });
+                    setFieldErrors(err => ({ ...err, deduction_per_minute: undefined }));
+                  }}
+                  className={errorInputClass(Boolean(fieldErrors.deduction_per_minute), "h-9")}
+                />
+                <FieldError message={fieldErrors.deduction_per_minute} />
               </div>
             </div>
             <div className="space-y-1">
               <Label className="text-xs text-muted-foreground">Max Deduction per session (₹)</Label>
-              <Input type="number" min="0" value={form.max_deduction_per_session} onChange={e => setForm({...form, max_deduction_per_session: Number(e.target.value)})} className="h-9" />
+              <Input
+                type="number"
+                min="0"
+                step="0.01"
+                value={form.max_deduction_per_session ?? ""}
+                onChange={e => {
+                  const clean = sanitizeDecimal(e.target.value, 2);
+                  setForm({ ...form, max_deduction_per_session: clean === "" ? ("" as any) : Number(clean) });
+                  setFieldErrors(err => ({ ...err, max_deduction_per_session: undefined }));
+                }}
+                className={errorInputClass(Boolean(fieldErrors.max_deduction_per_session), "h-9")}
+              />
+              <FieldError message={fieldErrors.max_deduction_per_session} />
             </div>
             <div className="flex items-center gap-2 pt-2">
               <Checkbox id="autoHalfday" checked={form.auto_halfday_deduction} onCheckedChange={(c: boolean) => setForm({...form, auto_halfday_deduction: c})} />

@@ -16,6 +16,8 @@ import { AppDispatch } from "@/store";
 import { useToast } from "@/hooks/useToast";
 import { userActions } from "@/redux/actions";
 import { LeadTransferRequest } from "@/types/crm";
+import { FieldError, errorInputClass } from "@/components/common/FieldError";
+import { FieldErrors, firstError } from "@/utils/formValidation";
 import {
   filterLeadAssignees,
   getLeadAssigneeRoleBadge,
@@ -45,12 +47,14 @@ export default function ReviewTransferDialog({
   const [search, setSearch] = useState("");
   const [selectedUser, setSelectedUser] = useState<UserOption | null>(null);
   const [isSubmitting, setIsSubmitting] = useState(false);
+  const [fieldErrors, setFieldErrors] = useState<FieldErrors<"selectedUser">>({});
 
   useEffect(() => {
     if (!open) return;
     setUsersLoading(true);
     setSearch("");
     setSelectedUser(null);
+    setFieldErrors({});
 
     dispatch({
       type: userActions.GET_USERS_FOR_ASSIGN,
@@ -79,9 +83,14 @@ export default function ReviewTransferDialog({
     async (status: "approved" | "rejected") => {
       if (!request) return;
       if (status === "approved" && !selectedUser) {
-        toast.error("Please select a team member to assign");
+        const errors: FieldErrors<"selectedUser"> = {
+          selectedUser: "Please select a team member to assign.",
+        };
+        setFieldErrors(errors);
+        toast.error(firstError(errors) || "Please select a team member to assign");
         return;
       }
+      setFieldErrors({});
 
       setIsSubmitting(true);
       try {
@@ -166,67 +175,73 @@ export default function ReviewTransferDialog({
             />
           </div>
 
-          <div className="border rounded-lg overflow-hidden max-h-56 overflow-y-auto">
-            {usersLoading ? (
-              <div className="flex items-center justify-center py-8 gap-2 text-muted-foreground text-sm">
-                <Loader2 className="w-4 h-4 animate-spin" />
-                Loading users…
-              </div>
-            ) : filtered.length === 0 ? (
-              <div className="flex items-center justify-center py-8 text-muted-foreground text-sm">
-                No counsellors found
-              </div>
-            ) : (
-              <ul className="divide-y">
-                {filtered.map((u) => {
-                  const isSelected = selectedUser?.id === u.id;
-                  return (
-                    <li key={u.id}>
-                      <button
-                         type="button"
-                         onClick={() => setSelectedUser(isSelected ? null : u)}
-                         className={cn(
-                           "w-full flex items-center gap-3 px-3 py-2.5 text-left transition-colors",
-                           isSelected
-                             ? "bg-primary/10 text-primary"
-                             : "hover:bg-muted/60"
-                         )}
-                      >
-                         <span
+          <div>
+            <div className={errorInputClass(Boolean(fieldErrors.selectedUser), "border rounded-lg overflow-hidden max-h-56 overflow-y-auto")}>
+              {usersLoading ? (
+                <div className="flex items-center justify-center py-8 gap-2 text-muted-foreground text-sm">
+                  <Loader2 className="w-4 h-4 animate-spin" />
+                  Loading users…
+                </div>
+              ) : filtered.length === 0 ? (
+                <div className="flex items-center justify-center py-8 text-muted-foreground text-sm">
+                  No counsellors found
+                </div>
+              ) : (
+                <ul className="divide-y">
+                  {filtered.map((u) => {
+                    const isSelected = selectedUser?.id === u.id;
+                    return (
+                      <li key={u.id}>
+                        <button
+                           type="button"
+                           onClick={() => {
+                             setSelectedUser(isSelected ? null : u);
+                             setFieldErrors({});
+                           }}
                            className={cn(
-                             "flex-shrink-0 w-8 h-8 rounded-full flex items-center justify-center text-xs font-semibold",
+                             "w-full flex items-center gap-3 px-3 py-2.5 text-left transition-colors",
                              isSelected
-                               ? "bg-primary text-primary-foreground"
-                               : "bg-muted text-muted-foreground"
+                               ? "bg-primary/10 text-primary"
+                               : "hover:bg-muted/60"
                            )}
-                         >
-                           {(u.name || u.full_name || u.first_name || "?")?.[0]?.toUpperCase() ?? "?"}
-                         </span>
-                         <div className="flex-1 min-w-0">
-                           <p className="text-sm font-medium truncate">{u.name || u.full_name || u.first_name || "Unknown User"}</p>
-                           {u.email && (
-                             <p className="text-xs text-muted-foreground truncate">
-                               {u.email}
-                             </p>
+                        >
+                           <span
+                             className={cn(
+                               "flex-shrink-0 w-8 h-8 rounded-full flex items-center justify-center text-xs font-semibold",
+                               isSelected
+                                 ? "bg-primary text-primary-foreground"
+                                 : "bg-muted text-muted-foreground"
+                             )}
+                           >
+                             {(u.name || u.full_name || u.first_name || "?")?.[0]?.toUpperCase() ?? "?"}
+                           </span>
+                           <div className="flex-1 min-w-0">
+                             <p className="text-sm font-medium truncate">{u.name || u.full_name || u.first_name || "Unknown User"}</p>
+                             {u.email && (
+                               <p className="text-xs text-muted-foreground truncate">
+                                 {u.email}
+                               </p>
+                             )}
+                           </div>
+                           {(() => {
+                             const roleBadge = getLeadAssigneeRoleBadge(u);
+                             return roleBadge ? (
+                               <span className="flex-shrink-0 text-[10px] bg-muted px-1.5 py-0.5 rounded text-muted-foreground capitalize">
+                                 {roleBadge.replace(/_/g, " ")}
+                               </span>
+                             ) : null;
+                           })()}
+                           {isSelected && (
+                             <UserCheck className="flex-shrink-0 w-4 h-4 text-primary" />
                            )}
-                         </div>
-                         {(() => {
-                           const roleBadge = getLeadAssigneeRoleBadge(u);
-                           return roleBadge ? (
-                             <span className="flex-shrink-0 text-[10px] bg-muted px-1.5 py-0.5 rounded text-muted-foreground capitalize">
-                               {roleBadge.replace(/_/g, " ")}
-                             </span>
-                           ) : null;
-                         })()}
-                         {isSelected && (
-                           <UserCheck className="flex-shrink-0 w-4 h-4 text-primary" />
-                         )}
-                      </button>
-                    </li>
-                  );
-                })}
-              </ul>
-            )}
+                        </button>
+                      </li>
+                    );
+                  })}
+                </ul>
+              )}
+            </div>
+            <FieldError message={fieldErrors.selectedUser} />
           </div>
 
           <div className="flex justify-between gap-2 pt-1">
@@ -256,7 +271,7 @@ export default function ReviewTransferDialog({
               <Button
                 size="sm"
                 onClick={() => handleReview("approved")}
-                disabled={!selectedUser || isSubmitting}
+                disabled={isSubmitting}
                 className="gap-1.5 bg-green-600 hover:bg-green-700"
               >
                 {isSubmitting ? (

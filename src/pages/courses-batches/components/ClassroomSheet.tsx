@@ -12,6 +12,17 @@ import { Switch } from "@/components/ui/switch";
 import { Button } from "@/components/ui/button";
 import { DoorOpen, Users, HelpCircle, Trash2, Save } from "lucide-react";
 import { Tooltip, TooltipContent, TooltipProvider, TooltipTrigger } from "@/components/ui/tooltip";
+import { useToast } from "@/hooks/useToast";
+import { FieldError, errorInputClass } from "@/components/common/FieldError";
+import {
+  FieldErrors,
+  sanitizeDigits,
+  validateRequired,
+  validatePositiveNumber,
+  validateNumberRange,
+  hasErrors,
+  firstError,
+} from "@/utils/formValidation";
 
 interface Classroom {
   id: string;
@@ -45,6 +56,7 @@ export default function ClassroomSheet({
   onDelete,
   canDelete = true,
 }: ClassroomSheetProps) {
+  const toast = useToast();
   const isEditMode = !!classroom;
 
   const [form, setForm] = useState<ClassroomForm>({
@@ -53,7 +65,7 @@ export default function ClassroomSheet({
     is_active: true,
   });
 
-  const [errors, setErrors] = useState<Record<string, string>>({});
+  const [errors, setErrors] = useState<FieldErrors<"name" | "capacity">>({});
 
   useEffect(() => {
     if (!open) return;
@@ -78,28 +90,22 @@ export default function ClassroomSheet({
   const handleSubmit = (e: React.FormEvent) => {
     e.preventDefault();
 
-    const newErrors: Record<string, string> = {};
+    const newErrors: FieldErrors<"name" | "capacity"> = {
+      name: validateRequired(form.name, "Classroom name"),
+      capacity:
+        validatePositiveNumber(form.capacity, true, "Capacity") ||
+        validateNumberRange(form.capacity, 1, 2000, true, "Capacity"),
+    };
 
-    if (!form.name.trim()) {
-      newErrors.name = "Classroom name is required.";
-    }
-
-    const parsedCapacity = Number(form.capacity);
-
-    if (!form.capacity) {
-      newErrors.capacity = "Capacity is required.";
-    } else if (isNaN(parsedCapacity) || parsedCapacity <= 0) {
-      newErrors.capacity = "Capacity must be a positive number.";
-    }
-
-    if (Object.keys(newErrors).length > 0) {
+    if (hasErrors(newErrors)) {
       setErrors(newErrors);
+      toast.error(firstError(newErrors) || "Please fix validation errors.");
       return;
     }
 
     onSave({
       name: form.name.trim(),
-      capacity: parsedCapacity,
+      capacity: Number(form.capacity),
       is_active: form.is_active,
     });
   };
@@ -146,17 +152,16 @@ export default function ClassroomSheet({
               <Input
                 id="classroom-name"
                 value={form.name}
+                maxLength={100}
                 onChange={(e) => {
                   setForm({ ...form, name: e.target.value });
 
                   if (errors.name) {
-                    setErrors({ ...errors, name: "" });
+                    setErrors((prev) => ({ ...prev, name: undefined }));
                   }
                 }}
                 placeholder="e.g. Room 101, Lab A"
-                className={`pr-10 ${
-                  errors.name ? "border-destructive focus-visible:ring-destructive" : ""
-                }`}
+                className={errorInputClass(Boolean(errors.name), "pr-10")}
               />
 
               <div className="absolute right-3 top-1/2 -translate-y-1/2 text-muted-foreground">
@@ -164,7 +169,7 @@ export default function ClassroomSheet({
               </div>
             </div>
 
-            {errors.name && <p className="text-xs text-destructive font-medium">{errors.name}</p>}
+            <FieldError message={errors.name} />
           </div>
 
           {/* Capacity */}
@@ -197,18 +202,20 @@ export default function ClassroomSheet({
                 id="classroom-capacity"
                 type="number"
                 min="1"
+                max="2000"
                 value={form.capacity}
                 onChange={(e) => {
-                  setForm({ ...form, capacity: e.target.value });
+                  setForm({ ...form, capacity: sanitizeDigits(e.target.value, 4) });
 
                   if (errors.capacity) {
-                    setErrors({ ...errors, capacity: "" });
+                    setErrors((prev) => ({ ...prev, capacity: undefined }));
                   }
                 }}
                 placeholder="e.g. 40"
-                className={`pr-10 [appearance:textfield] [&::-webkit-outer-spin-button]:appearance-none [&::-webkit-inner-spin-button]:appearance-none ${
-                  errors.capacity ? "border-destructive focus-visible:ring-destructive" : ""
-                }`}
+                className={errorInputClass(
+                  Boolean(errors.capacity),
+                  "pr-10 [appearance:textfield] [&::-webkit-outer-spin-button]:appearance-none [&::-webkit-inner-spin-button]:appearance-none"
+                )}
               />
 
               <div className="absolute right-3 top-1/2 -translate-y-1/2 text-muted-foreground">
@@ -216,9 +223,7 @@ export default function ClassroomSheet({
               </div>
             </div>
 
-            {errors.capacity && (
-              <p className="text-xs text-destructive font-medium">{errors.capacity}</p>
-            )}
+            <FieldError message={errors.capacity} />
           </div>
 
           {/* Active Status */}

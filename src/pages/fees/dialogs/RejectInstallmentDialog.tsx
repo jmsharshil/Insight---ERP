@@ -10,6 +10,15 @@ import {
 import { Label } from "@/components/ui/label";
 import { Textarea } from "@/components/ui/textarea";
 import { Button } from "@/components/ui/button";
+import { useToast } from "@/hooks/useToast";
+import { FieldError, errorInputClass } from "@/components/common/FieldError";
+import {
+  type FieldErrors,
+  validateRequired,
+  cleanErrors,
+  hasErrors,
+  firstError,
+} from "@/utils/formValidation";
 
 interface RejectInstallmentDialogProps {
   installment: any | null;
@@ -22,13 +31,29 @@ export function RejectInstallmentDialog({
   onClose,
   onSubmit,
 }: RejectInstallmentDialogProps) {
+  const toast = useToast();
   const [reason, setReason] = useState("");
+  const [fieldErrors, setFieldErrors] = useState<FieldErrors<"reason">>({});
   
   useEffect(() => {
     if (installment) {
       setReason("");
+      setFieldErrors({});
     }
   }, [installment?.id]);
+
+  const handleSubmit = () => {
+    const errors = cleanErrors<"reason">({
+      reason: validateRequired(reason, "Rejection reason"),
+    });
+    if (hasErrors(errors)) {
+      setFieldErrors(errors);
+      toast.error(firstError(errors) || "Please enter a rejection reason.");
+      return;
+    }
+    setFieldErrors({});
+    onSubmit(reason.trim());
+  };
 
   return (
     <Sheet open={!!installment} onOpenChange={(o) => !o && onClose()}>
@@ -42,7 +67,7 @@ export function RejectInstallmentDialog({
             </span>.
           </SheetDescription>
         </SheetHeader>
-        <div className="space-y-3 my-2 text-sm">
+        <div className="space-y-1.5 my-2 text-sm">
           <Label htmlFor="rejection-reason" className="text-xs font-semibold uppercase tracking-wider text-muted-foreground">
             Rejection Reason *
           </Label>
@@ -50,18 +75,22 @@ export function RejectInstallmentDialog({
             id="rejection-reason"
             placeholder="Type rejection reason here..."
             value={reason}
-            onChange={(e) => setReason(e.target.value)}
+            maxLength={500}
+            onChange={(e) => {
+              setReason(e.target.value);
+              if (fieldErrors.reason) setFieldErrors((prev) => ({ ...prev, reason: undefined }));
+            }}
             rows={3}
-            className="mt-1"
+            className={errorInputClass(Boolean(fieldErrors.reason), "mt-1")}
           />
+          <FieldError message={fieldErrors.reason} />
         </div>
         <SheetFooter>
           <Button variant="outline" onClick={onClose}>
             Cancel
           </Button>
           <Button
-            disabled={!reason.trim()}
-            onClick={() => onSubmit(reason)}
+            onClick={handleSubmit}
             className="bg-destructive hover:bg-destructive/90 text-white"
           >
             Reject Plan

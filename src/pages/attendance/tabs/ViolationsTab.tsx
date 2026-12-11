@@ -17,6 +17,8 @@ import { Badge } from "@/components/ui/badge";
 import { Dialog, DialogContent, DialogHeader, DialogTitle, DialogFooter, DialogDescription } from "@/components/ui/dialog";
 import { Textarea } from "@/components/ui/textarea";
 import { Tabs, TabsList, TabsTrigger, TabsContent } from "@/components/ui/tabs";
+import { validateRequired, validateDateRange } from "@/utils/formValidation";
+import { FieldError, errorInputClass } from "@/components/common/FieldError";
 
 const VIOLATION_BADGE: Record<string, string> = {
   absent:       "bg-red-100 text-red-700",
@@ -82,6 +84,8 @@ export default function ViolationsTab({ dropdowns }: { dropdowns?: any }) {
   });
 
   const [resolveModal, setResolveModal] = useState({ isOpen: false, violationId: "", note: "", submitting: false });
+  const [resolveError, setResolveError] = useState<string | undefined>(undefined);
+  const [dateRangeError, setDateRangeError] = useState<string | undefined>(undefined);
 
   const [currentPage, setCurrentPage] = useState(1);
   const pageSize = 50;
@@ -119,11 +123,19 @@ export default function ViolationsTab({ dropdowns }: { dropdowns?: any }) {
   }, [currentPage, violationType]);
 
   const handleApply = () => {
+    const rangeErr = validateDateRange(f.date_from, f.date_to, "From date", "To date");
+    if (rangeErr) {
+      setDateRangeError(rangeErr);
+      toast.error(rangeErr);
+      return;
+    }
+    setDateRangeError(undefined);
     if (currentPage === 1) fetchViolations(1, f, violationType);
     else setCurrentPage(1);
   };
 
   const handleClear = () => {
+    setDateRangeError(undefined);
     const newF = { student_id: "", employee_id: "", branch_id: (isBranchManager && user?.branch) ? user.branch : "", violation_type: "", is_resolved: "", date_from: "", date_to: "", search: "" };
     setF(newF);
     if (currentPage === 1) fetchViolations(1, newF, violationType);
@@ -131,10 +143,13 @@ export default function ViolationsTab({ dropdowns }: { dropdowns?: any }) {
   };
 
   const handleResolveSubmit = () => {
-    if (!resolveModal.note.trim()) {
-      toast.error("Please provide a resolution note.");
+    const noteErr = validateRequired(resolveModal.note, "Resolution note");
+    if (noteErr) {
+      setResolveError(noteErr);
+      toast.error(noteErr);
       return;
     }
+    setResolveError(undefined);
 
     setResolveModal(p => ({ ...p, submitting: true }));
     dispatch({
@@ -234,11 +249,29 @@ export default function ViolationsTab({ dropdowns }: { dropdowns?: any }) {
         )} */}
         <div className="flex flex-col gap-1">
           <Label className="text-xs text-muted-foreground">From</Label>
-          <Input type="date" className="h-9 text-sm w-40" value={f.date_from} onChange={e => setF(p => ({ ...p, date_from: e.target.value }))} />
+          <Input
+            type="date"
+            className={errorInputClass(Boolean(dateRangeError), "h-9 text-sm w-40")}
+            value={f.date_from}
+            onChange={e => {
+              setF(p => ({ ...p, date_from: e.target.value }));
+              setDateRangeError(undefined);
+            }}
+          />
         </div>
         <div className="flex flex-col gap-1">
           <Label className="text-xs text-muted-foreground">To</Label>
-          <Input type="date" className="h-9 text-sm w-40" value={f.date_to} onChange={e => setF(p => ({ ...p, date_to: e.target.value }))} />
+          <Input
+            type="date"
+            min={f.date_from || undefined}
+            className={errorInputClass(Boolean(dateRangeError), "h-9 text-sm w-40")}
+            value={f.date_to}
+            onChange={e => {
+              setF(p => ({ ...p, date_to: e.target.value }));
+              setDateRangeError(undefined);
+            }}
+          />
+          <FieldError message={dateRangeError} />
         </div>
         <Button onClick={handleApply} className="h-9 bg-primary hover:bg-primary/90 text-primary-foreground text-sm">Apply</Button>
         <Button variant="outline" className="h-9 text-sm" onClick={handleClear}><X className="w-3 h-3 mr-1" />Clear</Button>
@@ -351,7 +384,15 @@ export default function ViolationsTab({ dropdowns }: { dropdowns?: any }) {
         </div>
       )}
 
-      <Dialog open={resolveModal.isOpen} onOpenChange={(open) => !resolveModal.submitting && setResolveModal(p => ({ ...p, isOpen: open }))}>
+      <Dialog
+        open={resolveModal.isOpen}
+        onOpenChange={(open) => {
+          if (!resolveModal.submitting) {
+            setResolveModal(p => ({ ...p, isOpen: open }));
+            if (!open) setResolveError(undefined);
+          }
+        }}
+      >
         <DialogContent className="sm:max-w-[425px]">
           <DialogHeader>
             <DialogTitle>Resolve Violation</DialogTitle>
@@ -361,14 +402,19 @@ export default function ViolationsTab({ dropdowns }: { dropdowns?: any }) {
           </DialogHeader>
           <div className="grid gap-4 py-4">
             <div className="grid gap-2">
-              <Label htmlFor="note">Resolution Note</Label>
+              <Label htmlFor="note">Resolution Note *</Label>
               <Textarea
                 id="note"
+                maxLength={500}
                 placeholder="Type resolution details here..."
                 value={resolveModal.note}
-                onChange={(e) => setResolveModal(p => ({ ...p, note: e.target.value }))}
-                className="min-h-[100px]"
+                onChange={(e) => {
+                  setResolveModal(p => ({ ...p, note: e.target.value }));
+                  setResolveError(undefined);
+                }}
+                className={errorInputClass(Boolean(resolveError), "min-h-[100px]")}
               />
+              <FieldError message={resolveError} />
             </div>
           </div>
           <DialogFooter>

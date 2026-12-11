@@ -18,6 +18,14 @@ import {
   SelectValue,
 } from "@/components/ui/select";
 import { Button } from "@/components/ui/button";
+import { useToast } from "@/hooks/useToast";
+import { FieldError, errorInputClass } from "@/components/common/FieldError";
+import {
+  FieldErrors,
+  validateRequired,
+  hasErrors,
+  firstError,
+} from "@/utils/formValidation";
 
 interface CourseForm {
   name: string;
@@ -42,6 +50,7 @@ export default function CourseSheet({
   loading,
   onSave,
 }: CourseSheetProps) {
+  const toast = useToast();
   const [form, setForm] = useState<CourseForm>({
     name: "",
     code: "",
@@ -51,6 +60,7 @@ export default function CourseSheet({
     fee_amount: 0,
     is_active: true,
   });
+  const [fieldErrors, setFieldErrors] = useState<FieldErrors<"name" | "description">>({});
 
   useEffect(() => {
     if (open) {
@@ -63,11 +73,24 @@ export default function CourseSheet({
         fee_amount: "",
         is_active: true,
       });
+      setFieldErrors({});
     }
   }, [open]);
 
   const handleSubmit = () => {
-    onSave(form);
+    const errors: FieldErrors<"name" | "description"> = {
+      name: validateRequired(form.name, "Course name"),
+    };
+    if (hasErrors(errors)) {
+      setFieldErrors(errors);
+      toast.error(firstError(errors) || "Please fill in all required fields.");
+      return;
+    }
+    onSave({
+      ...form,
+      name: form.name.trim(),
+      description: form.description.trim(),
+    });
   };
 
   return (
@@ -85,14 +108,20 @@ export default function CourseSheet({
               htmlFor="course-name"
               className="text-xs font-semibold uppercase tracking-wider text-muted-foreground"
             >
-              Course Name
+              Course Name <span className="text-destructive">*</span>
             </Label>
             <Input
               id="course-name"
               value={form.name}
-              onChange={(e) => setForm({ ...form, name: e.target.value })}
+              maxLength={120}
+              onChange={(e) => {
+                setForm({ ...form, name: e.target.value });
+                if (fieldErrors.name) setFieldErrors((prev) => ({ ...prev, name: undefined }));
+              }}
               placeholder="e.g. Business Management"
+              className={errorInputClass(Boolean(fieldErrors.name))}
             />
+            <FieldError message={fieldErrors.name} />
           </div>
 
           {/* <div className="grid grid-cols-2 gap-4"> */}
@@ -188,10 +217,16 @@ export default function CourseSheet({
             <Textarea
               id="course-desc"
               value={form.description}
-              onChange={(e) => setForm({ ...form, description: e.target.value })}
+              maxLength={1000}
+              onChange={(e) => {
+                setForm({ ...form, description: e.target.value });
+                if (fieldErrors.description) setFieldErrors((prev) => ({ ...prev, description: undefined }));
+              }}
               placeholder="Brief description of the course..."
               rows={3}
+              className={errorInputClass(Boolean(fieldErrors.description))}
             />
+            <FieldError message={fieldErrors.description} />
           </div>
 
           {/* Active Status */}

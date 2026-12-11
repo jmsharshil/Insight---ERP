@@ -93,6 +93,27 @@ import {
   createDefaultWeeklySchedule,
   weeklyScheduleToFlatFields,
 } from "@/utils/schedule";
+import {
+  type FieldErrors,
+  sanitizePhone,
+  sanitizePan,
+  sanitizeAadhaar,
+  sanitizeIfsc,
+  sanitizeDigits,
+  sanitizeDecimal,
+  validateRequired,
+  validateEmail,
+  validatePhone,
+  validatePan,
+  validateAadhaar,
+  validateIfsc,
+  validateNonNegativeNumber,
+  validateNumberRange,
+  cleanErrors,
+  hasErrors,
+  firstError,
+} from "@/utils/formValidation";
+import { FieldError, errorInputClass } from "@/components/common/FieldError";
 
 /* ─── Role choices ──────────────────────────────────────────── */
 
@@ -358,6 +379,7 @@ export default function UsersPage() {
   const [profilePicFile, setProfilePicFile] = useState<File | null>(null);
   const [profilePicPreview, setProfilePicPreview] = useState<string | null>(null);
   const [updateLoading, setUpdateLoading] = useState(false);
+  const [fieldErrors, setFieldErrors] = useState<FieldErrors>({});
   const fileInputRef = useRef<HTMLInputElement>(null);
   const [academicLevels, setAcademicLevels] = useState<{ id: string; name: string }[]>([]);
 
@@ -543,6 +565,7 @@ export default function UsersPage() {
     setIsAdding(false);
     setProfilePicFile(null);
     setProfilePicPreview(null);
+    setFieldErrors({});
     setIsSheetOpen(true);
     dispatch({
       type: userActions.GET_USER_DETAILS,
@@ -605,6 +628,7 @@ export default function UsersPage() {
     });
     setProfilePicFile(null);
     setProfilePicPreview(null);
+    setFieldErrors({});
     setIsAdding(true);
     setIsEditing(true);
     dispatch(setSelectedUser(null));
@@ -641,7 +665,65 @@ export default function UsersPage() {
   const showSalary =
     isEmployee && !(isFaculty && isPartTimeOrVisiting) && !isPaperChecker && !isExaminer;
 
+  const validateUserForm = () => {
+    const bankAcc = editForm.bank_account.trim();
+    const errors = cleanErrors({
+      name: validateRequired(editForm.name, "Name"),
+      email: validateEmail(editForm.email, true, "Email"),
+      phone: validatePhone(
+        editForm.phone,
+        isAdding || Boolean(selectedUser?.phone),
+        "Phone number"
+      ),
+      role: isAdding ? validateRequired(editForm.role, "Primary role") : undefined,
+      bank_account:
+        isEmployee && bankAcc && !/^\d{9,20}$/.test(bankAcc)
+          ? "Bank account number must be 9 to 20 digits."
+          : undefined,
+      ifsc_code: isEmployee ? validateIfsc(editForm.ifsc_code, false) : undefined,
+      pan_number: isEmployee ? validatePan(editForm.pan_number, false) : undefined,
+      aadhar_number: isEmployee ? validateAadhaar(editForm.aadhar_number, false) : undefined,
+      working_hours:
+        isEmployee && isSalesRole
+          ? validateNumberRange(editForm.working_hours, 0, 24, false, "Working hours")
+          : undefined,
+      session_hours: isFaculty
+        ? validateNumberRange(editForm.session_hours, 0, 24, false, "Session hours")
+        : undefined,
+      hourly_rate:
+        isFaculty && isPartTimeOrVisiting
+          ? validateNonNegativeNumber(editForm.hourly_rate, false, "Hourly rate")
+          : undefined,
+      salary: showSalary
+        ? validateNonNegativeNumber(editForm.salary, false, "Salary")
+        : undefined,
+      per_paper_rate: isPaperChecker
+        ? validateNonNegativeNumber(editForm.per_paper_rate, false, "Per paper rate")
+        : undefined,
+      exam_pay_1_5_hours: isPrimaryExamSupervisor
+        ? validateNonNegativeNumber(editForm.exam_pay_1_5_hours, false, "Exam pay (1.5 hrs)")
+        : undefined,
+      exam_pay_2_hours: isPrimaryExamSupervisor
+        ? validateNonNegativeNumber(editForm.exam_pay_2_hours, false, "Exam pay (2.0 hrs)")
+        : undefined,
+      exam_pay_2_5_hours: isPrimaryExamSupervisor
+        ? validateNonNegativeNumber(editForm.exam_pay_2_5_hours, false, "Exam pay (2.5 hrs)")
+        : undefined,
+      exam_pay_3_hours: isPrimaryExamSupervisor
+        ? validateNonNegativeNumber(editForm.exam_pay_3_hours, false, "Exam pay (3.0 hrs)")
+        : undefined,
+    });
+    if (hasErrors(errors)) {
+      setFieldErrors(errors);
+      toast.error(firstError(errors) || "Please fix the highlighted errors.");
+      return false;
+    }
+    setFieldErrors({});
+    return true;
+  };
+
   const addUser = () => {
+    if (!validateUserForm()) return;
     setUpdateLoading(true);
 
     const payload = {
@@ -706,6 +788,10 @@ export default function UsersPage() {
         }
       },
       getError: (err: any) => {
+        const backendErrors = err?.response?.data?.errors;
+        if (backendErrors && typeof backendErrors === "object") {
+          setFieldErrors((prev) => ({ ...prev, ...backendErrors }));
+        }
         const msg =
           err?.response?.data?.message ||
           err?.response?.data?.error ||
@@ -790,6 +876,7 @@ export default function UsersPage() {
     });
     setProfilePicFile(null);
     setProfilePicPreview(null);
+    setFieldErrors({});
     setIsEditing(true);
   };
 
@@ -801,6 +888,7 @@ export default function UsersPage() {
     setIsAdding(false);
     setProfilePicFile(null);
     setProfilePicPreview(null);
+    setFieldErrors({});
   };
 
   /* ── Handle profile pic file selection ── */
@@ -817,6 +905,7 @@ export default function UsersPage() {
   /* ── Submit update ── */
   const handleUpdateUser = () => {
     if (!selectedUser) return;
+    if (!validateUserForm()) return;
 
     const allModules = editForm.accessible_modules || [];
 
@@ -901,6 +990,10 @@ export default function UsersPage() {
       setLoading: (val: boolean) => setUpdateLoading(val),
       getResponse: (res: any) => handleUpdateResponse(res),
       getError: (err: any) => {
+        const backendErrors = err?.response?.data?.errors;
+        if (backendErrors && typeof backendErrors === "object") {
+          setFieldErrors((prev) => ({ ...prev, ...backendErrors }));
+        }
         const msg =
           err?.response?.data?.message ||
           err?.response?.data?.error ||
@@ -1218,16 +1311,23 @@ export default function UsersPage() {
                       htmlFor="edit-name"
                       className="text-xs text-muted-foreground uppercase tracking-wider font-semibold"
                     >
-                      Name
+                      Name *
                     </Label>
                     {isEditing ? (
-                      <Input
-                        id="edit-name"
-                        value={editForm.name}
-                        onChange={(e) => setEditForm((f) => ({ ...f, name: e.target.value }))}
-                        placeholder="Full name"
-                        className="bg-background"
-                      />
+                      <>
+                        <Input
+                          id="edit-name"
+                          maxLength={100}
+                          value={editForm.name}
+                          onChange={(e) => {
+                            setEditForm((f) => ({ ...f, name: e.target.value }));
+                            setFieldErrors((err) => ({ ...err, name: undefined }));
+                          }}
+                          placeholder="Full name"
+                          className={errorInputClass(Boolean(fieldErrors.name), "bg-background")}
+                        />
+                        <FieldError message={fieldErrors.name} />
+                      </>
                     ) : (
                       <div className="text-sm font-medium text-text-primary pt-0.5">
                         {selectedUser?.name}
@@ -1241,17 +1341,24 @@ export default function UsersPage() {
                       htmlFor="edit-email"
                       className="text-xs text-muted-foreground uppercase tracking-wider font-semibold"
                     >
-                      Email
+                      Email *
                     </Label>
                     {isEditing ? (
-                      <Input
-                        id="edit-email"
-                        type="email"
-                        value={editForm.email}
-                        onChange={(e) => setEditForm((f) => ({ ...f, email: e.target.value }))}
-                        placeholder="user@example.com"
-                        className="bg-background"
-                      />
+                      <>
+                        <Input
+                          id="edit-email"
+                          type="email"
+                          maxLength={150}
+                          value={editForm.email}
+                          onChange={(e) => {
+                            setEditForm((f) => ({ ...f, email: e.target.value }));
+                            setFieldErrors((err) => ({ ...err, email: undefined }));
+                          }}
+                          placeholder="user@example.com"
+                          className={errorInputClass(Boolean(fieldErrors.email), "bg-background")}
+                        />
+                        <FieldError message={fieldErrors.email} />
+                      </>
                     ) : (
                       <div className="text-sm font-medium text-text-primary pt-0.5">
                         {selectedUser?.email}
@@ -1265,16 +1372,23 @@ export default function UsersPage() {
                       htmlFor="edit-phone"
                       className="text-xs text-muted-foreground uppercase tracking-wider font-semibold"
                     >
-                      Phone
+                      Phone {isAdding && "*"}
                     </Label>
                     {isEditing ? (
-                      <Input
-                        id="edit-phone"
-                        value={editForm.phone}
-                        onChange={(e) => setEditForm((f) => ({ ...f, phone: e.target.value }))}
-                        placeholder="Phone number"
-                        className="bg-background"
-                      />
+                      <>
+                        <Input
+                          id="edit-phone"
+                          maxLength={10}
+                          value={editForm.phone}
+                          onChange={(e) => {
+                            setEditForm((f) => ({ ...f, phone: sanitizePhone(e.target.value) }));
+                            setFieldErrors((err) => ({ ...err, phone: undefined }));
+                          }}
+                          placeholder="10-digit phone number"
+                          className={errorInputClass(Boolean(fieldErrors.phone), "bg-background")}
+                        />
+                        <FieldError message={fieldErrors.phone} />
+                      </>
                     ) : (
                       <div className="text-sm font-medium text-text-primary pt-0.5">
                         {selectedUser?.phone || "N/A"}
@@ -1350,7 +1464,7 @@ export default function UsersPage() {
                   {isAdding ? (
                     <div className="sm:col-span-2 space-y-1">
                       <Label className="text-xs text-muted-foreground uppercase tracking-wider font-semibold">
-                        Primary Role
+                        Primary Role *
                       </Label>
                       <Select
                         value={editForm.role}
@@ -1367,9 +1481,10 @@ export default function UsersPage() {
                             additional_roles: remainingAdditional,
                             accessible_modules: Array.from(new Set([...roleMods, ...additionalMods])),
                           }));
+                          setFieldErrors((err) => ({ ...err, role: undefined }));
                         }}
                       >
-                        <SelectTrigger className="bg-background">
+                        <SelectTrigger className={errorInputClass(Boolean(fieldErrors.role), "bg-background")}>
                           <SelectValue placeholder="Select a primary role" />
                         </SelectTrigger>
                         <SelectContent>
@@ -1385,6 +1500,7 @@ export default function UsersPage() {
                           ))}
                         </SelectContent>
                       </Select>
+                      <FieldError message={fieldErrors.role} />
                       <div className="mt-2 p-2.5 bg-amber-500/10 border border-amber-500/20 rounded-md flex items-start gap-2">
                         <AlertTriangle className="w-4 h-4 text-amber-500 shrink-0 mt-0.5" />
                         <p className="text-xs text-amber-600/90 dark:text-amber-400 font-medium leading-relaxed">
@@ -1655,14 +1771,19 @@ export default function UsersPage() {
                           Bank Account
                         </Label>
                         {isEditing ? (
-                          <Input
-                            value={editForm.bank_account}
-                            onChange={(e) =>
-                              setEditForm((f) => ({ ...f, bank_account: e.target.value }))
-                            }
-                            placeholder="Bank Account Number"
-                            className="bg-background"
-                          />
+                          <>
+                            <Input
+                              maxLength={20}
+                              value={editForm.bank_account}
+                              onChange={(e) => {
+                                setEditForm((f) => ({ ...f, bank_account: sanitizeDigits(e.target.value, 20) }));
+                                setFieldErrors((err) => ({ ...err, bank_account: undefined }));
+                              }}
+                              placeholder="Bank Account Number"
+                              className={errorInputClass(Boolean(fieldErrors.bank_account), "bg-background")}
+                            />
+                            <FieldError message={fieldErrors.bank_account} />
+                          </>
                         ) : (
                           <div className="text-sm font-medium text-text-primary pt-0.5">
                             {selectedUser?.bank_account || "N/A"}
@@ -1675,14 +1796,19 @@ export default function UsersPage() {
                           IFSC Code
                         </Label>
                         {isEditing ? (
-                          <Input
-                            value={editForm.ifsc_code}
-                            onChange={(e) =>
-                              setEditForm((f) => ({ ...f, ifsc_code: e.target.value }))
-                            }
-                            placeholder="IFSC Code"
-                            className="bg-background"
-                          />
+                          <>
+                            <Input
+                              maxLength={11}
+                              value={editForm.ifsc_code}
+                              onChange={(e) => {
+                                setEditForm((f) => ({ ...f, ifsc_code: sanitizeIfsc(e.target.value) }));
+                                setFieldErrors((err) => ({ ...err, ifsc_code: undefined }));
+                              }}
+                              placeholder="IFSC Code"
+                              className={errorInputClass(Boolean(fieldErrors.ifsc_code), "bg-background")}
+                            />
+                            <FieldError message={fieldErrors.ifsc_code} />
+                          </>
                         ) : (
                           <div className="text-sm font-medium text-text-primary pt-0.5">
                             {selectedUser?.ifsc_code || "N/A"}
@@ -1695,14 +1821,19 @@ export default function UsersPage() {
                           PAN Number
                         </Label>
                         {isEditing ? (
-                          <Input
-                            value={editForm.pan_number}
-                            onChange={(e) =>
-                              setEditForm((f) => ({ ...f, pan_number: e.target.value }))
-                            }
-                            placeholder="PAN Number"
-                            className="bg-background"
-                          />
+                          <>
+                            <Input
+                              maxLength={10}
+                              value={editForm.pan_number}
+                              onChange={(e) => {
+                                setEditForm((f) => ({ ...f, pan_number: sanitizePan(e.target.value) }));
+                                setFieldErrors((err) => ({ ...err, pan_number: undefined }));
+                              }}
+                              placeholder="PAN Number"
+                              className={errorInputClass(Boolean(fieldErrors.pan_number), "bg-background")}
+                            />
+                            <FieldError message={fieldErrors.pan_number} />
+                          </>
                         ) : (
                           <div className="text-sm font-medium text-text-primary pt-0.5">
                             {selectedUser?.pan_number || "N/A"}
@@ -1715,14 +1846,19 @@ export default function UsersPage() {
                           Aadhar Number
                         </Label>
                         {isEditing ? (
-                          <Input
-                            value={editForm.aadhar_number}
-                            onChange={(e) =>
-                              setEditForm((f) => ({ ...f, aadhar_number: e.target.value }))
-                            }
-                            placeholder="Aadhar Number"
-                            className="bg-background"
-                          />
+                          <>
+                            <Input
+                              maxLength={12}
+                              value={editForm.aadhar_number}
+                              onChange={(e) => {
+                                setEditForm((f) => ({ ...f, aadhar_number: sanitizeAadhaar(e.target.value) }));
+                                setFieldErrors((err) => ({ ...err, aadhar_number: undefined }));
+                              }}
+                              placeholder="Aadhar Number"
+                              className={errorInputClass(Boolean(fieldErrors.aadhar_number), "bg-background")}
+                            />
+                            <FieldError message={fieldErrors.aadhar_number} />
+                          </>
                         ) : (
                           <div className="text-sm font-medium text-text-primary pt-0.5">
                             {selectedUser?.aadhar_number || "N/A"}
@@ -1736,16 +1872,22 @@ export default function UsersPage() {
                             Working Hours
                           </Label>
                           {isEditing ? (
-                            <Input
-                              type="number"
-                              step="0.5"
-                              value={editForm.working_hours}
-                              onChange={(e) =>
-                                setEditForm((f) => ({ ...f, working_hours: e.target.value }))
-                              }
-                              placeholder="e.g. 8"
-                              className="bg-background"
-                            />
+                            <>
+                              <Input
+                                type="number"
+                                min="0"
+                                max="24"
+                                step="0.5"
+                                value={editForm.working_hours}
+                                onChange={(e) => {
+                                  setEditForm((f) => ({ ...f, working_hours: sanitizeDecimal(e.target.value, 2) }));
+                                  setFieldErrors((err) => ({ ...err, working_hours: undefined }));
+                                }}
+                                placeholder="e.g. 8"
+                                className={errorInputClass(Boolean(fieldErrors.working_hours), "bg-background")}
+                              />
+                              <FieldError message={fieldErrors.working_hours} />
+                            </>
                           ) : (
                             <div className="text-sm font-medium text-text-primary pt-0.5">
                               {selectedUser?.working_hours ? `${selectedUser.working_hours} hrs` : "N/A"}
@@ -1781,6 +1923,7 @@ export default function UsersPage() {
                         </Label>
                         {isEditing ? (
                           <Input
+                            maxLength={120}
                             value={editForm.qualification}
                             onChange={(e) =>
                               setEditForm((f) => ({ ...f, qualification: e.target.value }))
@@ -1801,6 +1944,7 @@ export default function UsersPage() {
                         </Label>
                         {isEditing ? (
                           <Input
+                            maxLength={120}
                             value={editForm.specialization}
                             onChange={(e) =>
                               setEditForm((f) => ({ ...f, specialization: e.target.value }))
@@ -1926,17 +2070,22 @@ export default function UsersPage() {
                           Session Hours
                         </Label>
                         {isEditing ? (
-                          <Input
-                            type="number"
-                            min="0"
-                            step="0.5"
-                            value={editForm.session_hours}
-                            onChange={(e) =>
-                              setEditForm((f) => ({ ...f, session_hours: e.target.value }))
-                            }
-                            placeholder="Session Hours"
-                            className="bg-background"
-                          />
+                          <>
+                            <Input
+                              type="number"
+                              min="0"
+                              max="24"
+                              step="0.5"
+                              value={editForm.session_hours}
+                              onChange={(e) => {
+                                setEditForm((f) => ({ ...f, session_hours: sanitizeDecimal(e.target.value, 2) }));
+                                setFieldErrors((err) => ({ ...err, session_hours: undefined }));
+                              }}
+                              placeholder="Session Hours"
+                              className={errorInputClass(Boolean(fieldErrors.session_hours), "bg-background")}
+                            />
+                            <FieldError message={fieldErrors.session_hours} />
+                          </>
                         ) : (
                           <div className="text-sm font-medium text-text-primary pt-0.5">
                             {selectedUser?.session_hours || "N/A"}
@@ -1952,16 +2101,21 @@ export default function UsersPage() {
                         Hourly Rate
                       </Label>
                       {isEditing ? (
-                        <Input
-                          type="number"
-                          min="0"
-                          value={editForm.hourly_rate}
-                          onChange={(e) =>
-                            setEditForm((f) => ({ ...f, hourly_rate: e.target.value }))
-                          }
-                          placeholder="Hourly Rate"
-                          className="bg-background"
-                        />
+                        <>
+                          <Input
+                            type="number"
+                            min="0"
+                            step="0.01"
+                            value={editForm.hourly_rate}
+                            onChange={(e) => {
+                              setEditForm((f) => ({ ...f, hourly_rate: sanitizeDecimal(e.target.value, 2) }));
+                              setFieldErrors((err) => ({ ...err, hourly_rate: undefined }));
+                            }}
+                            placeholder="Hourly Rate"
+                            className={errorInputClass(Boolean(fieldErrors.hourly_rate), "bg-background")}
+                          />
+                          <FieldError message={fieldErrors.hourly_rate} />
+                        </>
                       ) : (
                         <div className="text-sm font-medium text-text-primary pt-0.5">
                           {selectedUser?.hourly_rate || "N/A"}
@@ -1976,14 +2130,21 @@ export default function UsersPage() {
                         Salary
                       </Label>
                       {isEditing ? (
-                        <Input
-                          type="number"
-                          min="0"
-                          value={editForm.salary}
-                          onChange={(e) => setEditForm((f) => ({ ...f, salary: e.target.value }))}
-                          placeholder="Salary"
-                          className="bg-background"
-                        />
+                        <>
+                          <Input
+                            type="number"
+                            min="0"
+                            step="0.01"
+                            value={editForm.salary}
+                            onChange={(e) => {
+                              setEditForm((f) => ({ ...f, salary: sanitizeDecimal(e.target.value, 2) }));
+                              setFieldErrors((err) => ({ ...err, salary: undefined }));
+                            }}
+                            placeholder="Salary"
+                            className={errorInputClass(Boolean(fieldErrors.salary), "bg-background")}
+                          />
+                          <FieldError message={fieldErrors.salary} />
+                        </>
                       ) : (
                         <div className="text-sm font-medium text-text-primary pt-0.5">
                           {selectedUser?.salary || "N/A"}
@@ -1998,16 +2159,21 @@ export default function UsersPage() {
                         Per Paper Rate
                       </Label>
                       {isEditing ? (
-                        <Input
-                          type="number"
-                          min="0"
-                          value={editForm.per_paper_rate}
-                          onChange={(e) =>
-                            setEditForm((f) => ({ ...f, per_paper_rate: e.target.value }))
-                          }
-                          placeholder="Per Paper Rate"
-                          className="bg-background"
-                        />
+                        <>
+                          <Input
+                            type="number"
+                            min="0"
+                            step="0.01"
+                            value={editForm.per_paper_rate}
+                            onChange={(e) => {
+                              setEditForm((f) => ({ ...f, per_paper_rate: sanitizeDecimal(e.target.value, 2) }));
+                              setFieldErrors((err) => ({ ...err, per_paper_rate: undefined }));
+                            }}
+                            placeholder="Per Paper Rate"
+                            className={errorInputClass(Boolean(fieldErrors.per_paper_rate), "bg-background")}
+                          />
+                          <FieldError message={fieldErrors.per_paper_rate} />
+                        </>
                       ) : (
                         <div className="text-sm font-medium text-text-primary pt-0.5">
                           {selectedUser?.per_paper_rate || "N/A"}
@@ -2028,17 +2194,21 @@ export default function UsersPage() {
                             Exam Pay (1.5 Hours)
                           </Label>
                           {isEditing ? (
-                            <Input
-                              type="number"
-                              step="0.01"
-                              min="0"
-                              value={editForm.exam_pay_1_5_hours}
-                              onChange={(e) =>
-                                setEditForm((f) => ({ ...f, exam_pay_1_5_hours: e.target.value }))
-                              }
-                              placeholder="0.00"
-                              className="bg-background"
-                            />
+                            <>
+                              <Input
+                                type="number"
+                                step="0.01"
+                                min="0"
+                                value={editForm.exam_pay_1_5_hours}
+                                onChange={(e) => {
+                                  setEditForm((f) => ({ ...f, exam_pay_1_5_hours: sanitizeDecimal(e.target.value, 2) }));
+                                  setFieldErrors((err) => ({ ...err, exam_pay_1_5_hours: undefined }));
+                                }}
+                                placeholder="0.00"
+                                className={errorInputClass(Boolean(fieldErrors.exam_pay_1_5_hours), "bg-background")}
+                              />
+                              <FieldError message={fieldErrors.exam_pay_1_5_hours} />
+                            </>
                           ) : (
                             <div className="text-sm font-medium font-mono text-text-primary pt-0.5">
                               {selectedUser?.exam_pay_1_5_hours !== undefined && selectedUser?.exam_pay_1_5_hours !== null && selectedUser?.exam_pay_1_5_hours !== ""
@@ -2053,17 +2223,21 @@ export default function UsersPage() {
                             Exam Pay (2.0 Hours)
                           </Label>
                           {isEditing ? (
-                            <Input
-                              type="number"
-                              step="0.01"
-                              min="0"
-                              value={editForm.exam_pay_2_hours}
-                              onChange={(e) =>
-                                setEditForm((f) => ({ ...f, exam_pay_2_hours: e.target.value }))
-                              }
-                              placeholder="0.00"
-                              className="bg-background"
-                            />
+                            <>
+                              <Input
+                                type="number"
+                                step="0.01"
+                                min="0"
+                                value={editForm.exam_pay_2_hours}
+                                onChange={(e) => {
+                                  setEditForm((f) => ({ ...f, exam_pay_2_hours: sanitizeDecimal(e.target.value, 2) }));
+                                  setFieldErrors((err) => ({ ...err, exam_pay_2_hours: undefined }));
+                                }}
+                                placeholder="0.00"
+                                className={errorInputClass(Boolean(fieldErrors.exam_pay_2_hours), "bg-background")}
+                              />
+                              <FieldError message={fieldErrors.exam_pay_2_hours} />
+                            </>
                           ) : (
                             <div className="text-sm font-medium font-mono text-text-primary pt-0.5">
                               {selectedUser?.exam_pay_2_hours !== undefined && selectedUser?.exam_pay_2_hours !== null && selectedUser?.exam_pay_2_hours !== ""
@@ -2078,17 +2252,21 @@ export default function UsersPage() {
                             Exam Pay (2.5 Hours)
                           </Label>
                           {isEditing ? (
-                            <Input
-                              type="number"
-                              step="0.01"
-                              min="0"
-                              value={editForm.exam_pay_2_5_hours}
-                              onChange={(e) =>
-                                setEditForm((f) => ({ ...f, exam_pay_2_5_hours: e.target.value }))
-                              }
-                              placeholder="0.00"
-                              className="bg-background"
-                            />
+                            <>
+                              <Input
+                                type="number"
+                                step="0.01"
+                                min="0"
+                                value={editForm.exam_pay_2_5_hours}
+                                onChange={(e) => {
+                                  setEditForm((f) => ({ ...f, exam_pay_2_5_hours: sanitizeDecimal(e.target.value, 2) }));
+                                  setFieldErrors((err) => ({ ...err, exam_pay_2_5_hours: undefined }));
+                                }}
+                                placeholder="0.00"
+                                className={errorInputClass(Boolean(fieldErrors.exam_pay_2_5_hours), "bg-background")}
+                              />
+                              <FieldError message={fieldErrors.exam_pay_2_5_hours} />
+                            </>
                           ) : (
                             <div className="text-sm font-medium font-mono text-text-primary pt-0.5">
                               {selectedUser?.exam_pay_2_5_hours !== undefined && selectedUser?.exam_pay_2_5_hours !== null && selectedUser?.exam_pay_2_hours !== ""
@@ -2103,17 +2281,21 @@ export default function UsersPage() {
                             Exam Pay (3.0 Hours)
                           </Label>
                           {isEditing ? (
-                            <Input
-                              type="number"
-                              step="0.01"
-                              min="0"
-                              value={editForm.exam_pay_3_hours}
-                              onChange={(e) =>
-                                setEditForm((f) => ({ ...f, exam_pay_3_hours: e.target.value }))
-                              }
-                              placeholder="0.00"
-                              className="bg-background"
-                            />
+                            <>
+                              <Input
+                                type="number"
+                                step="0.01"
+                                min="0"
+                                value={editForm.exam_pay_3_hours}
+                                onChange={(e) => {
+                                  setEditForm((f) => ({ ...f, exam_pay_3_hours: sanitizeDecimal(e.target.value, 2) }));
+                                  setFieldErrors((err) => ({ ...err, exam_pay_3_hours: undefined }));
+                                }}
+                                placeholder="0.00"
+                                className={errorInputClass(Boolean(fieldErrors.exam_pay_3_hours), "bg-background")}
+                              />
+                              <FieldError message={fieldErrors.exam_pay_3_hours} />
+                            </>
                           ) : (
                             <div className="text-sm font-medium font-mono text-text-primary pt-0.5">
                               {selectedUser?.exam_pay_3_hours !== undefined && selectedUser?.exam_pay_3_hours !== null && selectedUser?.exam_pay_3_hours !== ""

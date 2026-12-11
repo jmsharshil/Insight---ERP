@@ -84,6 +84,22 @@ import type {
 import { FinanceLoanConfigCard } from "@/components/finance/FinanceLoanConfigCard";
 
 import { THEME } from "@/config/theme";
+import { FieldError, errorInputClass } from "@/components/common/FieldError";
+import {
+  FieldErrors,
+  cleanErrors,
+  firstError,
+  hasErrors,
+  sanitizeDecimal,
+  sanitizePhone,
+  sanitizePincode,
+  validateEmail,
+  validatePercentage,
+  validatePhone,
+  validatePincode,
+  validatePositiveNumber,
+  validateRequired,
+} from "@/utils/formValidation";
 
 /* ─── Theme constants (matches LeadsInquiryForm) ──────────── */
 const T = {
@@ -164,6 +180,7 @@ function FileUploadField({
   accept = "image/*,.pdf,application/pdf",
   disabled = false,
   actionRight,
+  error,
 }: {
   label: string;
   icon: React.ElementType;
@@ -174,6 +191,7 @@ function FileUploadField({
   accept?: string;
   disabled?: boolean;
   actionRight?: React.ReactNode;
+  error?: string;
 }) {
   const inputRef = useRef<HTMLInputElement>(null);
 
@@ -186,12 +204,15 @@ function FileUploadField({
         {actionRight}
       </div>
       <div
-        className={`relative rounded-xl border-2 border-dashed p-4 text-center transition-all duration-200 ${
-          disabled
-            ? "cursor-default bg-muted/20 border-border/70"
-            : "cursor-pointer hover:border-amber-400 hover:bg-amber-50/30"
-        }`}
-        style={{ borderColor: file ? T.success : existingUrl ? T.primary : T.border }}
+        className={errorInputClass(
+          Boolean(error),
+          `relative rounded-xl border-2 border-dashed p-4 text-center transition-all duration-200 ${
+            disabled
+              ? "cursor-default bg-muted/20 border-border/70"
+              : "cursor-pointer hover:border-amber-400 hover:bg-amber-50/30"
+          }`
+        )}
+        style={{ borderColor: error ? undefined : file ? T.success : existingUrl ? T.primary : T.border }}
         onClick={() => {
           if (!disabled) {
             inputRef.current?.click();
@@ -286,6 +307,7 @@ function FileUploadField({
           </div>
         )}
       </div>
+      <FieldError message={error} />
     </div>
   );
 }
@@ -729,6 +751,9 @@ export default function StudentAdmissionForm() {
   const [existingDocs, setExistingDocs] = useState<Record<string, string | null>>({});
   const [autofilledFields, setAutofilledFields] = useState<Record<string, boolean>>({});
   const [isSetupCompleted, setIsSetupCompleted] = useState<boolean>(false);
+  const [fieldErrors, setFieldErrors] = useState<FieldErrors<string>>({});
+  const [resumeError, setResumeError] = useState<string | undefined>(undefined);
+  const [autoFetchError, setAutoFetchError] = useState<string | undefined>(undefined);
 
   const isStep2Completed = Boolean(isSetupCompleted);
 
@@ -1182,9 +1207,12 @@ export default function StudentAdmissionForm() {
   const loadAdmissionById = (idToLoad: string, showToast = true) => {
     const trimmedId = idToLoad.trim();
     if (!trimmedId) {
-      toast.error("Please enter a valid Admission ID.");
+      const msg = "Please enter a valid Admission ID.";
+      setResumeError(msg);
+      toast.error(msg);
       return;
     }
+    setResumeError(undefined);
 
     setLoadingExisting(true);
     dispatch({
@@ -1245,9 +1273,12 @@ export default function StudentAdmissionForm() {
   const handleAutoFetch = async (queryToSearch: string) => {
     const rawQuery = (queryToSearch || "").trim();
     if (!rawQuery) {
-      toast.error("Please enter a Phone Number, Inquiry ID, or Admission ID.");
+      const msg = "Please enter a Phone Number, Inquiry ID, or Admission ID.";
+      setAutoFetchError(msg);
+      toast.error(msg);
       return;
     }
+    setAutoFetchError(undefined);
 
     setAutoFetchLoading(true);
 
@@ -1488,7 +1519,37 @@ export default function StudentAdmissionForm() {
     setFinanceAdvanceEmis(0);
     setFinanceDownPayment(0);
     setFinanceApplication(null);
+    setFieldErrors({});
+    setResumeError(undefined);
+    setAutoFetchError(undefined);
     toast.info("Starting fresh New Admission Form");
+  };
+
+  const handleValidatedFileSelect = (
+    setter: (f: File | null) => void,
+    errorKey: string,
+    file: File | null
+  ) => {
+    if (!file) {
+      setter(null);
+      setFieldErrors((prev) => ({ ...prev, [errorKey]: undefined }));
+      return;
+    }
+    const allowedTypes = ["image/jpeg", "image/jpg", "image/png", "image/webp", "application/pdf"];
+    if (!allowedTypes.includes(file.type) && !/\.(jpe?g|png|webp|pdf)$/i.test(file.name)) {
+      const msg = "Only JPG, PNG, WEBP, or PDF files are allowed.";
+      setFieldErrors((prev) => ({ ...prev, [errorKey]: msg }));
+      toast.error(msg);
+      return;
+    }
+    if (file.size > 10 * 1024 * 1024) {
+      const msg = "File size must not exceed 10MB.";
+      setFieldErrors((prev) => ({ ...prev, [errorKey]: msg }));
+      toast.error(msg);
+      return;
+    }
+    setter(file);
+    setFieldErrors((prev) => ({ ...prev, [errorKey]: undefined }));
   };
 
   /* ─── Document state ──────────────────────────────────────── */
@@ -1571,7 +1632,18 @@ export default function StudentAdmissionForm() {
 
     let processedValue = value;
     if (typeof value === "string") {
-      if (field === "email" || field === "email_parent") {
+      if (field === "phone_student" || field === "phone_father" || field === "phone_student_2") {
+        processedValue = sanitizePhone(value);
+      } else if (field === "pincode") {
+        processedValue = sanitizePincode(value);
+      } else if (
+        field === "tenth_percentage" ||
+        field === "tenth_percentile" ||
+        field === "twelfth_percentage" ||
+        field === "twelfth_percentile"
+      ) {
+        processedValue = sanitizeDecimal(value, 2);
+      } else if (field === "email" || field === "email_parent") {
         processedValue = value.toLowerCase();
       } else {
         const preserveCaseFields = [
@@ -1609,6 +1681,10 @@ export default function StudentAdmissionForm() {
       }
       return updated;
     });
+
+    if (fieldErrors[field]) {
+      setFieldErrors((prev) => ({ ...prev, [field]: undefined }));
+    }
   };
 
   useEffect(() => {
@@ -2119,52 +2195,17 @@ interface ModuleOption {
   const handleNext = (e: React.FormEvent) => {
     e.preventDefault();
 
-    // Enforce compulsory fields for Step 1
+    if (currentStep === 1 && isSetupCompleted) {
+      nextStep();
+      return;
+    }
+
+    // Enforce compulsory & format validations for Step 1
     if (currentStep === 1) {
-      const compulsoryCheck: { key: keyof typeof formData; label: string }[] = [
-        { key: "first_name", label: "First Name" },
-        { key: "surname", label: "Surname" },
-        { key: "father_name", label: "Father's Name" },
-        { key: "mother_name", label: "Mother's Name" },
-        { key: "dob", label: "Date of Birth" },
-        { key: "category", label: "Category" },
-        { key: "phone_student", label: "Student Phone" },
-        { key: "phone_father", label: "Father's Phone" },
-        { key: "email", label: "Student Email" },
-        { key: "email_parent", label: "Parent Email" },
-        { key: "street", label: "Street Address" },
-        { key: "city", label: "City" },
-        { key: "state", label: "State" },
-        { key: "pincode", label: "Pincode" },
-        { key: "country", label: "Country" },
-        { key: "qualification", label: "Current Qualification" },
-        { key: "tenth_board", label: "10th Board" },
-        { key: "tenth_medium", label: "10th Medium" },
-        { key: "tenth_school", label: "10th School Name" },
-        { key: "tenth_coaching", label: "10th Coaching Institute" },
-        { key: "tenth_percentage", label: "10th Percentage" },
-        { key: "tenth_percentile", label: "10th Percentile" },
-        { key: "twelfth_board", label: "12th Board" },
-        { key: "twelfth_medium", label: "12th Medium" },
-        { key: "twelfth_school", label: "12th School Name" },
-        { key: "twelfth_coaching", label: "12th Coaching Institute" },
-        { key: "reference", label: "How did you hear about us?" },
-        { key: "inquiry_date", label: "Inquiry Date" },
-        // { key: "location", label: "Location" },
-        // { key: "branch", label: "Branch" },
-      ];
-
-      for (const field of compulsoryCheck) {
-        const val = formData[field.key];
-        if (val === undefined || val === null || String(val).trim() === "") {
-          toast.error(`Compulsory field missing: ${field.label}`);
-          return;
-        }
-      }
-
-      if (formData.reference === "other" && !formData.reference_name.trim()) {
-        toast.error("Please specify how you heard about us");
-        return;
+      const todayStr = new Date().toISOString().split("T")[0];
+      let dobErr = validateRequired(formData.dob, "Date of Birth");
+      if (!dobErr && formData.dob > todayStr) {
+        dobErr = "Date of Birth cannot be in the future.";
       }
 
       // Ensure Student Phone, Father Phone, and Mother Phone are distinct
@@ -2172,38 +2213,111 @@ interface ModuleOption {
       const cleanFather = (formData.phone_father || "").trim().replace(/\D/g, "");
       const cleanMother = (formData.phone_student_2 || "").trim().replace(/\D/g, "");
 
-      if (cleanStudent && cleanFather && cleanStudent.slice(-10) === cleanFather.slice(-10)) {
-        toast.error("Father's phone number cannot be the same as Student's phone number.");
-        return;
+      let fatherPhoneErr = validatePhone(formData.phone_father, true, "Father's Phone");
+      if (!fatherPhoneErr && cleanStudent && cleanFather && cleanStudent.slice(-10) === cleanFather.slice(-10)) {
+        fatherPhoneErr = "Father's phone number cannot be the same as Student's phone number.";
       }
-      if (cleanStudent && cleanMother && cleanStudent.slice(-10) === cleanMother.slice(-10)) {
-        toast.error("Mother's phone number cannot be the same as Student's phone number.");
-        return;
-      }
-      if (cleanFather && cleanMother && cleanFather.slice(-10) === cleanMother.slice(-10)) {
-        toast.error("Father's phone number and Mother's phone number cannot be the same.");
-        return;
-      }
-    }
 
-    if (currentStep === 1 && isSetupCompleted) {
-      nextStep();
-      return;
+      let motherPhoneErr = validatePhone(formData.phone_student_2, false, "Mother's Phone");
+      if (!motherPhoneErr && cleanStudent && cleanMother && cleanStudent.slice(-10) === cleanMother.slice(-10)) {
+        motherPhoneErr = "Mother's phone number cannot be the same as Student's phone number.";
+      } else if (!motherPhoneErr && cleanFather && cleanMother && cleanFather.slice(-10) === cleanMother.slice(-10)) {
+        motherPhoneErr = "Father's phone number and Mother's phone number cannot be the same.";
+      }
+
+      const errors = cleanErrors({
+        first_name: validateRequired(formData.first_name, "First Name"),
+        surname: validateRequired(formData.surname, "Surname"),
+        father_name: validateRequired(formData.father_name, "Father's Name"),
+        mother_name: validateRequired(formData.mother_name, "Mother's Name"),
+        dob: dobErr,
+        category: validateRequired(formData.category, "Category"),
+        phone_student: validatePhone(formData.phone_student, true, "Student Phone"),
+        phone_father: fatherPhoneErr,
+        phone_student_2: motherPhoneErr,
+        email: validateEmail(formData.email, true, "Student Email"),
+        email_parent: validateEmail(formData.email_parent, true, "Parent Email"),
+        street: validateRequired(formData.street, "Street Address"),
+        city: validateRequired(formData.city, "City"),
+        state: validateRequired(formData.state, "State"),
+        pincode: validatePincode(formData.pincode, true),
+        country: validateRequired(formData.country, "Country"),
+        qualification: validateRequired(formData.qualification, "Current Qualification"),
+        tenth_board: validateRequired(formData.tenth_board, "10th Board"),
+        tenth_medium: validateRequired(formData.tenth_medium, "10th Medium"),
+        tenth_school: validateRequired(formData.tenth_school, "10th School Name"),
+        tenth_coaching: validateRequired(formData.tenth_coaching, "10th Coaching Institute"),
+        tenth_percentage: validatePercentage(formData.tenth_percentage, true, "10th Percentage"),
+        tenth_percentile: validatePercentage(formData.tenth_percentile, true, "10th Percentile"),
+        twelfth_board: validateRequired(formData.twelfth_board, "12th Board"),
+        twelfth_medium: validateRequired(formData.twelfth_medium, "12th Medium"),
+        twelfth_school: validateRequired(formData.twelfth_school, "12th School Name"),
+        twelfth_coaching: validateRequired(formData.twelfth_coaching, "12th Coaching Institute"),
+        twelfth_percentage: validatePercentage(formData.twelfth_percentage, false, "12th Percentage"),
+        twelfth_percentile: validatePercentage(formData.twelfth_percentile, false, "12th Percentile"),
+        reference: validateRequired(formData.reference, "How did you hear about us?"),
+        reference_name:
+          formData.reference === "other"
+            ? validateRequired(formData.reference_name, "Reference details")
+            : undefined,
+        inquiry_date: validateRequired(formData.inquiry_date, "Inquiry Date"),
+      });
+
+      if (hasErrors(errors)) {
+        setFieldErrors(errors);
+        toast.error(firstError(errors) || "Please fix the highlighted fields.");
+        return;
+      }
+      setFieldErrors({});
     }
 
     if (currentStep === 2 && isStep2Completed && !isPaymentBounced) {
       nextStep();
       return;
     }
-    if (
-      currentStep === 2 &&
-      isPaymentBounced &&
-      formData.payment_mode !== "cash" &&
-      formData.payment_mode !== "online"
-    ) {
-      toast.error("Your previous payment bounced. Please select Cash or Online Payment to make a new payment.");
+    if (currentStep === 2) {
+      const needsMode = formData.payment_type === "token" || formData.payment_type === "full_payment";
+      let modeErr = needsMode ? validateRequired(formData.payment_mode, "Payment Mode") : undefined;
+      if (
+        isPaymentBounced &&
+        formData.payment_mode !== "cash" &&
+        formData.payment_mode !== "online"
+      ) {
+        modeErr = "Your previous payment bounced. Please select Cash or Online Payment to make a new payment.";
+      }
+
+      const step2Errors = cleanErrors({
+        qualification: validateRequired(formData.qualification, "Current Qualification"),
+        course: validateRequired(formData.course, "Course"),
+        attempt_year: validateRequired(formData.attempt_year, "Attempt Year"),
+        payment_type: validateRequired(formData.payment_type, "Payment Type"),
+        payment_mode: modeErr,
+        icsi_fees_payment: validateRequired(formData.icsi_fees_payment, "ICSI Fees Payment"),
+      });
+      if (hasErrors(step2Errors)) {
+        setFieldErrors(step2Errors);
+        toast.error(firstError(step2Errors) || "Please fix the highlighted fields.");
+        return;
+      }
+      setFieldErrors({});
+    }
+
+    if (currentStep === 3 && paymentAmount) {
+      const amtErr = validatePositiveNumber(paymentAmount, false, "Payment amount");
+      if (amtErr) {
+        setFieldErrors((prev) => ({ ...prev, paymentAmount: amtErr }));
+        toast.error(amtErr);
+        return;
+      }
+    }
+
+    if (currentStep === 4 && !formData.consent) {
+      const msg = "Please accept the consent to proceed.";
+      setFieldErrors((prev) => ({ ...prev, consent: msg }));
+      toast.error(msg);
       return;
     }
+
     submitData(currentStep);
   };
 
@@ -2826,6 +2940,7 @@ interface ModuleOption {
               ) : entryMode === "resume" ? (
                 /* Resume Incomplete Admission Form View */
                 <form
+                  noValidate
                   onSubmit={(e) => {
                     e.preventDefault();
                     loadAdmissionById(inputAdmissionId);
@@ -2841,15 +2956,20 @@ interface ModuleOption {
                         id="resume_admission_id"
                         type="text"
                         required
+                        maxLength={50}
                         placeholder="e.g. 1042"
                         value={inputAdmissionId}
-                        onChange={(e) => setInputAdmissionId(e.target.value)}
+                        onChange={(e) => {
+                          setInputAdmissionId(e.target.value);
+                          if (resumeError) setResumeError(undefined);
+                        }}
                         disabled={loadingExisting}
-                        className="h-11 pl-9 text-sm font-semibold uppercase"
+                        className={errorInputClass(Boolean(resumeError), "h-11 pl-9 text-sm font-semibold uppercase")}
                         autoFocus
                       />
                       <Search className="w-4 h-4 text-gray-400 absolute left-3 top-3.5 pointer-events-none" />
                     </div>
+                    <FieldError message={resumeError} />
                   </div>
 
                   <DialogFooter className="flex flex-col-reverse sm:flex-row sm:justify-between items-center gap-2 pt-3">
@@ -2876,7 +2996,7 @@ interface ModuleOption {
                       </Button>
                       <Button
                         type="submit"
-                        disabled={loadingExisting || !inputAdmissionId.trim()}
+                        disabled={loadingExisting}
                         className="h-10 px-5 text-xs font-semibold text-black"
                         style={{ background: T.primary }}
                       >
@@ -2895,6 +3015,7 @@ interface ModuleOption {
               ) : (
                 /* Auto-Fetch from Inquiry / Phone Form View */
                 <form
+                  noValidate
                   onSubmit={(e) => {
                     e.preventDefault();
                     handleAutoFetch(autoFetchQuery);
@@ -2910,15 +3031,20 @@ interface ModuleOption {
                         id="autofetch_query_input"
                         type="text"
                         required
+                        maxLength={50}
                         placeholder="e.g. 9954563258 or Inquiry ID"
                         value={autoFetchQuery}
-                        onChange={(e) => setAutoFetchQuery(e.target.value)}
+                        onChange={(e) => {
+                          setAutoFetchQuery(e.target.value);
+                          if (autoFetchError) setAutoFetchError(undefined);
+                        }}
                         disabled={autoFetchLoading}
-                        className="h-11 pl-9 text-sm font-semibold uppercase"
+                        className={errorInputClass(Boolean(autoFetchError), "h-11 pl-9 text-sm font-semibold uppercase")}
                         autoFocus
                       />
                       <Search className="w-4 h-4 text-gray-400 absolute left-3 top-3.5 pointer-events-none" />
                     </div>
+                    <FieldError message={autoFetchError} />
                     <p className="text-[11px] text-gray-500">
                       We will search our database and automatically fill your personal, contact, address, and academic background details in capital.
                     </p>
@@ -2948,7 +3074,7 @@ interface ModuleOption {
                       </Button>
                       <Button
                         type="submit"
-                        disabled={autoFetchLoading || !autoFetchQuery.trim()}
+                        disabled={autoFetchLoading}
                         className="h-10 px-5 text-xs font-semibold text-black"
                         style={{ background: T.primary }}
                       >
@@ -3396,7 +3522,7 @@ interface ModuleOption {
                     </div>
                   )}
 
-                  {razorpayPaymentLink && (
+                  {razorpayPaymentLink && ( 
                     <div className="pt-2 no-print">
                       <a
                         href={razorpayPaymentLink}
@@ -3472,7 +3598,7 @@ interface ModuleOption {
             </div>
           </div>
         ) : (
-          <form onSubmit={handleNext} className="space-y-5 sm:space-y-6">
+          <form onSubmit={handleNext} noValidate className="space-y-5 sm:space-y-6">
           {/* ════════════════════════════════════════════════════════ */}
           {/*  STEP 1: PERSONAL INFO                                 */}
           {/* ════════════════════════════════════════════════════════ */}
@@ -3502,13 +3628,15 @@ interface ModuleOption {
                 </Label>
                 <Input
                   required
+                  maxLength={100}
                   value={formData.first_name}
                   onChange={(e) => handleChange("first_name", e.target.value)}
                   disabled={isFieldLocked("first_name")}
-                  className="h-10 sm:h-11 text-sm uppercase"
+                  className={errorInputClass(Boolean(fieldErrors.first_name), "h-10 sm:h-11 text-sm uppercase")}
                   style={{ textTransform: "uppercase" }}
                   placeholder="E.G. TULSI"
                 />
+                <FieldError message={fieldErrors.first_name} />
               </div>
               <div className="space-y-1.5">
                 <Label className="text-xs sm:text-sm font-medium" style={{ color: T.text }}>
@@ -3516,13 +3644,15 @@ interface ModuleOption {
                 </Label>
                 <Input
                   required
+                  maxLength={100}
                   value={formData.surname}
                   onChange={(e) => handleChange("surname", e.target.value)}
                   disabled={isFieldLocked("surname")}
-                  className="h-10 sm:h-11 text-sm uppercase"
+                  className={errorInputClass(Boolean(fieldErrors.surname), "h-10 sm:h-11 text-sm uppercase")}
                   style={{ textTransform: "uppercase" }}
                   placeholder="E.G. KERAI"
                 />
+                <FieldError message={fieldErrors.surname} />
               </div>
               <div className="space-y-1.5">
                 <Label className="text-xs sm:text-sm font-medium" style={{ color: T.text }}>
@@ -3530,13 +3660,15 @@ interface ModuleOption {
                 </Label>
                 <Input
                   required
+                  maxLength={100}
                   value={formData.father_name}
                   onChange={(e) => handleChange("father_name", e.target.value)}
                   disabled={isFieldLocked("father_name")}
-                  className="h-10 sm:h-11 text-sm uppercase"
+                  className={errorInputClass(Boolean(fieldErrors.father_name), "h-10 sm:h-11 text-sm uppercase")}
                   style={{ textTransform: "uppercase" }}
                   placeholder="E.G. HARJI"
                 />
+                <FieldError message={fieldErrors.father_name} />
               </div>
               <div className="space-y-1.5">
                 <Label className="text-xs sm:text-sm font-medium" style={{ color: T.text }}>
@@ -3544,13 +3676,15 @@ interface ModuleOption {
                 </Label>
                 <Input
                   required
+                  maxLength={100}
                   value={formData.mother_name}
                   onChange={(e) => handleChange("mother_name", e.target.value)}
                   disabled={isFieldLocked("mother_name")}
-                  className="h-10 sm:h-11 text-sm uppercase"
+                  className={errorInputClass(Boolean(fieldErrors.mother_name), "h-10 sm:h-11 text-sm uppercase")}
                   style={{ textTransform: "uppercase" }}
                   placeholder="E.G. JASHUBEN"
                 />
+                <FieldError message={fieldErrors.mother_name} />
               </div>
               <div className="space-y-1.5">
                 <Label className="text-xs sm:text-sm font-medium" style={{ color: T.text }}>
@@ -3559,11 +3693,13 @@ interface ModuleOption {
                 <Input
                   required
                   type="date"
+                  max={new Date().toISOString().split("T")[0]}
                   value={formData.dob}
                   onChange={(e) => handleChange("dob", e.target.value)}
                   disabled={isFieldLocked("dob")}
-                  className="h-10 sm:h-11 text-sm uppercase"
+                  className={errorInputClass(Boolean(fieldErrors.dob), "h-10 sm:h-11 text-sm uppercase")}
                 />
+                <FieldError message={fieldErrors.dob} />
               </div>
               <div className="space-y-1.5">
                 <Label className="text-xs sm:text-sm font-medium" style={{ color: T.text }}>
@@ -3609,12 +3745,15 @@ interface ModuleOption {
                   <Input
                     required
                     type="tel"
+                    inputMode="numeric"
+                    maxLength={10}
                     value={formData.phone_student}
                     onChange={(e) => handleChange("phone_student", e.target.value)}
                     disabled={isFieldLocked("phone_student")}
-                    className="h-10 sm:h-11 text-sm uppercase"
+                    className={errorInputClass(Boolean(fieldErrors.phone_student), "h-10 sm:h-11 text-sm uppercase")}
                     placeholder="E.G. 9954563258"
                   />
+                  <FieldError message={fieldErrors.phone_student} />
                 </div>
                 <div className="space-y-1.5">
                   <Label className="text-xs sm:text-sm font-medium" style={{ color: T.text }}>
@@ -3623,12 +3762,15 @@ interface ModuleOption {
                   <Input
                     required
                     type="tel"
+                    inputMode="numeric"
+                    maxLength={10}
                     value={formData.phone_father}
                     onChange={(e) => handleChange("phone_father", e.target.value)}
                     disabled={isFieldLocked("phone_father")}
-                    className="h-10 sm:h-11 text-sm uppercase"
+                    className={errorInputClass(Boolean(fieldErrors.phone_father), "h-10 sm:h-11 text-sm uppercase")}
                     placeholder="E.G. 9978221566"
                   />
+                  <FieldError message={fieldErrors.phone_father} />
                 </div>
                 <div className="space-y-1.5">
                   <Label className="text-xs sm:text-sm font-medium" style={{ color: T.text }}>
@@ -3636,12 +3778,15 @@ interface ModuleOption {
                   </Label>
                   <Input
                     type="tel"
+                    inputMode="numeric"
+                    maxLength={10}
                     value={formData.phone_student_2}
                     onChange={(e) => handleChange("phone_student_2", e.target.value)}
                     disabled={isFieldLocked("phone_student_2")}
-                    className="h-10 sm:h-11 text-sm uppercase"
+                    className={errorInputClass(Boolean(fieldErrors.phone_student_2), "h-10 sm:h-11 text-sm uppercase")}
                     placeholder="E.G. 9825012345"
                   />
+                  <FieldError message={fieldErrors.phone_student_2} />
                 </div>
                 <div className="space-y-1.5">
                   <Label className="text-xs sm:text-sm font-medium" style={{ color: T.text }}>
@@ -3650,12 +3795,14 @@ interface ModuleOption {
                   <Input
                     required
                     type="email"
+                    maxLength={150}
                     value={formData.email}
                     onChange={(e) => handleChange("email", e.target.value)}
                     disabled={isFieldLocked("email")}
-                    className="h-10 sm:h-11 text-sm lowercase"
+                    className={errorInputClass(Boolean(fieldErrors.email), "h-10 sm:h-11 text-sm lowercase")}
                     placeholder="e.g. tulsi@gmail.com"
                   />
+                  <FieldError message={fieldErrors.email} />
                 </div>
                 <div className="space-y-1.5">
                   <Label className="text-xs sm:text-sm font-medium" style={{ color: T.text }}>
@@ -3664,12 +3811,14 @@ interface ModuleOption {
                   <Input
                     required
                     type="email"
+                    maxLength={150}
                     value={formData.email_parent}
                     onChange={(e) => handleChange("email_parent", e.target.value)}
                     disabled={isFieldLocked("email_parent")}
-                    className="h-10 sm:h-11 text-sm lowercase"
+                    className={errorInputClass(Boolean(fieldErrors.email_parent), "h-10 sm:h-11 text-sm lowercase")}
                     placeholder="e.g. parent@gmail.com"
                   />
+                  <FieldError message={fieldErrors.email_parent} />
                 </div>
               </div>
             </div>
@@ -3685,13 +3834,15 @@ interface ModuleOption {
                 </Label>
                 <Input
                   required
+                  maxLength={250}
                   value={formData.street}
                   onChange={(e) => handleChange("street", e.target.value)}
                   disabled={isFieldLocked("street")}
-                  className="h-10 sm:h-11 text-sm uppercase"
+                  className={errorInputClass(Boolean(fieldErrors.street), "h-10 sm:h-11 text-sm uppercase")}
                   style={{ textTransform: "uppercase" }}
                   placeholder="E.G. 45, MAIN ROAD"
                 />
+                <FieldError message={fieldErrors.street} />
               </div>
               <div className="space-y-1.5">
                 <Label className="text-xs sm:text-sm font-medium" style={{ color: T.text }}>
@@ -3699,13 +3850,15 @@ interface ModuleOption {
                 </Label>
                 <Input
                   required
+                  maxLength={100}
                   value={formData.city}
                   onChange={(e) => handleChange("city", e.target.value)}
                   disabled={isFieldLocked("city")}
-                  className="h-10 sm:h-11 text-sm uppercase"
+                  className={errorInputClass(Boolean(fieldErrors.city), "h-10 sm:h-11 text-sm uppercase")}
                   style={{ textTransform: "uppercase" }}
                   placeholder="E.G. BHUJ"
                 />
+                <FieldError message={fieldErrors.city} />
               </div>
               <div className="space-y-1.5">
                 <Label className="text-xs sm:text-sm font-medium" style={{ color: T.text }}>
@@ -3713,13 +3866,15 @@ interface ModuleOption {
                 </Label>
                 <Input
                   required
+                  maxLength={100}
                   value={formData.state}
                   onChange={(e) => handleChange("state", e.target.value)}
                   disabled={isFieldLocked("state")}
-                  className="h-10 sm:h-11 text-sm uppercase"
+                  className={errorInputClass(Boolean(fieldErrors.state), "h-10 sm:h-11 text-sm uppercase")}
                   style={{ textTransform: "uppercase" }}
                   placeholder="E.G. KUTCH"
                 />
+                <FieldError message={fieldErrors.state} />
               </div>
               <div className="space-y-1.5">
                 <Label className="text-xs sm:text-sm font-medium" style={{ color: T.text }}>
@@ -3727,13 +3882,17 @@ interface ModuleOption {
                 </Label>
                 <Input
                   required
+                  type="text"
+                  inputMode="numeric"
+                  maxLength={6}
                   value={formData.pincode}
                   onChange={(e) => handleChange("pincode", e.target.value)}
                   disabled={isFieldLocked("pincode")}
-                  className="h-10 sm:h-11 text-sm uppercase"
+                  className={errorInputClass(Boolean(fieldErrors.pincode), "h-10 sm:h-11 text-sm uppercase")}
                   style={{ textTransform: "uppercase" }}
                   placeholder="E.G. 370001"
                 />
+                <FieldError message={fieldErrors.pincode} />
               </div>
               <div className="space-y-1.5">
                 <Label className="text-xs sm:text-sm font-medium" style={{ color: T.text }}>
@@ -3741,13 +3900,15 @@ interface ModuleOption {
                 </Label>
                 <Input
                   required
+                  maxLength={100}
                   value={formData.country}
                   onChange={(e) => handleChange("country", e.target.value)}
                   disabled={isFieldLocked("country")}
-                  className="h-10 sm:h-11 text-sm uppercase"
+                  className={errorInputClass(Boolean(fieldErrors.country), "h-10 sm:h-11 text-sm uppercase")}
                   style={{ textTransform: "uppercase" }}
                   placeholder="E.G. INDIA"
                 />
+                <FieldError message={fieldErrors.country} />
               </div>
             </div>
           </SectionCard>
@@ -3808,13 +3969,15 @@ interface ModuleOption {
                     </Label>
                     <Input
                       required
+                      maxLength={150}
                       value={formData.tenth_school}
                       onChange={(e) => handleChange("tenth_school", e.target.value)}
                       disabled={isFieldLocked("tenth_school")}
-                      className="h-10 sm:h-11 text-sm bg-white uppercase"
+                      className={errorInputClass(Boolean(fieldErrors.tenth_school), "h-10 sm:h-11 text-sm bg-white uppercase")}
                       style={{ textTransform: "uppercase" }}
                       placeholder="SCHOOL NAME"
                     />
+                    <FieldError message={fieldErrors.tenth_school} />
                   </div>
                   <div className="space-y-1.5">
                     <Label className="text-xs sm:text-sm font-medium" style={{ color: T.text }}>
@@ -3822,13 +3985,15 @@ interface ModuleOption {
                     </Label>
                     <Input
                       required
+                      maxLength={150}
                       value={formData.tenth_coaching}
                       onChange={(e) => handleChange("tenth_coaching", e.target.value)}
                       disabled={isFieldLocked("tenth_coaching")}
-                      className="h-10 sm:h-11 text-sm bg-white uppercase"
+                      className={errorInputClass(Boolean(fieldErrors.tenth_coaching), "h-10 sm:h-11 text-sm bg-white uppercase")}
                       style={{ textTransform: "uppercase" }}
                       placeholder="COACHING NAME"
                     />
+                    <FieldError message={fieldErrors.tenth_coaching} />
                   </div>
                   <div className="space-y-1.5">
                     <Label className="text-xs sm:text-sm font-medium" style={{ color: T.text }}>
@@ -3836,14 +4001,16 @@ interface ModuleOption {
                     </Label>
                     <Input
                       required
-                      type="number" min="0" max="100"
-                      step="0.01"
+                      type="text"
+                      inputMode="decimal"
+                      maxLength={6}
                       value={formData.tenth_percentage}
                       onChange={(e) => handleChange("tenth_percentage", e.target.value)}
                       disabled={isFieldLocked("tenth_percentage")}
-                      className="h-10 sm:h-11 text-sm bg-white uppercase"
+                      className={errorInputClass(Boolean(fieldErrors.tenth_percentage), "h-10 sm:h-11 text-sm bg-white uppercase")}
                       placeholder="E.G. 86.16"
                     />
+                    <FieldError message={fieldErrors.tenth_percentage} />
                   </div>
                   <div className="space-y-1.5">
                     <Label className="text-xs sm:text-sm font-medium" style={{ color: T.text }}>
@@ -3851,14 +4018,16 @@ interface ModuleOption {
                     </Label>
                     <Input
                       required
-                      type="number" min="0" max="100"
-                      step="0.01"
+                      type="text"
+                      inputMode="decimal"
+                      maxLength={6}
                       value={formData.tenth_percentile}
                       onChange={(e) => handleChange("tenth_percentile", e.target.value)}
                       disabled={isFieldLocked("tenth_percentile")}
-                      className="h-10 sm:h-11 text-sm bg-white uppercase"
+                      className={errorInputClass(Boolean(fieldErrors.tenth_percentile), "h-10 sm:h-11 text-sm bg-white uppercase")}
                       placeholder="E.G. 95.42"
                     />
+                    <FieldError message={fieldErrors.tenth_percentile} />
                   </div>
                 </div>
               </div>
@@ -3915,13 +4084,15 @@ interface ModuleOption {
                     </Label>
                     <Input
                       required
+                      maxLength={150}
                       value={formData.twelfth_school}
                       onChange={(e) => handleChange("twelfth_school", e.target.value)}
                       disabled={isFieldLocked("twelfth_school")}
-                      className="h-10 sm:h-11 text-sm bg-white uppercase"
+                      className={errorInputClass(Boolean(fieldErrors.twelfth_school), "h-10 sm:h-11 text-sm bg-white uppercase")}
                       style={{ textTransform: "uppercase" }}
                       placeholder="SCHOOL NAME"
                     />
+                    <FieldError message={fieldErrors.twelfth_school} />
                   </div>
                   <div className="space-y-1.5">
                     <Label className="text-xs sm:text-sm font-medium" style={{ color: T.text }}>
@@ -3929,41 +4100,47 @@ interface ModuleOption {
                     </Label>
                     <Input
                       required
+                      maxLength={150}
                       value={formData.twelfth_coaching}
                       onChange={(e) => handleChange("twelfth_coaching", e.target.value)}
                       disabled={isFieldLocked("twelfth_coaching")}
-                      className="h-10 sm:h-11 text-sm bg-white uppercase"
+                      className={errorInputClass(Boolean(fieldErrors.twelfth_coaching), "h-10 sm:h-11 text-sm bg-white uppercase")}
                       style={{ textTransform: "uppercase" }}
                       placeholder="COACHING NAME"
                     />
+                    <FieldError message={fieldErrors.twelfth_coaching} />
                   </div>
                   <div className="space-y-1.5">
                     <Label className="text-xs sm:text-sm font-medium" style={{ color: T.text }}>
                       Percentage (%)
                     </Label>
                     <Input
-                      type="number" min="0" max="100"
-                      step="0.01"
+                      type="text"
+                      inputMode="decimal"
+                      maxLength={6}
                       value={formData.twelfth_percentage}
                       onChange={(e) => handleChange("twelfth_percentage", e.target.value)}
                       disabled={isFieldLocked("twelfth_percentage")}
-                      className="h-10 sm:h-11 text-sm bg-white uppercase"
+                      className={errorInputClass(Boolean(fieldErrors.twelfth_percentage), "h-10 sm:h-11 text-sm bg-white uppercase")}
                       placeholder="E.G. 80.16"
                     />
+                    <FieldError message={fieldErrors.twelfth_percentage} />
                   </div>
                   <div className="space-y-1.5">
                     <Label className="text-xs sm:text-sm font-medium" style={{ color: T.text }}>
                       Percentile
                     </Label>
                     <Input
-                      type="number" min="0" max="100"
-                      step="0.01"
+                      type="text"
+                      inputMode="decimal"
+                      maxLength={6}
                       value={formData.twelfth_percentile}
                       onChange={(e) => handleChange("twelfth_percentile", e.target.value)}
                       disabled={isFieldLocked("twelfth_percentile")}
-                      className="h-10 sm:h-11 text-sm bg-white uppercase"
+                      className={errorInputClass(Boolean(fieldErrors.twelfth_percentile), "h-10 sm:h-11 text-sm bg-white uppercase")}
                       placeholder="E.G. 95.42"
                     />
+                    <FieldError message={fieldErrors.twelfth_percentile} />
                   </div>
                 </div>
               </div>
@@ -4005,13 +4182,15 @@ interface ModuleOption {
                   </Label>
                   <Input
                     required
+                    maxLength={150}
                     value={formData.reference_name}
                     onChange={(e) => handleChange("reference_name", e.target.value)}
                     disabled={isFieldLocked("reference_name")}
-                    className="h-10 sm:h-11 text-sm bg-white uppercase"
+                    className={errorInputClass(Boolean(fieldErrors.reference_name), "h-10 sm:h-11 text-sm bg-white uppercase")}
                     style={{ textTransform: "uppercase" }}
                     placeholder="E.G. FROM A FRIEND"
                   />
+                  <FieldError message={fieldErrors.reference_name} />
                 </div>
               )}
 
@@ -4025,8 +4204,9 @@ interface ModuleOption {
                   value={formData.inquiry_date}
                   onChange={(e) => handleChange("inquiry_date", e.target.value)}
                   disabled={isFieldLocked("inquiry_date")}
-                  className="h-10 sm:h-11 text-sm uppercase"
+                  className={errorInputClass(Boolean(fieldErrors.inquiry_date), "h-10 sm:h-11 text-sm uppercase")}
                 />
+                <FieldError message={fieldErrors.inquiry_date} />
               </div>
             </div>
           </SectionCard>
@@ -4243,7 +4423,7 @@ interface ModuleOption {
                     onValueChange={(val) => handleChange("payment_mode", val)}
                     disabled={(isFieldLocked("payment_mode") || isStep2Completed) && !isPaymentBounced}
                   >
-                    <SelectTrigger className="h-10 sm:h-11 text-sm">
+                    <SelectTrigger className={errorInputClass(Boolean(fieldErrors.payment_mode), "h-10 sm:h-11 text-sm")}>
                       <SelectValue
                         placeholder={
                           isPaymentBounced
@@ -4258,7 +4438,8 @@ interface ModuleOption {
                       <SelectItem value="online">Online Payment</SelectItem>
                     </SelectContent>
                   </Select>
-                  {isPaymentBounced && (
+                  <FieldError message={fieldErrors.payment_mode} />
+                  {isPaymentBounced && !fieldErrors.payment_mode && (
                     <p className="text-[11px] font-medium text-red-600">
                       Payment bounced: choose Cash or Online Payment to proceed.
                     </p>
@@ -4760,65 +4941,73 @@ interface ModuleOption {
                     label="Signature Upload"
                     icon={PenTool}
                     file={docSignature}
-                    onFileChange={setDocSignature}
+                    onFileChange={(f) => handleValidatedFileSelect(setDocSignature, "doc_signature", f)}
                     existingUrl={existingDocs.doc_signature}
                     disabled={Boolean(existingDocs.doc_signature)}
+                    error={fieldErrors.doc_signature}
                   />
                   <FileUploadField
                     label="Your Passport Size Photo Upload"
                     icon={Camera}
                     file={docPhoto}
-                    onFileChange={setDocPhoto}
+                    onFileChange={(f) => handleValidatedFileSelect(setDocPhoto, "doc_photo", f)}
                     existingUrl={existingDocs.doc_photo}
                     disabled={Boolean(existingDocs.doc_photo)}
+                    error={fieldErrors.doc_photo}
                   />
                   <FileUploadField
                     label="Aadhar Card"
                     icon={CreditCard}
                     file={docIdCard}
-                    onFileChange={setDocIdCard}
+                    onFileChange={(f) => handleValidatedFileSelect(setDocIdCard, "doc_id_card", f)}
                     existingUrl={existingDocs.doc_id_card}
                     disabled={Boolean(existingDocs.doc_id_card)}
+                    error={fieldErrors.doc_id_card}
                   />
                   <FileUploadField
                     label="PAN Card"
                     icon={CreditCard}
                     file={docPanCard}
-                    onFileChange={setDocPanCard}
+                    onFileChange={(f) => handleValidatedFileSelect(setDocPanCard, "doc_pan_card", f)}
                     existingUrl={existingDocs.doc_pan_card}
                     disabled={Boolean(existingDocs.doc_pan_card)}
+                    error={fieldErrors.doc_pan_card}
                   />
                   <FileUploadField
                     label="10th Marksheet"
                     icon={Baby}
                     file={docDobCertificate}
-                    onFileChange={setDocDobCertificate}
+                    onFileChange={(f) => handleValidatedFileSelect(setDocDobCertificate, "doc_dob_certificate", f)}
                     existingUrl={existingDocs.doc_dob_certificate}
                     disabled={Boolean(existingDocs.doc_dob_certificate)}
+                    error={fieldErrors.doc_dob_certificate}
                   />
                   <FileUploadField
                     label="12th Receipt / Hall Ticket (if Appearing in 10+2)"
                     icon={FileCheck}
                     file={doc12thReceipt}
-                    onFileChange={setDoc12thReceipt}
+                    onFileChange={(f) => handleValidatedFileSelect(setDoc12thReceipt, "doc_twelfth_receipt", f)}
                     existingUrl={existingDocs.doc_twelfth_receipt}
                     disabled={Boolean(existingDocs.doc_twelfth_receipt)}
+                    error={fieldErrors.doc_twelfth_receipt}
                   />
                   <FileUploadField
                     label="12th Passing Certificate / Marksheet"
                     icon={GraduationCap}
                     file={doc12thMarkSheet}
-                    onFileChange={setDoc12thMarkSheet}
+                    onFileChange={(f) => handleValidatedFileSelect(setDoc12thMarkSheet, "doc_twelfth_marksheet", f)}
                     existingUrl={existingDocs.doc_twelfth_marksheet}
                     disabled={Boolean(existingDocs.doc_twelfth_marksheet)}
+                    error={fieldErrors.doc_twelfth_marksheet}
                   />
                   <FileUploadField
                     label="Category Certificate (if belonging to SC/ST or Physically Handicapped Category)"
                     icon={BadgeCheck}
                     file={docCategoryCertificate}
-                    onFileChange={setDocCategoryCertificate}
+                    onFileChange={(f) => handleValidatedFileSelect(setDocCategoryCertificate, "doc_category_cert", f)}
                     existingUrl={existingDocs.doc_category_cert}
                     disabled={Boolean(existingDocs.doc_category_cert)}
+                    error={fieldErrors.doc_category_cert}
                   />
                 </div>
               </SectionCard>
@@ -4839,9 +5028,10 @@ interface ModuleOption {
               <Checkbox
                 id="consent"
                 checked={Boolean(formData.consent)}
-                onCheckedChange={(checked) =>
-                  setFormData((prev) => ({ ...prev, consent: Boolean(checked) }))
-                }
+                onCheckedChange={(checked) => {
+                  setFormData((prev) => ({ ...prev, consent: Boolean(checked) }));
+                  if (fieldErrors.consent) setFieldErrors((prev) => ({ ...prev, consent: undefined }));
+                }}
                 className="w-5 h-5 mt-0.5 sm:mt-0 flex-shrink-0 cursor-pointer"
               />
               <label
@@ -4854,6 +5044,7 @@ interface ModuleOption {
                 communication.
               </label>
             </div>
+            <FieldError message={fieldErrors.consent} className="mb-4 -mt-4" />
 
             <Button
               type="submit"
@@ -5194,7 +5385,7 @@ interface ModuleOption {
                       </div>
                     </div>
                   )}
-
+                  
                   <div className="grid grid-cols-1 sm:grid-cols-2 gap-4 sm:gap-6">
                     {/* Payment Amount */}
                     <div className="space-y-1.5">
@@ -5264,9 +5455,10 @@ interface ModuleOption {
                         label="Payment Screenshot / Receipt Upload / Proof"
                         icon={Receipt}
                         file={paymentScreenshot}
-                        onFileChange={setPaymentScreenshot}
+                        onFileChange={(f) => handleValidatedFileSelect(setPaymentScreenshot, "payment_screenshot", f)}
                         existingUrl={existingPaymentScreenshot}
                         disabled={Boolean(existingPaymentScreenshot)}
+                        error={fieldErrors.payment_screenshot}
                         actionRight={
                           <button
                             type="button"
@@ -5289,6 +5481,7 @@ interface ModuleOption {
                       </Label>
                       <Textarea
                         rows={3}
+                        maxLength={500}
                         value={paymentNote}
                         onChange={(e) => setPaymentNote(e.target.value)}
                         placeholder="Optional note from student regarding payment (e.g., Paid via PhonePe from Father's account, Cheque deposited at branch, etc.)."

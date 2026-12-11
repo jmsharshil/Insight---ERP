@@ -38,6 +38,16 @@ import { Sheet, SheetContent, SheetHeader, SheetTitle } from "@/components/ui/sh
 import ConfirmDialog from "@/components/common/ConfirmDialog";
 import { Tabs, TabsList, TabsTrigger, TabsContent } from "@/components/ui/tabs";
 import { ROLES } from "@/constants/roles";
+import { FieldError, errorInputClass } from "@/components/common/FieldError";
+import {
+  FieldErrors,
+  sanitizeDigits,
+  validateRequired,
+  validatePositiveNumber,
+  validateNumberRange,
+  hasErrors,
+  firstError,
+} from "@/utils/formValidation";
 
 const formatRoleName = (roleStr?: string): string => {
   if (!roleStr) return "";
@@ -287,6 +297,9 @@ export default function AllocationsTab() {
   const [returnNotes, setReturnNotes] = useState("");
   const [returnOpen, setReturnOpen] = useState(false);
   const [returnLoading, setReturnLoading] = useState(false);
+  const [singleErrors, setSingleErrors] = useState<FieldErrors<"item" | "recipient_id" | "quantity">>({});
+  const [bulkErrors, setBulkErrors] = useState<Record<string, string>>({});
+  const [returnErrors, setReturnErrors] = useState<FieldErrors<"returnQuantity">>({});
 
   // ── Fetch allocations ─────────────────────────────────────────────────────
   const fetchAllocations = () => {
@@ -327,11 +340,26 @@ export default function AllocationsTab() {
 
   // ── Single Issue ──────────────────────────────────────────────────────────
   const handleSingleIssue = () => {
+    const selectedItem = items.find((i) => i.id === singleForm.item);
+    let qtyErr = validatePositiveNumber(singleForm.quantity, true, "Quantity");
+    if (!qtyErr && selectedItem && Number(singleForm.quantity) > selectedItem.total_stock) {
+      qtyErr = `Quantity cannot exceed available stock (${selectedItem.total_stock}).`;
+    }
+    const errors: FieldErrors<"item" | "recipient_id" | "quantity"> = {
+      item: validateRequired(singleForm.item, "Item"),
+      recipient_id: validateRequired(singleForm.recipient_id, "Recipient"),
+      quantity: qtyErr,
+    };
+    if (hasErrors(errors)) {
+      setSingleErrors(errors);
+      toast.error(firstError(errors) || "Please fix validation errors.");
+      return;
+    }
     const body: any = {
       item: singleForm.item,
       quantity: Number(singleForm.quantity),
       status: "issued",
-      ...(singleForm.notes ? { notes: singleForm.notes } : {}),
+      ...(singleForm.notes.trim() ? { notes: singleForm.notes.trim() } : {}),
     };
     if (singleForm.recipient_type === "student") {
       body.student = singleForm.recipient_id;
@@ -363,11 +391,29 @@ export default function AllocationsTab() {
 
   // ── Bulk Issue ────────────────────────────────────────────────────
   const handleBulkIssue = () => {
+    const errors: Record<string, string> = {};
+    const recErr = validateRequired(bulkRecipientId, "Recipient");
+    if (recErr) errors.recipient_id = recErr;
+    bulkLines.forEach((line, idx) => {
+      const itemErr = validateRequired(line.item, `Line ${idx + 1} item`);
+      if (itemErr) errors[`line-${idx}-item`] = itemErr;
+      let qErr = validatePositiveNumber(line.quantity, true, `Line ${idx + 1} quantity`);
+      const selectedItem = items.find((i) => i.id === line.item);
+      if (!qErr && selectedItem && Number(line.quantity) > selectedItem.total_stock) {
+        qErr = `Exceeds available stock (${selectedItem.total_stock}).`;
+      }
+      if (qErr) errors[`line-${idx}-quantity`] = qErr;
+    });
+    if (hasErrors(errors)) {
+      setBulkErrors(errors);
+      toast.error(firstError(errors) || "Please fix validation errors.");
+      return;
+    }
     const body: any = {
       allocations: bulkLines.map((line) => ({
         item: line.item,
         quantity: Number(line.quantity),
-        ...(line.notes ? { notes: line.notes } : {}),
+        ...(line.notes.trim() ? { notes: line.notes.trim() } : {}),
       })),
     };
     if (bulkRecipientType === "student") {
@@ -403,12 +449,23 @@ export default function AllocationsTab() {
   // ── Return Item ───────────────────────────────────────────────────────────
   const handleReturn = () => {
     if (!returnTarget) return;
+    const maxQty = returnTarget.quantity || 1;
+    const errors: FieldErrors<"returnQuantity"> = {
+      returnQuantity:
+        validatePositiveNumber(returnQuantity, true, "Return quantity") ||
+        validateNumberRange(returnQuantity, 1, maxQty, true, "Return quantity"),
+    };
+    if (hasErrors(errors)) {
+      setReturnErrors(errors);
+      toast.error(firstError(errors) || "Please fix validation errors.");
+      return;
+    }
     dispatch({
       type: inventoryActions.RETURN_ALLOCATION,
       method: "POST",
       endPoint: API.INVENTORY.ALLOCATION_RETURN(returnTarget.id),
       body: { 
-        return_notes: returnNotes,
+        return_notes: returnNotes.trim(),
         return_quantity: Number(returnQuantity)
       },
       auth: true,
@@ -428,9 +485,20 @@ export default function AllocationsTab() {
 
   // ── Bulk line helpers ─────────────────────────────────────────────────────
   const addBulkLine = () => setBulkLines((prev) => [...prev, blankBulkLine()]);
-  const removeBulkLine = (idx: number) => setBulkLines((prev) => prev.filter((_, i) => i !== idx));
+  const removeBulkLine = (idx: number) => {
+    setBulkLines((prev) => prev.filter((_, i) => i !== idx));
+    setBulkErrors({});
+  };
   const updateBulkLine = (idx: number, key: keyof BulkAllocLine, value: string) => {
     setBulkLines((prev) => prev.map((l, i) => (i === idx ? { ...l, [key]: value } : l)));
+    const errKey = `line-${idx}-${key}`;
+    if (bulkErrors[errKey]) {
+      setBulkErrors((prev) => {
+        const next = { ...prev };
+        delete next[errKey];
+        return next;
+      });
+    }
   };
 
   const filtered = allocations.filter((a) => {
@@ -487,6 +555,8 @@ export default function AllocationsTab() {
             setSingleForm(blankSingleForm());
             setBulkLines([blankBulkLine()]);
             setBulkRecipientId("");
+            setSingleErrors({});
+            setBulkErrors({});
           }}
           className="h-9 bg-primary hover:bg-primary/90 text-primary-foreground text-sm gap-1.5"
         >
@@ -583,6 +653,7 @@ export default function AllocationsTab() {
                             setReturnTarget(alloc);
                             setReturnNotes("");
                             setReturnQuantity(String(alloc.quantity));
+                            setReturnErrors({});
                             setReturnOpen(true);
                           }}
                           title="Return Item"
@@ -610,7 +681,7 @@ export default function AllocationsTab() {
       </Sheet>
 
       {/* Issue Dialog — single + bulk tabs */}
-      <Dialog open={issueOpen} onOpenChange={(o) => setIssueOpen(o)}>
+      <Dialog open={issueOpen} onOpenChange={(o) => { setIssueOpen(o); if (!o) { setSingleErrors({}); setBulkErrors({}); } }}>
         <DialogContent className="max-w-2xl max-h-[90vh] overflow-y-auto">
           <DialogHeader>
             <DialogTitle>Issue Item(s)</DialogTitle>
@@ -622,7 +693,7 @@ export default function AllocationsTab() {
               variant={issueMode === "single" ? "default" : "outline"}
               size="sm"
               className={`gap-1.5 ${issueMode === "single" ? "bg-primary text-primary-foreground" : ""}`}
-              onClick={() => setIssueMode("single")}
+              onClick={() => { setIssueMode("single"); setSingleErrors({}); setBulkErrors({}); }}
             >
               <Users className="w-3.5 h-3.5" /> Single Issue
             </Button>
@@ -630,7 +701,7 @@ export default function AllocationsTab() {
               variant={issueMode === "bulk" ? "default" : "outline"}
               size="sm"
               className={`gap-1.5 ${issueMode === "bulk" ? "bg-primary text-primary-foreground" : ""}`}
-              onClick={() => setIssueMode("bulk")}
+              onClick={() => { setIssueMode("bulk"); setSingleErrors({}); setBulkErrors({}); }}
             >
               <Layers className="w-3.5 h-3.5" /> Bulk Issue
             </Button>
@@ -643,9 +714,12 @@ export default function AllocationsTab() {
                 <Label className="text-xs mb-1 block">Item *</Label>
                 <Select
                   value={singleForm.item}
-                  onValueChange={(v) => setSingleForm((f) => ({ ...f, item: v }))}
+                  onValueChange={(v) => {
+                    setSingleForm((f) => ({ ...f, item: v }));
+                    if (singleErrors.item || singleErrors.quantity) setSingleErrors((prev) => ({ ...prev, item: undefined, quantity: undefined }));
+                  }}
                 >
-                  <SelectTrigger className="h-9 text-sm">
+                  <SelectTrigger className={errorInputClass(Boolean(singleErrors.item), "h-9 text-sm")}>
                     <SelectValue placeholder="Select item" />
                   </SelectTrigger>
                   <SelectContent>
@@ -656,6 +730,7 @@ export default function AllocationsTab() {
                     ))}
                   </SelectContent>
                 </Select>
+                <FieldError message={singleErrors.item} />
               </div>
 
               <div className="grid grid-cols-2 gap-3">
@@ -663,9 +738,10 @@ export default function AllocationsTab() {
                   <Label className="text-xs mb-1 block">Issue To *</Label>
                   <Select
                     value={singleForm.recipient_type}
-                    onValueChange={(v: "student" | "faculty" | "sales_user") =>
-                      setSingleForm((f) => ({ ...f, recipient_type: v, recipient_id: "" }))
-                    }
+                    onValueChange={(v: "student" | "faculty" | "sales_user") => {
+                      setSingleForm((f) => ({ ...f, recipient_type: v, recipient_id: "" }));
+                      if (singleErrors.recipient_id) setSingleErrors((prev) => ({ ...prev, recipient_id: undefined }));
+                    }}
                   >
                     <SelectTrigger className="h-9 text-sm">
                       <SelectValue />
@@ -683,9 +759,12 @@ export default function AllocationsTab() {
                   </Label>
                   <Select
                     value={singleForm.recipient_id}
-                    onValueChange={(v) => setSingleForm((f) => ({ ...f, recipient_id: v }))}
+                    onValueChange={(v) => {
+                      setSingleForm((f) => ({ ...f, recipient_id: v }));
+                      if (singleErrors.recipient_id) setSingleErrors((prev) => ({ ...prev, recipient_id: undefined }));
+                    }}
                   >
-                    <SelectTrigger className="h-9 text-sm">
+                    <SelectTrigger className={errorInputClass(Boolean(singleErrors.recipient_id), "h-9 text-sm")}>
                       <SelectValue placeholder={`Select recipient`} />
                     </SelectTrigger>
                     <SelectContent>
@@ -701,6 +780,7 @@ export default function AllocationsTab() {
                       ))}
                     </SelectContent>
                   </Select>
+                  <FieldError message={singleErrors.recipient_id} />
                 </div>
               </div>
 
@@ -710,16 +790,21 @@ export default function AllocationsTab() {
                   <Input
                     type="number"
                     value={singleForm.quantity}
-                    onChange={(e) => setSingleForm((f) => ({ ...f, quantity: e.target.value }))}
+                    onChange={(e) => {
+                      setSingleForm((f) => ({ ...f, quantity: sanitizeDigits(e.target.value, 5) }));
+                      if (singleErrors.quantity) setSingleErrors((prev) => ({ ...prev, quantity: undefined }));
+                    }}
                     min="1"
-                    className="h-9 text-sm"
+                    className={errorInputClass(Boolean(singleErrors.quantity), "h-9 text-sm")}
                   />
+                  <FieldError message={singleErrors.quantity} />
                 </div>
               </div>
 
               <div>
                 <Label className="text-xs mb-1 block">Notes</Label>
                 <Textarea
+                  maxLength={500}
                   value={singleForm.notes}
                   onChange={(e) => setSingleForm((f) => ({ ...f, notes: e.target.value }))}
                   rows={2}
@@ -742,6 +827,7 @@ export default function AllocationsTab() {
                     onValueChange={(v: "student" | "faculty" | "sales_user") => {
                       setBulkRecipientType(v);
                       setBulkRecipientId("");
+                      if (bulkErrors.recipient_id) setBulkErrors((prev) => ({ ...prev, recipient_id: "" }));
                     }}
                   >
                     <SelectTrigger className="h-9 text-sm">
@@ -758,8 +844,11 @@ export default function AllocationsTab() {
                   <Label className="text-xs mb-1 block">
                     {bulkRecipientType === "sales_user" ? "Sales Representative" : bulkRecipientType === "student" ? "Student" : "Faculty"} *
                   </Label>
-                  <Select value={bulkRecipientId} onValueChange={setBulkRecipientId}>
-                    <SelectTrigger className="h-9 text-sm">
+                  <Select value={bulkRecipientId} onValueChange={(v) => {
+                    setBulkRecipientId(v);
+                    if (bulkErrors.recipient_id) setBulkErrors((prev) => ({ ...prev, recipient_id: "" }));
+                  }}>
+                    <SelectTrigger className={errorInputClass(Boolean(bulkErrors.recipient_id), "h-9 text-sm")}>
                       <SelectValue placeholder={`Select recipient`} />
                     </SelectTrigger>
                     <SelectContent>
@@ -775,6 +864,7 @@ export default function AllocationsTab() {
                       ))}
                     </SelectContent>
                   </Select>
+                  <FieldError message={bulkErrors.recipient_id} />
                 </div>
               </div>
 
@@ -795,7 +885,7 @@ export default function AllocationsTab() {
                 {bulkLines.map((line, idx) => (
                   <div
                     key={idx}
-                    className="grid grid-cols-12 gap-2 items-end p-2 border border-border rounded-lg"
+                    className="grid grid-cols-12 gap-2 items-start p-2 border border-border rounded-lg"
                   >
                     {/* Item select — 6 cols */}
                     <div className="col-span-6">
@@ -804,7 +894,7 @@ export default function AllocationsTab() {
                         value={line.item}
                         onValueChange={(v) => updateBulkLine(idx, "item", v)}
                       >
-                        <SelectTrigger className="h-8 text-xs">
+                        <SelectTrigger className={errorInputClass(Boolean(bulkErrors[`line-${idx}-item`]), "h-8 text-xs")}>
                           <SelectValue placeholder="Select item" />
                         </SelectTrigger>
                         <SelectContent>
@@ -815,21 +905,25 @@ export default function AllocationsTab() {
                           ))}
                         </SelectContent>
                       </Select>
+                      <FieldError message={bulkErrors[`line-${idx}-item`]} />
                     </div>
                     {/* Qty — 2 cols */}
                     <div className="col-span-2">
                       {idx === 0 && <Label className="text-xs mb-1 block">Qty</Label>}
                       <Input
                         type="number"
+                        min="1"
                         value={line.quantity}
-                        onChange={(e) => updateBulkLine(idx, "quantity", e.target.value)}
-                        className="h-8 text-xs"
+                        onChange={(e) => updateBulkLine(idx, "quantity", sanitizeDigits(e.target.value, 5))}
+                        className={errorInputClass(Boolean(bulkErrors[`line-${idx}-quantity`]), "h-8 text-xs")}
                       />
+                      <FieldError message={bulkErrors[`line-${idx}-quantity`]} />
                     </div>
                     {/* Notes — 3 cols */}
                     <div className="col-span-3">
                       {idx === 0 && <Label className="text-xs mb-1 block">Notes</Label>}
                       <Input
+                        maxLength={300}
                         value={line.notes}
                         onChange={(e) => updateBulkLine(idx, "notes", e.target.value)}
                         placeholder="Optional"
@@ -837,7 +931,7 @@ export default function AllocationsTab() {
                       />
                     </div>
                     {/* Remove — 1 col */}
-                    <div className="col-span-1">
+                    <div className="col-span-1 pt-5">
                       {bulkLines.length > 1 && (
                         <Button
                           variant="ghost"
@@ -865,13 +959,7 @@ export default function AllocationsTab() {
             </Button>
             <Button
               onClick={issueMode === "single" ? handleSingleIssue : handleBulkIssue}
-              disabled={
-                issueLoading ||
-                (issueMode === "single" &&
-                  (!singleForm.item || !singleForm.recipient_id || !singleForm.quantity)) ||
-                (issueMode === "bulk" &&
-                  (!bulkRecipientId || bulkLines.some((l) => !l.item || !l.quantity)))
-              }
+              disabled={issueLoading}
               className="bg-primary hover:bg-primary/90 text-primary-foreground"
             >
               {issueLoading
@@ -893,6 +981,7 @@ export default function AllocationsTab() {
             setReturnTarget(null);
             setReturnNotes("");
             setReturnQuantity("");
+            setReturnErrors({});
           }
         }}
       >
@@ -915,15 +1004,20 @@ export default function AllocationsTab() {
               <Input
                 type="number"
                 value={returnQuantity}
-                onChange={(e) => setReturnQuantity(e.target.value)}
+                onChange={(e) => {
+                  setReturnQuantity(sanitizeDigits(e.target.value, 5));
+                  if (returnErrors.returnQuantity) setReturnErrors({});
+                }}
                 min="1"
                 max={returnTarget?.quantity || 1}
-                className="h-9 text-sm"
+                className={errorInputClass(Boolean(returnErrors.returnQuantity), "h-9 text-sm")}
               />
+              <FieldError message={returnErrors.returnQuantity} />
             </div>
             <div>
               <Label className="text-xs mb-1 block">Return Notes</Label>
               <Textarea
+                maxLength={500}
                 value={returnNotes}
                 onChange={(e) => setReturnNotes(e.target.value)}
                 rows={3}
@@ -946,7 +1040,7 @@ export default function AllocationsTab() {
             </Button>
             <Button
               onClick={handleReturn}
-              disabled={returnLoading || !returnQuantity || Number(returnQuantity) < 1 || Number(returnQuantity) > (returnTarget?.quantity || 1)}
+              disabled={returnLoading}
               className="bg-orange-500 hover:bg-orange-600 text-white"
             >
               {returnLoading ? "Processing…" : "Confirm Return"}

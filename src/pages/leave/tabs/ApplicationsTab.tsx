@@ -39,6 +39,16 @@ import {
 } from "@/components/ui/dialog";
 import { Sheet, SheetContent, SheetHeader, SheetTitle } from "@/components/ui/sheet";
 import ConfirmDialog from "@/components/common/ConfirmDialog";
+import {
+  type FieldErrors,
+  validateRequired,
+  validateDateRange,
+  validateTimeRange,
+  cleanErrors,
+  hasErrors,
+  firstError,
+} from "@/utils/formValidation";
+import { FieldError, errorInputClass } from "@/components/common/FieldError";
 
 const STATUS_BADGE: Record<string, string> = {
   approval_pending: "bg-yellow-100 text-yellow-700",
@@ -298,6 +308,7 @@ export default function ApplicationsTab({
   // ── Apply form ────────────────────────────────────────────────────────────
   const [applyOpen, setApplyOpen] = useState(false);
   const [applyLoading, setApplyLoading] = useState(false);
+  const [applyErrors, setApplyErrors] = useState<FieldErrors>({});
   const [applyForm, setApplyForm] = useState({
     leave_type: isStudentContext ? "casual" : "casual",
     from_date: "",
@@ -318,11 +329,13 @@ export default function ApplicationsTab({
   const [editOpen, setEditOpen] = useState(false);
   const [editTarget, setEditTarget] = useState<LeaveApplication | null>(null);
   const [editLoading, setEditLoading] = useState(false);
+  const [editErrors, setEditErrors] = useState<FieldErrors>({});
 
   // ── Reject dialog ─────────────────────────────────────────────────────────
   const [rejectTarget, setRejectTarget] = useState<LeaveApplication | null>(null);
   const [rejectReason, setRejectReason] = useState("");
   const [rejectLoading, setRejectLoading] = useState(false);
+  const [rejectError, setRejectError] = useState<string | undefined>(undefined);
 
   // ── Confirm dialogs ───────────────────────────────────────────────────────
   const [cancelTarget, setCancelTarget] = useState<LeaveApplication | null>(null);
@@ -360,20 +373,43 @@ export default function ApplicationsTab({
 
   // ── Submit leave — FIXED branch_id ───────────────────────────────────────
   const handleApply = () => {
-    if (applyForm.from_date && applyForm.from_date < today) {
-      toast.error("From Date cannot be in the past.");
-      return;
-    }
-    if (applyForm.to_date && applyForm.from_date && applyForm.to_date < applyForm.from_date) {
-      toast.error("To Date cannot be earlier than From Date.");
-      return;
-    }
-
     const isStudentSubmit =
       isStudentContext ||
       isStudentUser ||
       ["medical", "emergency", "exam", "mobile_usage", "uniform"].includes(applyForm.leave_type) ||
       Boolean(applyForm.student_id);
+
+    const errors = cleanErrors({
+      branch_id: isSuperAdmin && !selectedBranch ? "Please select a branch above." : undefined,
+      student_id:
+        role === "parents" && user?.linked_students && user.linked_students.length > 1
+          ? validateRequired(applyForm.student_id, "Student")
+          : undefined,
+      leave_type: validateRequired(applyForm.leave_type, "Leave type"),
+      from_date:
+        validateRequired(applyForm.from_date, "From date") ||
+        (applyForm.from_date < today ? "From date cannot be in the past." : undefined),
+      to_date:
+        validateRequired(applyForm.to_date, "To date") ||
+        validateDateRange(applyForm.from_date, applyForm.to_date, "From date", "To date"),
+      to_time:
+        isStudentSubmit &&
+        applyForm.from_date &&
+        applyForm.to_date &&
+        applyForm.from_date === applyForm.to_date &&
+        applyForm.from_time &&
+        applyForm.to_time
+          ? validateTimeRange(applyForm.from_time, applyForm.to_time)
+          : undefined,
+      reason: validateRequired(applyForm.reason, "Reason"),
+    });
+
+    if (hasErrors(errors)) {
+      setApplyErrors(errors);
+      toast.error(firstError(errors) || "Please fix the highlighted errors.");
+      return;
+    }
+    setApplyErrors({});
 
     const formData = new FormData();
     formData.append("leave_type", applyForm.leave_type);
@@ -443,14 +479,21 @@ export default function ApplicationsTab({
   // ── Edit ──────────────────────────────────────────────────────────────────
   const handleEdit = () => {
     if (!editTarget) return;
-    if (editTarget.from_date && editTarget.from_date < today) {
-      toast.error("From Date cannot be in the past.");
+    const errors = cleanErrors({
+      from_date:
+        validateRequired(editTarget.from_date, "From date") ||
+        (editTarget.from_date < today ? "From date cannot be in the past." : undefined),
+      to_date:
+        validateRequired(editTarget.to_date, "To date") ||
+        validateDateRange(editTarget.from_date, editTarget.to_date, "From date", "To date"),
+      reason: validateRequired(editTarget.reason, "Reason"),
+    });
+    if (hasErrors(errors)) {
+      setEditErrors(errors);
+      toast.error(firstError(errors) || "Please fix the highlighted errors.");
       return;
     }
-    if (editTarget.to_date && editTarget.from_date && editTarget.to_date < editTarget.from_date) {
-      toast.error("To Date cannot be earlier than From Date.");
-      return;
-    }
+    setEditErrors({});
     const isStudentLeave = isStudentContext || isStudentApplication(editTarget);
     dispatch({
       type: leaveActions.UPDATE_LEAVE,
@@ -521,6 +564,13 @@ export default function ApplicationsTab({
   // ── Reject ────────────────────────────────────────────────────────────────
   const handleReject = () => {
     if (!rejectTarget) return;
+    const reasonErr = validateRequired(rejectReason, "Rejection reason");
+    if (reasonErr) {
+      setRejectError(reasonErr);
+      toast.error(reasonErr);
+      return;
+    }
+    setRejectError(undefined);
     const isStudentLeave = isStudentContext || isStudentApplication(rejectTarget);
     dispatch({
       type: leaveActions.REJECT_LEAVE,
@@ -682,7 +732,7 @@ export default function ApplicationsTab({
         </div>
         {canApply && (
           <Button
-            onClick={() => setApplyOpen(true)}
+            onClick={() => { setApplyErrors({}); setApplyOpen(true); }}
             className="h-9 bg-primary hover:bg-primary/90 text-primary-foreground text-sm gap-1.5"
           >
             <Plus className="w-4 h-4" /> Apply for Leave
@@ -837,7 +887,11 @@ export default function ApplicationsTab({
                               variant="ghost"
                               size="icon"
                               className="w-7 h-7 text-red-500 hover:text-red-600"
-                              onClick={() => setRejectTarget(app)}
+                              onClick={() => {
+                                setRejectTarget(app);
+                                setRejectReason("");
+                                setRejectError(undefined);
+                              }}
                               title="Reject"
                             >
                               <XCircle className="w-4 h-4" />
@@ -851,6 +905,7 @@ export default function ApplicationsTab({
                               className="w-7 h-7"
                               onClick={() => {
                                 setEditTarget(app);
+                                setEditErrors({});
                                 setEditOpen(true);
                               }}
                             >
@@ -917,12 +972,13 @@ export default function ApplicationsTab({
       </Sheet>
 
       {/* Apply Dialog */}
-      <Dialog open={applyOpen} onOpenChange={setApplyOpen}>
+      <Dialog open={applyOpen} onOpenChange={(o) => { setApplyOpen(o); if (!o) setApplyErrors({}); }}>
         <DialogContent className="max-w-lg">
           <DialogHeader>
             <DialogTitle>Apply for Leave</DialogTitle>
           </DialogHeader>
           <div className="space-y-3 py-2">
+            {applyErrors.branch_id && <FieldError message={applyErrors.branch_id} />}
             {isStudentContext || ["medical", "emergency", "exam", "mobile_usage", "uniform"].includes(applyForm.leave_type) ? (
               <div className="space-y-3">
                 {role === "parents" && user?.linked_students && user.linked_students.length > 1 && (
@@ -930,9 +986,12 @@ export default function ApplicationsTab({
                     <Label className="text-xs mb-1 block">Select Student *</Label>
                     <Select
                       value={applyForm.student_id}
-                      onValueChange={(v) => setApplyForm((f) => ({ ...f, student_id: v }))}
+                      onValueChange={(v) => {
+                        setApplyForm((f) => ({ ...f, student_id: v }));
+                        setApplyErrors((err) => ({ ...err, student_id: undefined }));
+                      }}
                     >
-                      <SelectTrigger className="h-9 text-sm">
+                      <SelectTrigger className={errorInputClass(Boolean(applyErrors.student_id), "h-9 text-sm")}>
                         <SelectValue placeholder="Select a student" />
                       </SelectTrigger>
                       <SelectContent>
@@ -943,15 +1002,19 @@ export default function ApplicationsTab({
                         ))}
                       </SelectContent>
                     </Select>
+                    <FieldError message={applyErrors.student_id} />
                   </div>
                 )}
                 <div>
                   <Label className="text-xs mb-1 block">Leave Type *</Label>
                   <Select
                     value={applyForm.leave_type}
-                    onValueChange={(v) => setApplyForm((f) => ({ ...f, leave_type: v }))}
+                    onValueChange={(v) => {
+                      setApplyForm((f) => ({ ...f, leave_type: v }));
+                      setApplyErrors((err) => ({ ...err, leave_type: undefined }));
+                    }}
                   >
-                    <SelectTrigger className="h-9 text-sm">
+                    <SelectTrigger className={errorInputClass(Boolean(applyErrors.leave_type), "h-9 text-sm")}>
                       <SelectValue />
                     </SelectTrigger>
                     <SelectContent>
@@ -962,6 +1025,7 @@ export default function ApplicationsTab({
                       ))}
                     </SelectContent>
                   </Select>
+                  <FieldError message={applyErrors.leave_type} />
                 </div>
               </div>
             ) : (
@@ -969,9 +1033,12 @@ export default function ApplicationsTab({
                 <Label className="text-xs mb-1 block">Leave Type *</Label>
                 <Select
                   value={applyForm.leave_type}
-                  onValueChange={(v) => setApplyForm((f) => ({ ...f, leave_type: v }))}
+                  onValueChange={(v) => {
+                    setApplyForm((f) => ({ ...f, leave_type: v }));
+                    setApplyErrors((err) => ({ ...err, leave_type: undefined }));
+                  }}
                 >
-                  <SelectTrigger className="h-9 text-sm">
+                  <SelectTrigger className={errorInputClass(Boolean(applyErrors.leave_type), "h-9 text-sm")}>
                     <SelectValue />
                   </SelectTrigger>
                   <SelectContent>
@@ -982,6 +1049,7 @@ export default function ApplicationsTab({
                     ))}
                   </SelectContent>
                 </Select>
+                <FieldError message={applyErrors.leave_type} />
               </div>
             )}
             <div className="grid grid-cols-2 gap-3">
@@ -999,9 +1067,11 @@ export default function ApplicationsTab({
                       ...(f.to_date && newFromDate > f.to_date ? { to_date: newFromDate } : {}),
                       ...(newFromDate !== f.to_date && { is_half_day: false }),
                     }));
+                    setApplyErrors((err) => ({ ...err, from_date: undefined, to_date: undefined }));
                   }}
-                  className="h-9 text-sm"
+                  className={errorInputClass(Boolean(applyErrors.from_date), "h-9 text-sm")}
                 />
+                <FieldError message={applyErrors.from_date} />
               </div>
               <div>
                 <Label className="text-xs mb-1 block">To Date *</Label>
@@ -1016,9 +1086,11 @@ export default function ApplicationsTab({
                       to_date: newToDate,
                       ...(newToDate !== f.from_date && { is_half_day: false }),
                     }));
+                    setApplyErrors((err) => ({ ...err, to_date: undefined }));
                   }}
-                  className="h-9 text-sm"
+                  className={errorInputClass(Boolean(applyErrors.to_date), "h-9 text-sm")}
                 />
+                <FieldError message={applyErrors.to_date} />
               </div>
             </div>
             {isStudentContext || ["medical", "emergency", "exam", "mobile_usage", "uniform"].includes(applyForm.leave_type) ? (
@@ -1032,9 +1104,10 @@ export default function ApplicationsTab({
                         <Input
                           type="time"
                           value={applyForm.from_time}
-                          onChange={(e) =>
-                            setApplyForm((f) => ({ ...f, from_time: e.target.value }))
-                          }
+                          onChange={(e) => {
+                            setApplyForm((f) => ({ ...f, from_time: e.target.value }));
+                            setApplyErrors((err) => ({ ...err, to_time: undefined }));
+                          }}
                           className="h-9 text-sm"
                         />
                       </div>
@@ -1043,9 +1116,13 @@ export default function ApplicationsTab({
                         <Input
                           type="time"
                           value={applyForm.to_time}
-                          onChange={(e) => setApplyForm((f) => ({ ...f, to_time: e.target.value }))}
-                          className="h-9 text-sm"
+                          onChange={(e) => {
+                            setApplyForm((f) => ({ ...f, to_time: e.target.value }));
+                            setApplyErrors((err) => ({ ...err, to_time: undefined }));
+                          }}
+                          className={errorInputClass(Boolean(applyErrors.to_time), "h-9 text-sm")}
                         />
+                        <FieldError message={applyErrors.to_time} />
                       </div>
                     </div>
                   )}
@@ -1088,12 +1165,17 @@ export default function ApplicationsTab({
             <div>
               <Label className="text-xs mb-1 block">Reason *</Label>
               <Textarea
+                maxLength={500}
                 value={applyForm.reason}
-                onChange={(e) => setApplyForm((f) => ({ ...f, reason: e.target.value }))}
+                onChange={(e) => {
+                  setApplyForm((f) => ({ ...f, reason: e.target.value }));
+                  setApplyErrors((err) => ({ ...err, reason: undefined }));
+                }}
                 rows={3}
                 placeholder="Describe the reason for your leave..."
-                className="text-sm resize-none"
+                className={errorInputClass(Boolean(applyErrors.reason), "text-sm resize-none")}
               />
+              <FieldError message={applyErrors.reason} />
             </div>
             {(applyForm.leave_type === "sick" ||
               applyForm.leave_type === "medical" ||
@@ -1126,16 +1208,7 @@ export default function ApplicationsTab({
             </Button>
             <Button
               onClick={handleApply}
-              disabled={
-                applyLoading ||
-                !applyForm.from_date ||
-                !applyForm.to_date ||
-                applyForm.from_date < today ||
-                applyForm.to_date < applyForm.from_date ||
-                !applyForm.reason.trim() ||
-                (isSuperAdmin && !selectedBranch) ||
-                (role === "parents" && !applyForm.student_id && Boolean(user?.linked_students?.length))
-              }
+              disabled={applyLoading}
               className="bg-primary hover:bg-primary/90 text-primary-foreground"
             >
               {applyLoading ? "Submitting…" : "Submit Application"}
@@ -1149,7 +1222,10 @@ export default function ApplicationsTab({
         open={editOpen}
         onOpenChange={(o) => {
           setEditOpen(o);
-          if (!o) setEditTarget(null);
+          if (!o) {
+            setEditTarget(null);
+            setEditErrors({});
+          }
         }}
       >
         <DialogContent className="max-w-md">
@@ -1160,7 +1236,7 @@ export default function ApplicationsTab({
             <div className="space-y-3 py-2">
               <div className="grid grid-cols-2 gap-3">
                 <div>
-                  <Label className="text-xs mb-1 block">From Date</Label>
+                  <Label className="text-xs mb-1 block">From Date *</Label>
                   <Input
                     type="date"
                     min={today}
@@ -1176,33 +1252,40 @@ export default function ApplicationsTab({
                             }
                           : null
                       );
+                      setEditErrors((err) => ({ ...err, from_date: undefined, to_date: undefined }));
                     }}
-                    className="h-9 text-sm"
+                    className={errorInputClass(Boolean(editErrors.from_date), "h-9 text-sm")}
                   />
+                  <FieldError message={editErrors.from_date} />
                 </div>
                 <div>
-                  <Label className="text-xs mb-1 block">To Date</Label>
+                  <Label className="text-xs mb-1 block">To Date *</Label>
                   <Input
                     type="date"
                     min={editTarget.from_date || today}
                     value={editTarget.to_date}
-                    onChange={(e) =>
-                      setEditTarget((p) => (p ? { ...p, to_date: e.target.value } : null))
-                    }
-                    className="h-9 text-sm"
+                    onChange={(e) => {
+                      setEditTarget((p) => (p ? { ...p, to_date: e.target.value } : null));
+                      setEditErrors((err) => ({ ...err, to_date: undefined }));
+                    }}
+                    className={errorInputClass(Boolean(editErrors.to_date), "h-9 text-sm")}
                   />
+                  <FieldError message={editErrors.to_date} />
                 </div>
               </div>
               <div>
-                <Label className="text-xs mb-1 block">Reason</Label>
+                <Label className="text-xs mb-1 block">Reason *</Label>
                 <Textarea
+                  maxLength={500}
                   value={editTarget.reason}
-                  onChange={(e) =>
-                    setEditTarget((p) => (p ? { ...p, reason: e.target.value } : null))
-                  }
+                  onChange={(e) => {
+                    setEditTarget((p) => (p ? { ...p, reason: e.target.value } : null));
+                    setEditErrors((err) => ({ ...err, reason: undefined }));
+                  }}
                   rows={3}
-                  className="text-sm resize-none"
+                  className={errorInputClass(Boolean(editErrors.reason), "text-sm resize-none")}
                 />
+                <FieldError message={editErrors.reason} />
               </div>
             </div>
           )}
@@ -1212,14 +1295,7 @@ export default function ApplicationsTab({
             </Button>
             <Button
               onClick={handleEdit}
-              disabled={
-                editLoading ||
-                !editTarget?.from_date ||
-                !editTarget?.to_date ||
-                editTarget.from_date < today ||
-                editTarget.to_date < editTarget.from_date ||
-                !editTarget?.reason?.trim()
-              }
+              disabled={editLoading}
               className="bg-primary hover:bg-primary/90 text-primary-foreground"
             >
               {editLoading ? "Saving…" : "Update"}
@@ -1235,6 +1311,7 @@ export default function ApplicationsTab({
           if (!o) {
             setRejectTarget(null);
             setRejectReason("");
+            setRejectError(undefined);
           }
         }}
       >
@@ -1245,12 +1322,17 @@ export default function ApplicationsTab({
           <div className="py-2">
             <Label className="text-xs mb-1 block">Rejection Reason *</Label>
             <Textarea
+              maxLength={500}
               value={rejectReason}
-              onChange={(e) => setRejectReason(e.target.value)}
+              onChange={(e) => {
+                setRejectReason(e.target.value);
+                setRejectError(undefined);
+              }}
               rows={3}
               placeholder="Explain the reason for rejection..."
-              className="text-sm resize-none"
+              className={errorInputClass(Boolean(rejectError), "text-sm resize-none")}
             />
+            <FieldError message={rejectError} />
           </div>
           <DialogFooter>
             <Button
@@ -1258,6 +1340,7 @@ export default function ApplicationsTab({
               onClick={() => {
                 setRejectTarget(null);
                 setRejectReason("");
+                setRejectError(undefined);
               }}
               disabled={rejectLoading}
             >
@@ -1265,7 +1348,7 @@ export default function ApplicationsTab({
             </Button>
             <Button
               onClick={handleReject}
-              disabled={rejectLoading || !rejectReason.trim()}
+              disabled={rejectLoading}
               className="bg-red-600 hover:bg-red-700 text-white"
             >
               {rejectLoading ? "Rejecting…" : "Reject Leave"}

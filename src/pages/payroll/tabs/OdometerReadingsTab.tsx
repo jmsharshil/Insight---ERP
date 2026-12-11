@@ -49,6 +49,18 @@ import { useAuth } from "@/hooks/useAuth";
 import { API } from "@/service/api";
 import { salesActions, userActions } from "@/redux/actions";
 import type { AppDispatch } from "@/store";
+import {
+  type FieldErrors,
+  sanitizeDecimal,
+  validateRequired,
+  validateNonNegativeNumber,
+  validateNumberRange,
+  validateDateRange,
+  cleanErrors,
+  hasErrors,
+  firstError,
+} from "@/utils/formValidation";
+import { FieldError, errorInputClass } from "@/components/common/FieldError";
 
 export interface OdometerReadingItem {
   id: string;
@@ -181,11 +193,14 @@ export default function OdometerReadingsTab() {
   const [invalidKms, setInvalidKms] = useState("");
   const [deductionNote, setDeductionNote] = useState("");
   const [approveLoading, setApproveLoading] = useState(false);
+  const [approveErrors, setApproveErrors] = useState<FieldErrors>({});
 
   // Rejection Modal state
   const [rejectTarget, setRejectTarget] = useState<OdometerReadingItem | null>(null);
   const [rejectionReason, setRejectionReason] = useState("");
   const [rejectLoading, setRejectLoading] = useState(false);
+  const [rejectError, setRejectError] = useState<string | undefined>(undefined);
+  const [dateFilterError, setDateFilterError] = useState<string | undefined>(undefined);
 
   // Photo viewer & details modal
   const [photoViewer, setPhotoViewer] = useState<{
@@ -221,6 +236,7 @@ export default function OdometerReadingsTab() {
   const [deductKms4W, setDeductKms4W] = useState<string>("");
   const [bulkLoading, setBulkLoading] = useState(false);
   const [bulkSummaryLoading, setBulkSummaryLoading] = useState(false);
+  const [bulkErrors, setBulkErrors] = useState<FieldErrors>({});
   const [bulkOdoSummary, setBulkOdoSummary] = useState<{
     pending2W: number;
     pending4W: number;
@@ -570,6 +586,13 @@ export default function OdometerReadingsTab() {
 
   const handleFromDateChange = (val: string) => {
     setFromDate(val);
+    const rangeErr = validateDateRange(val, toDate, "From date", "To date");
+    if (rangeErr) {
+      setDateFilterError(rangeErr);
+      toast.error(rangeErr);
+      return;
+    }
+    setDateFilterError(undefined);
     if (!canApprove || (selectedUserId && selectedUserId !== "all")) {
       fetchReadings(selectedUserId, val, toDate);
     }
@@ -577,6 +600,13 @@ export default function OdometerReadingsTab() {
 
   const handleToDateChange = (val: string) => {
     setToDate(val);
+    const rangeErr = validateDateRange(fromDate, val, "From date", "To date");
+    if (rangeErr) {
+      setDateFilterError(rangeErr);
+      toast.error(rangeErr);
+      return;
+    }
+    setDateFilterError(undefined);
     if (!canApprove || (selectedUserId && selectedUserId !== "all")) {
       fetchReadings(selectedUserId, fromDate, val);
     }
@@ -612,6 +642,7 @@ export default function OdometerReadingsTab() {
   const handleClearFilters = () => {
     setFromDate("");
     setToDate("");
+    setDateFilterError(undefined);
     setSelectedUserId("");
     setStatusFilter("all");
     setReadings([]);
@@ -718,6 +749,7 @@ export default function OdometerReadingsTab() {
     setApproveTarget(item);
     setInvalidKms("");
     setDeductionNote("");
+    setApproveErrors({});
   };
 
   // Submit Approval
@@ -725,13 +757,21 @@ export default function OdometerReadingsTab() {
     if (!approveTarget) return;
 
     const originalTotalKms = Number(approveTarget.total_kms) || 0;
-    const deductionVal = Math.max(0, Number(invalidKms) || 0);
-
-    if (deductionVal > originalTotalKms) {
-      toast.error(`Invalid kilometers cannot exceed total kilometers (${originalTotalKms} km)`);
+    const invalidErr = validateNumberRange(
+      invalidKms,
+      0,
+      originalTotalKms,
+      false,
+      "Invalid kilometers"
+    );
+    if (invalidErr) {
+      setApproveErrors({ invalidKms: invalidErr });
+      toast.error(invalidErr);
       return;
     }
+    setApproveErrors({});
 
+    const deductionVal = Math.max(0, Number(invalidKms) || 0);
     const approvedKmsVal = Math.max(0, originalTotalKms - deductionVal);
 
     setApproveLoading(true);
@@ -767,15 +807,19 @@ export default function OdometerReadingsTab() {
   const handleOpenReject = (item: OdometerReadingItem) => {
     setRejectTarget(item);
     setRejectionReason("");
+    setRejectError(undefined);
   };
 
   // Submit Rejection
   const handleSubmitReject = () => {
     if (!rejectTarget) return;
-    if (!rejectionReason.trim()) {
-      toast.error("Please provide a reason for rejection.");
+    const reasonErr = validateRequired(rejectionReason, "Rejection reason");
+    if (reasonErr) {
+      setRejectError(reasonErr);
+      toast.error(reasonErr);
       return;
     }
+    setRejectError(undefined);
 
     setRejectLoading(true);
     dispatch({
@@ -832,29 +876,44 @@ export default function OdometerReadingsTab() {
     setBulkAdjustmentReason("");
     setDeductKms2W("");
     setDeductKms4W("");
+    setBulkErrors({});
     setBulkSettlementOpen(true);
   };
 
   // Submit Monthly Approval
   const handleBulkApprove = () => {
-    if (!bulkUserId || !bulkMonth || !bulkYear) {
-      toast.error("Please select Employee, Month, and Year.");
-      return;
-    }
+    const errors = cleanErrors({
+      bulkUserId: validateRequired(bulkUserId, "Employee"),
+      bulkMonth: validateRequired(bulkMonth, "Month"),
+      bulkYear: validateRequired(bulkYear, "Year"),
+      bulkExpensePerKm2W: isSuperAdmin
+        ? validateNonNegativeNumber(bulkExpensePerKm2W, true, "2W rate")
+        : undefined,
+      bulkExpensePerKm4W: isSuperAdmin
+        ? validateNonNegativeNumber(bulkExpensePerKm4W, true, "4W rate")
+        : undefined,
+      deductKms2W: validateNumberRange(
+        deductKms2W,
+        0,
+        monthlyBreakdown.pendingKms2W,
+        false,
+        "2W deduction"
+      ),
+      deductKms4W: validateNumberRange(
+        deductKms4W,
+        0,
+        monthlyBreakdown.pendingKms4W,
+        false,
+        "4W deduction"
+      ),
+    });
 
-    if (monthlyBreakdown.numDeduct2W > monthlyBreakdown.pendingKms2W) {
-      toast.error(
-        `2W deduction cannot exceed pending distance (${monthlyBreakdown.pendingKms2W.toFixed(2)} km).`
-      );
+    if (hasErrors(errors)) {
+      setBulkErrors(errors);
+      toast.error(firstError(errors) || "Please fix the highlighted errors.");
       return;
     }
-
-    if (monthlyBreakdown.numDeduct4W > monthlyBreakdown.pendingKms4W) {
-      toast.error(
-        `4W deduction cannot exceed pending distance (${monthlyBreakdown.pendingKms4W.toFixed(2)} km).`
-      );
-      return;
-    }
+    setBulkErrors({});
 
     const body: Record<string, any> = {
       user_id: bulkUserId,
@@ -900,14 +959,18 @@ export default function OdometerReadingsTab() {
 
   // Submit Monthly Rejection
   const handleBulkReject = () => {
-    if (!bulkUserId || !bulkMonth || !bulkYear) {
-      toast.error("Please select Employee, Month, and Year.");
+    const errors = cleanErrors({
+      bulkUserId: validateRequired(bulkUserId, "Employee"),
+      bulkMonth: validateRequired(bulkMonth, "Month"),
+      bulkYear: validateRequired(bulkYear, "Year"),
+      bulkRejectionReason: validateRequired(bulkRejectionReason, "Rejection reason"),
+    });
+    if (hasErrors(errors)) {
+      setBulkErrors(errors);
+      toast.error(firstError(errors) || "Please provide a rejection reason.");
       return;
     }
-    if (!bulkRejectionReason.trim()) {
-      toast.error("Please provide a rejection reason.");
-      return;
-    }
+    setBulkErrors({});
 
     setBulkLoading(true);
     dispatch({
@@ -1165,21 +1228,25 @@ export default function OdometerReadingsTab() {
             <Input
               type="date"
               title="From Date"
-              className="h-9 w-40 text-sm"
+              className={errorInputClass(Boolean(dateFilterError), "h-9 w-40 text-sm")}
               value={fromDate}
               onChange={(e) => handleFromDateChange(e.target.value)}
             />
           </div>
 
-          <div className="flex items-center gap-2">
-            <span className="text-sm text-muted-foreground font-medium">To:</span>
-            <Input
-              type="date"
-              title="To Date"
-              className="h-9 w-40 text-sm"
-              value={toDate}
-              onChange={(e) => handleToDateChange(e.target.value)}
-            />
+          <div className="flex flex-col">
+            <div className="flex items-center gap-2">
+              <span className="text-sm text-muted-foreground font-medium">To:</span>
+              <Input
+                type="date"
+                min={fromDate || undefined}
+                title="To Date"
+                className={errorInputClass(Boolean(dateFilterError), "h-9 w-40 text-sm")}
+                value={toDate}
+                onChange={(e) => handleToDateChange(e.target.value)}
+              />
+            </div>
+            <FieldError message={dateFilterError} />
           </div>
 
           {canApprove && (
@@ -1722,13 +1789,17 @@ export default function OdometerReadingsTab() {
                           step="0.01"
                           placeholder="0.00"
                           value={invalidKms}
-                          onChange={(e) => setInvalidKms(e.target.value)}
-                          className="h-10 text-base font-mono font-semibold pr-12 bg-white border-amber-300 focus-visible:ring-amber-500"
+                          onChange={(e) => {
+                            setInvalidKms(sanitizeDecimal(e.target.value, 2));
+                            setApproveErrors((err) => ({ ...err, invalidKms: undefined }));
+                          }}
+                          className={errorInputClass(Boolean(approveErrors.invalidKms), "h-10 text-base font-mono font-semibold pr-12 bg-white border-amber-300 focus-visible:ring-amber-500")}
                         />
                         <span className="absolute right-3 top-1/2 -translate-y-1/2 text-xs font-semibold text-muted-foreground">
                           km
                         </span>
                       </div>
+                      <FieldError message={approveErrors.invalidKms} />
 
                       <p className="text-[11px] text-amber-800 leading-tight">
                         Enter any non-work or unapproved distance to deduct from the total.
@@ -1745,6 +1816,7 @@ export default function OdometerReadingsTab() {
                       </Label>
                       <Input
                         id="deduction-note"
+                        maxLength={500}
                         placeholder="e.g. Invalid / personal detour distance deducted"
                         value={deductionNote}
                         onChange={(e) => setDeductionNote(e.target.value)}
@@ -1828,7 +1900,7 @@ export default function OdometerReadingsTab() {
       </Dialog>
 
       {/* ─── REJECT MODAL ──────────────────────────────────────── */}
-      <Dialog open={!!rejectTarget} onOpenChange={(open) => !open && setRejectTarget(null)}>
+      <Dialog open={!!rejectTarget} onOpenChange={(open) => { if (!open) { setRejectTarget(null); setRejectError(undefined); } }}>
         <DialogContent className="max-w-md w-[95vw] max-h-[90vh] flex flex-col p-0 gap-0 overflow-hidden rounded-2xl shadow-2xl border border-border">
           <DialogHeader className="px-6 py-4 border-b border-border bg-background shrink-0 text-left">
             <div className="flex items-center gap-3">
@@ -1871,12 +1943,17 @@ export default function OdometerReadingsTab() {
                 </Label>
                 <Textarea
                   id="reject-reason"
+                  maxLength={500}
                   placeholder="e.g. Photos do not match dial readings, or unauthorized personal route..."
                   rows={4}
                   value={rejectionReason}
-                  onChange={(e) => setRejectionReason(e.target.value)}
-                  className="text-xs resize-none"
+                  onChange={(e) => {
+                    setRejectionReason(e.target.value);
+                    setRejectError(undefined);
+                  }}
+                  className={errorInputClass(Boolean(rejectError), "text-xs resize-none")}
                 />
+                <FieldError message={rejectError} />
               </div>
             </div>
           )}
@@ -1895,7 +1972,7 @@ export default function OdometerReadingsTab() {
               variant="destructive"
               size="sm"
               onClick={handleSubmitReject}
-              disabled={rejectLoading || !rejectionReason.trim()}
+              disabled={rejectLoading}
               className="h-9 gap-1.5 px-4 text-xs font-semibold shadow-sm"
             >
               {rejectLoading ? (
@@ -2262,9 +2339,16 @@ export default function OdometerReadingsTab() {
                         min="0"
                         disabled={!isSuperAdmin}
                         value={bulkExpensePerKm2W}
-                        onChange={(e) => setBulkExpensePerKm2W(e.target.value)}
-                        className={`h-8 text-xs font-mono bg-background ${!isSuperAdmin ? "opacity-75 cursor-not-allowed bg-muted/50" : ""}`}
+                        onChange={(e) => {
+                          setBulkExpensePerKm2W(sanitizeDecimal(e.target.value, 2));
+                          setBulkErrors((err) => ({ ...err, bulkExpensePerKm2W: undefined }));
+                        }}
+                        className={errorInputClass(
+                          Boolean(bulkErrors.bulkExpensePerKm2W),
+                          `h-8 text-xs font-mono bg-background ${!isSuperAdmin ? "opacity-75 cursor-not-allowed bg-muted/50" : ""}`
+                        )}
                       />
+                      <FieldError message={bulkErrors.bulkExpensePerKm2W} />
                     </div>
                     <div>
                       <Label className="text-[11px] text-muted-foreground mb-1 block">4W Rate (₹/km)</Label>
@@ -2274,9 +2358,16 @@ export default function OdometerReadingsTab() {
                         min="0"
                         disabled={!isSuperAdmin}
                         value={bulkExpensePerKm4W}
-                        onChange={(e) => setBulkExpensePerKm4W(e.target.value)}
-                        className={`h-8 text-xs font-mono bg-background ${!isSuperAdmin ? "opacity-75 cursor-not-allowed bg-muted/50" : ""}`}
+                        onChange={(e) => {
+                          setBulkExpensePerKm4W(sanitizeDecimal(e.target.value, 2));
+                          setBulkErrors((err) => ({ ...err, bulkExpensePerKm4W: undefined }));
+                        }}
+                        className={errorInputClass(
+                          Boolean(bulkErrors.bulkExpensePerKm4W),
+                          `h-8 text-xs font-mono bg-background ${!isSuperAdmin ? "opacity-75 cursor-not-allowed bg-muted/50" : ""}`
+                        )}
                       />
+                      <FieldError message={bulkErrors.bulkExpensePerKm4W} />
                     </div>
                   </div>
                 </div>
@@ -2315,13 +2406,17 @@ export default function OdometerReadingsTab() {
                           max={monthlyBreakdown.pendingKms2W}
                           placeholder="0.00"
                           value={deductKms2W}
-                          onChange={(e) => setDeductKms2W(e.target.value)}
-                          className="h-9 text-xs font-mono font-semibold pr-10 bg-background"
+                          onChange={(e) => {
+                            setDeductKms2W(sanitizeDecimal(e.target.value, 2));
+                            setBulkErrors((err) => ({ ...err, deductKms2W: undefined }));
+                          }}
+                          className={errorInputClass(Boolean(bulkErrors.deductKms2W), "h-9 text-xs font-mono font-semibold pr-10 bg-background")}
                         />
                         <span className="absolute right-3 top-1/2 -translate-y-1/2 text-[11px] font-medium text-muted-foreground pointer-events-none">
                           km
                         </span>
                       </div>
+                      <FieldError message={bulkErrors.deductKms2W} />
                     </div>
 
                     <div>
@@ -2341,13 +2436,17 @@ export default function OdometerReadingsTab() {
                           max={monthlyBreakdown.pendingKms4W}
                           placeholder="0.00"
                           value={deductKms4W}
-                          onChange={(e) => setDeductKms4W(e.target.value)}
-                          className="h-9 text-xs font-mono font-semibold pr-10 bg-background"
+                          onChange={(e) => {
+                            setDeductKms4W(sanitizeDecimal(e.target.value, 2));
+                            setBulkErrors((err) => ({ ...err, deductKms4W: undefined }));
+                          }}
+                          className={errorInputClass(Boolean(bulkErrors.deductKms4W), "h-9 text-xs font-mono font-semibold pr-10 bg-background")}
                         />
                         <span className="absolute right-3 top-1/2 -translate-y-1/2 text-[11px] font-medium text-muted-foreground pointer-events-none">
                           km
                         </span>
                       </div>
+                      <FieldError message={bulkErrors.deductKms4W} />
                     </div>
                   </div>
 
@@ -2356,6 +2455,7 @@ export default function OdometerReadingsTab() {
                       Deduction Note / Audit Remarks (Optional)
                     </Label>
                     <Input
+                      maxLength={500}
                       placeholder="e.g. Deducted personal travel, unauthorized weekend trips..."
                       value={bulkAdjustmentReason}
                       onChange={(e) => setBulkAdjustmentReason(e.target.value)}
@@ -2450,19 +2550,23 @@ export default function OdometerReadingsTab() {
                     </div>
                     <div className="space-y-2">
                       <Input
+                        maxLength={500}
                         placeholder="Rejection reason * (required)"
                         value={bulkRejectionReason}
-                        onChange={(e) => setBulkRejectionReason(e.target.value)}
-                        className="h-8 text-xs bg-background border-red-200"
+                        onChange={(e) => {
+                          setBulkRejectionReason(e.target.value);
+                          setBulkErrors((err) => ({ ...err, bulkRejectionReason: undefined }));
+                        }}
+                        className={errorInputClass(Boolean(bulkErrors.bulkRejectionReason), "h-8 text-xs bg-background border-red-200")}
                       />
+                      <FieldError message={bulkErrors.bulkRejectionReason} />
                       <Button
                         size="sm"
                         variant="destructive"
                         onClick={handleBulkReject}
                         disabled={
                           bulkLoading ||
-                          (bulkOdoSummary.pendingCount2W + bulkOdoSummary.pendingCount4W === 0) ||
-                          !bulkRejectionReason.trim()
+                          (bulkOdoSummary.pendingCount2W + bulkOdoSummary.pendingCount4W === 0)
                         }
                         className="w-full h-9 text-xs font-semibold gap-1.5 shadow-sm"
                       >
