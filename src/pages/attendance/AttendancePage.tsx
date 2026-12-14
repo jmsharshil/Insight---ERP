@@ -22,6 +22,7 @@ import EmployeePersonalHistoryTab from "./tabs/EmployeePersonalHistoryTab";
 import StudentPersonalHistoryTab from "./tabs/StudentPersonalHistoryTab";
 import SelfieAttendanceRequestsTab from "./tabs/SelfieAttendanceRequestsTab";
  
+
 export default function AttendancePage() {
   const dispatch = useDispatch();
   const { setPageTitle } = useUI();
@@ -133,6 +134,7 @@ export default function AttendancePage() {
   const [activeTab, setActiveTab] = useState<string>(location.state?.tab || defaultTab);
   const [staffSubTab, setStaffSubTab] = useState<string>("attendance");
  
+
   useEffect(() => {
     if (!location.state?.tab) {
       setActiveTab(defaultTab);
