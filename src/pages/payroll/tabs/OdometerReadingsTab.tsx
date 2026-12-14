@@ -2263,14 +2263,14 @@ export default function OdometerReadingsTab() {
                       </span>
                     </div>
 
-                    <div>
+                    {/* <div>
                       <span className="text-muted-foreground block text-[11px]">Payroll / Payment Status</span>
                       <span className="font-medium text-foreground">
                         {selectedReading.is_paid ? "Paid / Disbursed" : "Unpaid"}
                         {selectedReading.payroll_run ? ` · Run: ${selectedReading.payroll_run}` : ""}
                         {selectedReading.payslip ? ` · Payslip: ${selectedReading.payslip}` : ""}
                       </span>
-                    </div>
+                    </div> */}
 
                     <div>
                       <span className="text-muted-foreground block text-[11px]">Created At</span>
