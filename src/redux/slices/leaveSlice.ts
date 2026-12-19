@@ -56,6 +56,11 @@ export interface LeaveApplication {
   is_half_day?: boolean;
   half_day_session?: string;
   total_days?: string;
+  is_sandwich?: boolean;
+  sandwich_days?: string | number;
+  sandwich_dates?: string[];
+  effective_leave_type?: string;
+  effective_leave_type_display?: string;
   reason?: string;
   is_capable_of_proof?: boolean;
   parent_consulted?: boolean;

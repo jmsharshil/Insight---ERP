@@ -33,6 +33,7 @@ interface StudentFeesTabProps {
   setSfDateTo: (val: string) => void;
   batchesList: any[];
   handleViewOverview: (studentId: string) => void;
+  onCreateInstallmentPlan?: (sf: StudentFee) => void;
   loading?: boolean;
 }
 
@@ -52,6 +53,7 @@ export default function StudentFeesTab({
   setSfDateTo,
   batchesList,
   handleViewOverview,
+  onCreateInstallmentPlan,
   loading,
 }: StudentFeesTabProps) {
   const [localSfStudentName, setLocalSfStudentName] = useState(sfStudentName);
@@ -311,17 +313,32 @@ export default function StudentFeesTab({
             key: "actions",
             header: "",
             render: (item: StudentFee) => (
-              <Button
-                size="sm"
-                variant="ghost"
-                onClick={(e) => {
-                  e.stopPropagation();
-                  handleViewOverview(item.student);
-                }}
-                className="text-primary hover:text-primary-dark hover:bg-primary-light"
-              >
-                View Overview
-              </Button>
+              <div className="flex items-center justify-end gap-1.5">
+                {onCreateInstallmentPlan && Number(item.amount_due) > 0 && (
+                  <Button
+                    size="sm"
+                    variant="outline"
+                    onClick={(e) => {
+                      e.stopPropagation();
+                      onCreateInstallmentPlan(item);
+                    }}
+                    className="h-7 px-2 text-xs"
+                  >
+                    Create Plan
+                  </Button>
+                )}
+                <Button
+                  size="sm"
+                  variant="ghost"
+                  onClick={(e) => {
+                    e.stopPropagation();
+                    handleViewOverview(item.student);
+                  }}
+                  className="text-primary hover:text-primary-dark hover:bg-primary-light"
+                >
+                  View Overview
+                </Button>
+              </div>
             ),
           },
         ]}

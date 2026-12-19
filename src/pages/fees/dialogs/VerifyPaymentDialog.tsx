@@ -154,10 +154,12 @@ export function getAllowedPaymentActions(payment: any, userRole?: string): strin
   }
 
   if (mode === "cheque") {
-    if (!(isAccountant || isSuperAdmin)) return [];
     if (curStatus === "approval_pending" || curStatus === "pending_verification") {
-      return ["collected", "rejected"];
+      if (isAccountant || isSuperAdmin) return ["collected", "rejected"];
+      if (isFrontDesk) return ["collected"];
+      return [];
     }
+    if (!(isAccountant || isSuperAdmin)) return [];
     if (curStatus === "collected") {
       return ["deposited", "rejected"];
     }

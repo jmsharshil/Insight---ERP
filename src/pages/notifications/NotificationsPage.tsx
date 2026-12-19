@@ -1,7 +1,7 @@
 import { useMemo, useEffect, useCallback, useState } from "react";
 import { useNavigate } from "react-router-dom";
 import { motion, AnimatePresence } from "framer-motion";
-import { Bell, BellOff, CheckCheck, Loader2, ChevronLeft, ChevronRight } from "lucide-react";
+import { Bell, BellOff, CheckCheck, Loader2, ChevronLeft, ChevronRight, AlertCircle } from "lucide-react";
 import { useDispatch, useSelector } from "react-redux";
 import { AppDispatch, RootState } from "@/store";
 import { notificationActions } from "@/redux/actions";
@@ -12,9 +12,15 @@ import { NotificationsSkeleton } from "@/components/common/Skeletons";
 import { Button } from "@/components/ui/button";
 import { Badge } from "@/components/ui/badge";
 import { Tabs, TabsList, TabsTrigger } from "@/components/ui/tabs";
+import { useAuth } from "@/hooks/useAuth";
 import { useToast } from "@/hooks/useToast";
 import { useUI } from "@/hooks/useUI";
-import { resolveNotificationRoute } from "@/utils/notificationRoute";
+import {
+  NOTIFICATION_TYPES,
+  SUPER_ADMIN_TYPE_VALUES,
+  getVisibleNotificationTypes,
+  resolveNotificationRoute,
+} from "@/utils/notificationRoute";
 
 function relative(ts: string) {
   const diff = Date.now() - new Date(ts).getTime();
@@ -37,39 +43,42 @@ function groupByDay(notifs: AppNotification[]) {
   }, {} as Record<string, AppNotification[]>);
 }
 
-const NOTIFICATION_TYPES = [
-  { value: "all", label: "All Types" },
-  { value: "system", label: "System" },
-  { value: "authentication", label: "Authentication" },
-  { value: "admission", label: "Admission" },
-  { value: "attendance", label: "Attendance" },
-  { value: "timetable", label: "Timetable" },
-  { value: "chat", label: "Chat" },
-  { value: "exam", label: "Exam" },
-  { value: "fees", label: "Fees" },
-  { value: "inventory", label: "Inventory" },
-  { value: "leads", label: "Leads" },
-  { value: "leave", label: "Leave" },
-  { value: "payroll", label: "Payroll" },
-  { value: "results", label: "Results" },
-  { value: "support", label: "Support" },
-];
+type NotificationTab = "unread" | "read" | "action_required";
 
 export default function NotificationsPage() {
   const { notifications, loading } = useSelector((state: RootState) => state.notifications);
+  const { user } = useAuth();
+  const isSuperAdmin = user?.role === "super_admin";
   const { setPageTitle } = useUI();
-  const [readTab, setReadTab] = useState<"unread" | "read">("unread");
+  const [readTab, setReadTab] = useState<NotificationTab>("unread");
   const [activeTab, setActiveTab] = useState("all");
   const [page, setPage] = useState(1);
   const [hasNext, setHasNext] = useState(false);
   const [hasPrev, setHasPrev] = useState(false);
+  const [actionRequiredCount, setActionRequiredCount] = useState<number | null>(null);
   const [markingAll, setMarkingAll] = useState(false);
   const toast = useToast();
   const dispatch = useDispatch<AppDispatch>();
   const navigate = useNavigate();
 
-  const fetchNotifications = useCallback((currentPage: number, typeFilter: string, statusFilter: "unread" | "read") => {
-    let endPoint = `/api/auth/notifications/?page=${currentPage}&is_read=${statusFilter === "read" ? "true" : "false"}`;
+  const effectiveTab: NotificationTab =
+    !isSuperAdmin && readTab === "action_required" ? "unread" : readTab;
+
+  const visibleNotificationTypes = useMemo(
+    () => getVisibleNotificationTypes(isSuperAdmin),
+    [isSuperAdmin],
+  );
+
+  const effectiveTypeTab =
+    isSuperAdmin && !SUPER_ADMIN_TYPE_VALUES.has(activeTab) ? "all" : activeTab;
+
+  const fetchNotifications = useCallback((currentPage: number, typeFilter: string, statusFilter: NotificationTab) => {
+    let endPoint = `/api/auth/notifications/?page=${currentPage}`;
+    if (statusFilter === "action_required") {
+      endPoint += `&action_required=true`;
+    } else {
+      endPoint += `&is_read=${statusFilter === "read" ? "true" : "false"}`;
+    }
     if (typeFilter !== "all") {
       endPoint += `&notification_type=${typeFilter}&type=${typeFilter}`;
     }
@@ -83,6 +92,11 @@ export default function NotificationsPage() {
       getResponse: (res: any) => {
         setHasNext(!!res?.next);
         setHasPrev(!!res?.previous);
+        if (typeof res?.action_required_count === "number") {
+          setActionRequiredCount(res.action_required_count);
+        } else if (statusFilter === "action_required" && typeof res?.count === "number") {
+          setActionRequiredCount(res.count);
+        }
         const apiData = Array.isArray(res?.results)
           ? res.results
           : Array.isArray(res?.data)
@@ -104,6 +118,9 @@ export default function NotificationsPage() {
               notificationType: n.notification_type || "system",
               data: n.data,
             }) ?? undefined,
+          actionRequired: Boolean(n.action_required),
+          actionStatus: n.action_status,
+          actionTakenAt: n.action_taken_at ?? null,
           data: n.data
         }));
         dispatch(setNotifications(mapped));
@@ -121,12 +138,27 @@ export default function NotificationsPage() {
   }, [setPageTitle]);
 
   useEffect(() => {
-    fetchNotifications(page, activeTab, readTab);
-  }, [fetchNotifications, page, activeTab, readTab]);
+    if (!isSuperAdmin && readTab === "action_required") {
+      setReadTab("unread");
+      setPage(1);
+    }
+  }, [isSuperAdmin, readTab]);
 
-  const filtered = useMemo(() => notifications.filter((n) =>
-    readTab === "unread" ? !n.isRead : n.isRead
-  ), [notifications, readTab]);
+  useEffect(() => {
+    if (isSuperAdmin && !SUPER_ADMIN_TYPE_VALUES.has(activeTab)) {
+      setActiveTab("all");
+      setPage(1);
+    }
+  }, [isSuperAdmin, activeTab]);
+
+  useEffect(() => {
+    fetchNotifications(page, effectiveTypeTab, effectiveTab);
+  }, [fetchNotifications, page, effectiveTypeTab, effectiveTab]);
+
+  const filtered = useMemo(() => notifications.filter((n) => {
+    if (effectiveTab === "action_required") return Boolean(n.actionRequired);
+    return effectiveTab === "unread" ? !n.isRead : n.isRead;
+  }), [notifications, effectiveTab]);
 
   const unreadCount = useMemo(() => notifications.filter((n) => !n.isRead).length, [notifications]);
 
@@ -145,7 +177,7 @@ export default function NotificationsPage() {
           if (page !== 1) {
             setPage(1);
           } else if (hasNext) {
-            fetchNotifications(1, activeTab, readTab);
+            fetchNotifications(1, effectiveTypeTab, effectiveTab);
           }
           toast.success(res?.message || "All notifications marked as read.");
         } else {
@@ -157,9 +189,9 @@ export default function NotificationsPage() {
         toast.error(msg);
       }
     });
-  }, [dispatch, toast, page, hasNext, fetchNotifications, activeTab, readTab]);
+  }, [dispatch, toast, page, hasNext, fetchNotifications, effectiveTypeTab, effectiveTab]);
 
-  const activeTypeLabel = activeTab !== "all" ? NOTIFICATION_TYPES.find((t) => t.value === activeTab)?.label : "";
+  const activeTypeLabel = effectiveTypeTab !== "all" ? visibleNotificationTypes.find((t) => t.value === effectiveTypeTab)?.label : "";
 
   return (
     <div className="mx-auto pb-10">
@@ -168,12 +200,14 @@ export default function NotificationsPage() {
         subtitle={
           loading
             ? "Loading..."
-            : readTab === "unread"
+            : effectiveTab === "unread"
               ? `${unreadCount} unread`
-              : `${filtered.length} read`
+              : effectiveTab === "action_required"
+                ? `${actionRequiredCount ?? filtered.length} action required`
+                : `${filtered.length} read`
         }
         actions={
-          readTab === "unread" ? (
+          effectiveTab === "unread" ? (
             <Button
               variant="default"
               size="sm"
@@ -189,23 +223,33 @@ export default function NotificationsPage() {
       />
 
       <Tabs
-        value={readTab}
+        value={effectiveTab}
         onValueChange={(v) => {
-          setReadTab(v as "unread" | "read");
+          setReadTab(v as NotificationTab);
           setPage(1);
         }}
         activationMode="manual"
         className="w-full mt-5"
       >
-        <TabsList className="grid w-full max-w-md grid-cols-2">
+        <TabsList className={`grid w-full ${isSuperAdmin ? "max-w-xl grid-cols-3" : "max-w-md grid-cols-2"}`}>
           <TabsTrigger value="unread" className="gap-2">
             <span>Unread Notifications</span>
-            {readTab === "unread" && !loading && unreadCount > 0 && (
+            {effectiveTab === "unread" && !loading && unreadCount > 0 && (
               <Badge variant="secondary" className="px-1.5 py-0 h-5 min-w-[20px] text-[10px]">
                 {unreadCount}
               </Badge>
             )}
           </TabsTrigger>
+          {isSuperAdmin && (
+            <TabsTrigger value="action_required" className="gap-2">
+              <span>Action Required</span>
+              {typeof actionRequiredCount === "number" && actionRequiredCount > 0 && (
+                <Badge variant="secondary" className="px-1.5 py-0 h-5 min-w-[20px] text-[10px] bg-amber-500/15 text-amber-700 border-amber-500/30">
+                  {actionRequiredCount}
+                </Badge>
+              )}
+            </TabsTrigger>
+          )}
           <TabsTrigger value="read" className="gap-2">
             <span>Read Notifications</span>
           </TabsTrigger>
@@ -213,7 +257,7 @@ export default function NotificationsPage() {
       </Tabs>
 
       <Tabs
-        value={activeTab}
+        value={effectiveTypeTab}
         onValueChange={(v) => {
           setActiveTab(v);
           setPage(1);
@@ -223,7 +267,7 @@ export default function NotificationsPage() {
       >
         <div className="bg-card rounded-lg border border-border p-1.5">
           <TabsList className="bg-transparent flex flex-wrap gap-1 justify-start h-auto w-full p-0">
-            {NOTIFICATION_TYPES.map((t) => (
+            {visibleNotificationTypes.map((t) => (
               <TabsTrigger
                 key={t.value}
                 value={t.value}
@@ -244,8 +288,18 @@ export default function NotificationsPage() {
         <div className="py-10">
           <EmptyState
             icon={BellOff}
-            title={readTab === "unread" ? "You're all caught up! 🎉" : "No read notifications"}
-            description={`No ${readTab} ${activeTypeLabel ? `${activeTypeLabel} ` : ""}notifications to show.`}
+            title={
+              effectiveTab === "unread"
+                ? "You're all caught up! 🎉"
+                : effectiveTab === "action_required"
+                  ? "No actions required"
+                  : "No read notifications"
+            }
+            description={
+              effectiveTab === "action_required"
+                ? `No ${activeTypeLabel ? `${activeTypeLabel} ` : ""}notifications requiring action.`
+                : `No ${effectiveTab} ${activeTypeLabel ? `${activeTypeLabel} ` : ""}notifications to show.`
+            }
           />
         </div>
       ) : (
@@ -282,8 +336,8 @@ export default function NotificationsPage() {
                           </div>
                           <p className={`text-sm leading-relaxed whitespace-pre-wrap ${!n.isRead ? "text-muted-foreground" : "text-muted-foreground/80"}`}>{n.body}</p>
                           
-                          {(n.actionUrl || n.priority === "high") && (
-                            <div className="flex items-center gap-2 mt-3">
+                          {(n.actionUrl || n.priority === "high" || n.actionRequired) && (
+                            <div className="flex items-center gap-2 mt-3 flex-wrap">
                               {n.actionUrl && (
                                 <button
                                   type="button"
@@ -294,6 +348,17 @@ export default function NotificationsPage() {
                                     View Details
                                   </Badge>
                                 </button>
+                              )}
+                              {n.actionRequired && (
+                                <Badge variant="outline" className="text-[10px] px-2 py-0.5 border-amber-500/40 bg-amber-500/10 text-amber-700 gap-1">
+                                  <AlertCircle className="w-3 h-3" />
+                                  Action Required
+                                </Badge>
+                              )}
+                              {n.actionStatus && n.actionStatus !== "none" && (
+                                <Badge variant="outline" className="text-[10px] px-2 py-0.5 capitalize">
+                                  {n.actionStatus.replace(/_/g, " ")}
+                                </Badge>
                               )}
                               {n.priority === "high" && <Badge variant="outline" className="text-[10px] px-2 py-0.5 border-warning text-warning">Important</Badge>}
                             </div>

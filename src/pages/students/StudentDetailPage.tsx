@@ -48,6 +48,7 @@ import {
   hasErrors,
   sanitizeDecimal,
   sanitizeDigits,
+  validateNonNegativeNumber,
   validatePercentage,
   validatePositiveNumber,
   validateRequired,
@@ -253,6 +254,16 @@ const ICSI_LEVELS = [
   },
 ] as const;
 
+const SCORE_FIELDS = [
+  { key: "tenth_percentage", label: "10th Percentage (%)", placeholder: "e.g. 85.50", maxLength: 6, isMarks: false },
+  { key: "tenth_percentile", label: "10th PR / Percentile", placeholder: "e.g. 92.40", maxLength: 6, isMarks: false },
+  { key: "twelfth_percentage", label: "12th Percentage (%)", placeholder: "e.g. 88.20", maxLength: 6, isMarks: false },
+  { key: "twelfth_percentile", label: "12th PR / Percentile", placeholder: "e.g. 95.10", maxLength: 6, isMarks: false },
+  { key: "cseet_percentage", label: "CSEET Marks", placeholder: "e.g. 145", maxLength: 8, isMarks: true },
+  { key: "cs_executive_percentage", label: "CS Executive Marks", placeholder: "e.g. 380", maxLength: 8, isMarks: true },
+  { key: "cs_professional_percentage", label: "CS Professional Marks", placeholder: "e.g. 420", maxLength: 8, isMarks: true },
+] as const;
+
 type BulkAllocLine = { item: string; quantity: string; notes: string };
 const blankBulkLine = (): BulkAllocLine => ({ item: "", quantity: "1", notes: "" });
 
@@ -391,9 +402,9 @@ export default function StudentDetailPage() {
       tenth_percentile: toInput(adm.tenth_percentile),
       twelfth_percentage: toInput(adm.twelfth_percentage),
       twelfth_percentile: toInput(adm.twelfth_percentile),
-      cseet_percentage: toInput(adm.cseet_percentage),
-      cs_executive_percentage: toInput(adm.cs_executive_percentage),
-      cs_professional_percentage: toInput(adm.cs_professional_percentage),
+      cseet_percentage: toInput(adm.cseet_marks ?? adm.cseet_percentage),
+      cs_executive_percentage: toInput(adm.cs_executive_marks ?? adm.cs_executive_percentage),
+      cs_professional_percentage: toInput(adm.cs_professional_marks ?? adm.cs_professional_percentage),
     });
     setScoresErrors({});
     setScoresEditOpen(true);
@@ -408,26 +419,27 @@ export default function StudentDetailPage() {
       return;
     }
 
-    const entries = Object.entries(scoresForm) as Array<[keyof typeof scoresForm, string]>;
     const nextErrors: FieldErrors<string> = {};
     const body: Record<string, number | null> = {};
-    for (const [key, raw] of entries) {
-      const trimmed = raw.trim();
+    for (const field of SCORE_FIELDS) {
+      const trimmed = (scoresForm[field.key] || "").trim();
       if (!trimmed) {
-        body[key] = null;
+        body[field.key] = null;
         continue;
       }
-      const err = validatePercentage(trimmed, false, key.replace(/_/g, " "));
+      const err = field.isMarks
+        ? validateNonNegativeNumber(trimmed, false, field.label)
+        : validatePercentage(trimmed, false, field.label);
       if (err) {
-        nextErrors[key] = err;
+        nextErrors[field.key] = err;
         continue;
       }
-      body[key] = Number(trimmed);
+      body[field.key] = Number(trimmed);
     }
 
     if (hasErrors(nextErrors)) {
       setScoresErrors(nextErrors);
-      toast.error(firstError(nextErrors) || "Please enter valid values between 0 and 100.");
+      toast.error(firstError(nextErrors) || "Please enter valid academic scores.");
       return;
     }
     setScoresErrors({});
@@ -1051,9 +1063,9 @@ export default function StudentDetailPage() {
                 <h4 className="text-xs font-semibold uppercase tracking-wider text-muted-foreground mb-2">
                   CS Course Scores
                 </h4>
-                <InfoRow label="CSEET Percentage" value={formatScoreValue(admission?.cseet_percentage)} />
-                <InfoRow label="CS Executive Percentage" value={formatScoreValue(admission?.cs_executive_percentage)} />
-                <InfoRow label="CS Professional Percentage" value={formatScoreValue(admission?.cs_professional_percentage)} />
+                <InfoRow label="CSEET Marks" value={formatPrValue(admission?.cseet_marks ?? admission?.cseet_percentage)} />
+                <InfoRow label="CS Executive Marks" value={formatPrValue(admission?.cs_executive_marks ?? admission?.cs_executive_percentage)} />
+                <InfoRow label="CS Professional Marks" value={formatPrValue(admission?.cs_professional_marks ?? admission?.cs_professional_percentage)} />
                 {(admission?.grad_university || admission?.grad_college || admission?.grad_last_sem) && (
                   <>
                     <div className="my-2 border-t border-border/30" />
@@ -1742,20 +1754,12 @@ export default function StudentDetailPage() {
           <DialogHeader>
             <DialogTitle className="flex items-center gap-2">
               <Award className="w-5 h-5 text-primary" />
-              Edit Academic Percentages &amp; PR
+              Edit Academic Scores &amp; Marks
             </DialogTitle>
           </DialogHeader>
           <form onSubmit={handleSaveScores} noValidate className="space-y-4 py-2">
             <div className="grid grid-cols-1 sm:grid-cols-2 gap-4">
-              {[
-                { key: "tenth_percentage", label: "10th Percentage (%)" },
-                { key: "tenth_percentile", label: "10th PR / Percentile" },
-                { key: "twelfth_percentage", label: "12th Percentage (%)" },
-                { key: "twelfth_percentile", label: "12th PR / Percentile" },
-                { key: "cseet_percentage", label: "CSEET Percentage (%)" },
-                { key: "cs_executive_percentage", label: "CS Executive Percentage (%)" },
-                { key: "cs_professional_percentage", label: "CS Professional Percentage (%)" },
-              ].map((field) => (
+              {SCORE_FIELDS.map((field) => (
                 <div key={field.key} className="space-y-1.5">
                   <Label htmlFor={`score-${field.key}`} className="text-xs font-medium">
                     {field.label}
@@ -1764,8 +1768,8 @@ export default function StudentDetailPage() {
                     id={`score-${field.key}`}
                     type="text"
                     inputMode="decimal"
-                    maxLength={6}
-                    value={(scoresForm as any)[field.key]}
+                    maxLength={field.maxLength}
+                    value={scoresForm[field.key]}
                     onChange={(e) => {
                       const nextVal = sanitizeDecimal(e.target.value, 2);
                       setScoresForm((prev) => ({ ...prev, [field.key]: nextVal }));
@@ -1773,7 +1777,7 @@ export default function StudentDetailPage() {
                         setScoresErrors((prev) => ({ ...prev, [field.key]: undefined }));
                       }
                     }}
-                    placeholder="e.g. 85.50"
+                    placeholder={field.placeholder}
                     className={errorInputClass(Boolean(scoresErrors[field.key]), "h-10 font-mono text-sm")}
                   />
                   <FieldError message={scoresErrors[field.key]} />

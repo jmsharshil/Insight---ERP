@@ -84,6 +84,13 @@ import type {
 import { FinanceLoanConfigCard } from "@/components/finance/FinanceLoanConfigCard";
 
 import { THEME } from "@/config/theme";
+import {
+  QUALIFICATION_OPTIONS,
+  getAllowedCoursesForQualification,
+  getCourseLabel,
+  getDefaultCourseForQualification,
+  getQualificationLabel,
+} from "@/utils/courseQualification";
 import { FieldError, errorInputClass } from "@/components/common/FieldError";
 import {
   FieldErrors,
@@ -332,6 +339,7 @@ const STEP_1_FIELDS = [
   "email",
   "email_parent",
   "qualification",
+  "course",
   "tenth_medium",
   "tenth_board",
   "tenth_school",
@@ -365,15 +373,20 @@ const STEP_2_FIELDS = [
   "fee_structure",
 ];
 
-function checkIsPaymentBounced(
+type PaymentFailureRetryMode = "bounced" | "cash_rejected" | null;
+
+function getPaymentFailureRetryMode(
   paymentStatus?: string | null,
   admissionStatus?: string | null,
-  paymentHistory?: any[]
-): boolean {
+  paymentHistory?: any[],
+  fetchedPaymentChoice?: string | null
+): PaymentFailureRetryMode {
   const payStatus = (paymentStatus || "").trim().toLowerCase();
   const admStatus = (admissionStatus || "").trim().toLowerCase();
+  const defaultMode = (fetchedPaymentChoice || "").trim().toLowerCase();
+
   if (payStatus === "bounced" || admStatus === "bounced") {
-    return true;
+    return "bounced";
   }
   if (
     payStatus &&
@@ -392,33 +405,79 @@ function checkIsPaymentBounced(
       "collected",
     ].includes(payStatus)
   ) {
-    return false;
+    return null;
   }
-  if (!Array.isArray(paymentHistory) || paymentHistory.length === 0) {
-    return false;
-  }
-  const datedItems = paymentHistory
-    .map((item: any, idx: number) => ({
-      status: String(item?.status || "").trim().toLowerCase(),
-      time:
-        item?.timestamp || item?.created_at || item?.date
-          ? new Date(item.timestamp || item.created_at || item.date).getTime()
-          : NaN,
-      idx,
-    }))
-    .sort((a, b) => {
-      if (!Number.isNaN(a.time) && !Number.isNaN(b.time) && a.time !== b.time) {
-        return b.time - a.time;
-      }
-      return b.idx - a.idx;
-    });
 
-  if (datedItems.length > 0 && datedItems[0].status) {
-    return datedItems[0].status === "bounced";
+  if (Array.isArray(paymentHistory) && paymentHistory.length > 0) {
+    const datedItems = paymentHistory
+      .map((item: any, idx: number) => ({
+        status: String(item?.status || "").trim().toLowerCase(),
+        event: String(item?.event || "").trim().toLowerCase(),
+        mode: String(item?.payment_choice || item?.payment_mode || defaultMode || "")
+          .trim()
+          .toLowerCase(),
+        time:
+          item?.timestamp || item?.created_at || item?.date
+            ? new Date(item.timestamp || item.created_at || item.date).getTime()
+            : NaN,
+        idx,
+      }))
+      .sort((a, b) => {
+        if (!Number.isNaN(a.time) && !Number.isNaN(b.time) && a.time !== b.time) {
+          return b.time - a.time;
+        }
+        return b.idx - a.idx;
+      });
+
+    if (datedItems.length > 0 && (datedItems[0].status || datedItems[0].event)) {
+      const latest = datedItems[0];
+      if (latest.status === "bounced" || latest.event === "payment_bounced") {
+        return "bounced";
+      }
+      if (
+        (latest.status === "rejected" || latest.event === "payment_rejected") &&
+        (latest.mode === "cash" || (!latest.mode && payStatus === "rejected"))
+      ) {
+        return "cash_rejected";
+      }
+      if (latest.status) {
+        return null;
+      }
+    }
   }
-  return paymentHistory.some(
-    (item: any) => String(item?.status || "").trim().toLowerCase() === "bounced"
-  );
+
+  if (
+    (payStatus === "rejected" || admStatus === "payment_rejected") &&
+    (defaultMode === "cash" || !defaultMode)
+  ) {
+    return "cash_rejected";
+  }
+
+  if (Array.isArray(paymentHistory) && paymentHistory.length > 0) {
+    if (
+      paymentHistory.some(
+        (item: any) =>
+          String(item?.status || "").trim().toLowerCase() === "bounced" ||
+          String(item?.event || "").trim().toLowerCase() === "payment_bounced"
+      )
+    ) {
+      return "bounced";
+    }
+    if (
+      paymentHistory.some((item: any) => {
+        const st = String(item?.status || "").trim().toLowerCase();
+        const ev = String(item?.event || "").trim().toLowerCase();
+        const mode = String(item?.payment_choice || item?.payment_mode || defaultMode || "")
+          .trim()
+          .toLowerCase();
+        return (st === "rejected" || ev === "payment_rejected") && mode === "cash";
+      })
+    ) {
+      return "cash_rejected";
+    }
+  }
+
+  return null;
 }
 
 /* ─── Reusable Payment History Card ────────────────────────── */
@@ -452,7 +511,8 @@ function PaymentHistoryCard({
                 statusLower === "approved" ||
                 statusLower === "credited";
               const isBounced = statusLower === "bounced";
-              const isFailed = statusLower === "failed" || statusLower === "rejected" || isBounced;
+              const isRejected = statusLower === "rejected";
+              const isFailed = statusLower === "failed" || isRejected || isBounced;
               const eventLabel =
                 item.event === "payment_link_created"
                   ? "Online Payment Link Generated"
@@ -460,7 +520,11 @@ function PaymentHistoryCard({
                     ? "Payment Received & Confirmed"
                     : item.event === "proof_uploaded" || item.event === "payment_submitted"
                       ? "Payment Proof Submitted"
-                      : (item.event || "Payment Transaction").replace(/_/g, " ");
+                      : item.event === "payment_bounced"
+                        ? "Cheque Bounced"
+                        : item.event === "payment_rejected"
+                          ? "Payment Rejected"
+                          : (item.event || "Payment Transaction").replace(/_/g, " ");
 
               const rzpLink = item.razorpay_payment_link || fallbackRazorpayLink;
 
@@ -537,11 +601,13 @@ function PaymentHistoryCard({
                         ? "✅ Paid / Verified"
                         : isBounced
                           ? "⚠️ Cheque Bounced"
-                          : isPending
-                            ? "⏳ Payment Pending"
-                            : isFailed
-                              ? "❌ Failed"
-                              : (item.status || "Recorded")}
+                          : isRejected
+                            ? "❌ Payment Rejected"
+                            : isPending
+                              ? "⏳ Payment Pending"
+                              : isFailed
+                                ? "❌ Failed"
+                                : (item.status || "Recorded")}
                     </Badge>
                   </div>
 
@@ -729,6 +795,7 @@ export default function StudentAdmissionForm() {
   const [admissionStatus, setAdmissionStatus] = useState<string | null>(null);
   const [admissionStatusDisplay, setAdmissionStatusDisplay] = useState<string | null>(null);
   const [admissionPaymentStatus, setAdmissionPaymentStatus] = useState<string | null>(null);
+  const [admissionPaymentChoice, setAdmissionPaymentChoice] = useState<string | null>(null);
   const [totalFeesAmount, setTotalFeesAmount] = useState<string | number | null>(null);
   const [remainingFeesAmount, setRemainingFeesAmount] = useState<string | number | null>(null);
   const [tokenTermsNote, setTokenTermsNote] = useState<string | null>(null);
@@ -757,16 +824,25 @@ export default function StudentAdmissionForm() {
 
   const isStep2Completed = Boolean(isSetupCompleted);
 
-  const isPaymentBounced = useMemo(
-    () => checkIsPaymentBounced(admissionPaymentStatus, admissionStatus, paymentHistory),
-    [admissionPaymentStatus, admissionStatus, paymentHistory]
+  const paymentRetryMode = useMemo(
+    () =>
+      getPaymentFailureRetryMode(
+        admissionPaymentStatus,
+        admissionStatus,
+        paymentHistory,
+        admissionPaymentChoice
+      ),
+    [admissionPaymentStatus, admissionStatus, paymentHistory, admissionPaymentChoice]
   );
+  const isPaymentBounced = paymentRetryMode === "bounced";
+  const isCashRejected = paymentRetryMode === "cash_rejected";
+  const isPaymentRetryRequired = Boolean(paymentRetryMode);
 
   const isFieldLocked = (fieldKey: string) => {
     if (fieldKey === "consent") {
       return false;
     }
-    if (fieldKey === "payment_mode" && isPaymentBounced) {
+    if (fieldKey === "payment_mode" && isPaymentRetryRequired) {
       return false;
     }
     if (!isSetupCompleted) {
@@ -1135,6 +1211,11 @@ export default function StudentAdmissionForm() {
     if (data.remaining_fees != null) setRemainingFeesAmount(data.remaining_fees);
     if (data.status) setAdmissionStatus(data.status);
     if (data.status_display) setAdmissionStatusDisplay(data.status_display);
+    const fetchedPaymentChoice =
+      data.payment_choice || data.payment_mode || cached?.payment_mode || "";
+    setAdmissionPaymentChoice(
+      fetchedPaymentChoice ? String(fetchedPaymentChoice).toLowerCase() : null
+    );
     setAdmissionPaymentStatus(
       data.payment_status ? String(data.payment_status).toLowerCase() : null
     );
@@ -1164,21 +1245,28 @@ export default function StudentAdmissionForm() {
       setAutofilledFields({});
     }
 
-    const fetchedBounced = checkIsPaymentBounced(
+    const fetchedRetryMode = getPaymentFailureRetryMode(
       data.payment_status,
       data.status,
-      data.payment_history
+      data.payment_history,
+      fetchedPaymentChoice
     );
+    const fetchedRetryRequired = Boolean(fetchedRetryMode);
+    if (fetchedRetryRequired) {
+      setFormData((prev) => ({ ...prev, payment_mode: "" }));
+    }
+    const isFinalizedAdmission =
+      data.status === "confirmed" || data.status === "enrolled" || data.status === "approved";
 
     if (targetStep !== undefined) {
       setCurrentStep(targetStep);
+    } else if (fetchedRetryRequired && !isFinalizedAdmission) {
+      setCurrentStep(2);
     } else {
       if (data.status === "submitted" || data.status === "confirmed") {
         setIsSubmitted(true);
         setShowSuccessScreen(true);
         setCurrentStep(4);
-      } else if (fetchedBounced && !data.doc_signature && !data.doc_photo) {
-        setCurrentStep(2);
       } else if (data.doc_signature || data.doc_photo) {
         setIsSubmitted(true);
         setCurrentStep(4);
@@ -1663,13 +1751,21 @@ export default function StudentAdmissionForm() {
       if (field === "payment_type" && processedValue === "token" && !prev.payment_mode) {
         updated.payment_mode = "online";
       }
-      if (field === "course") {
-        if (processedValue === "cseet") {
+      const effectiveCourse =
+        field === "qualification" && !isStep2Completed && !autofilledFields.course
+          ? getDefaultCourseForQualification(String(processedValue))
+          : field === "course"
+          ? String(processedValue)
+          : null;
+
+      if (effectiveCourse) {
+        updated.course = effectiveCourse;
+        if (effectiveCourse === "cseet") {
           updated.group_module = "full";
           if (!["june", "oct", "feb"].includes(prev.batch_attempt)) {
             updated.batch_attempt = "june";
           }
-        } else if (processedValue === "cs_executive" || processedValue === "cs_professional") {
+        } else if (effectiveCourse === "cs_executive" || effectiveCourse === "cs_professional") {
           updated.combo_offer = false;
           updated.group_module = "module_1";
           if (!["june", "dec"].includes(prev.batch_attempt)) {
@@ -1682,8 +1778,12 @@ export default function StudentAdmissionForm() {
       return updated;
     });
 
-    if (fieldErrors[field]) {
-      setFieldErrors((prev) => ({ ...prev, [field]: undefined }));
+    if (fieldErrors[field] || (field === "qualification" && fieldErrors.course)) {
+      setFieldErrors((prev) => ({
+        ...prev,
+        [field]: undefined,
+        ...(field === "qualification" ? { course: undefined } : {}),
+      }));
     }
   };
 
@@ -1710,16 +1810,8 @@ export default function StudentAdmissionForm() {
   useEffect(() => {
     if (isStep2Completed || autofilledFields.course) return;
     setFormData((prev) => {
-      const q = prev.qualification;
-      let newCourse = prev.course;
-      if (q === "appearing_12" || q === "pass_12") {
-        newCourse = "cseet";
-      } else if (q === "cseet_pass" || q === "graduate" || q === "post_graduate") {
-        newCourse = "cs_executive";
-      } else if (q === "cs_executive_pass") {
-        newCourse = "cs_professional";
-      }
-      return newCourse !== prev.course ? { ...prev, course: newCourse } : prev;
+      const newCourse = getDefaultCourseForQualification(prev.qualification);
+      return newCourse && newCourse !== prev.course ? { ...prev, course: newCourse } : prev;
     });
   }, [formData.qualification, isStep2Completed, autofilledFields.course]);
 
@@ -2243,6 +2335,7 @@ interface ModuleOption {
         pincode: validatePincode(formData.pincode, true),
         country: validateRequired(formData.country, "Country"),
         qualification: validateRequired(formData.qualification, "Current Qualification"),
+        course: validateRequired(formData.course, "Level"),
         tenth_board: validateRequired(formData.tenth_board, "10th Board"),
         tenth_medium: validateRequired(formData.tenth_medium, "10th Medium"),
         tenth_school: validateRequired(formData.tenth_school, "10th School Name"),
@@ -2271,7 +2364,7 @@ interface ModuleOption {
       setFieldErrors({});
     }
 
-    if (currentStep === 2 && isStep2Completed && !isPaymentBounced) {
+    if (currentStep === 2 && isStep2Completed && !isPaymentRetryRequired) {
       nextStep();
       return;
     }
@@ -2284,6 +2377,11 @@ interface ModuleOption {
         formData.payment_mode !== "online"
       ) {
         modeErr = "Your previous payment bounced. Please select Cash or Online Payment to make a new payment.";
+      } else if (
+        isCashRejected &&
+        !["cash", "cheque", "online"].includes(formData.payment_mode)
+      ) {
+        modeErr = "Your previous cash payment was rejected. Please select Cash, Cheque, or Online Payment to make a new payment.";
       }
 
       const step2Errors = cleanErrors({
@@ -2323,7 +2421,7 @@ interface ModuleOption {
 
   /* ── Submit Steps 1-3 ── */
   const submitData = (stepToSubmit: number) => {
-    if (stepToSubmit === 2 && isStep2Completed && !isPaymentBounced) {
+    if (stepToSubmit === 2 && isStep2Completed && !isPaymentRetryRequired) {
       nextStep();
       return;
     }
@@ -2468,7 +2566,7 @@ interface ModuleOption {
           }
 
           // 2nd API call: POST to /setup/ using axiosRequest directly
-          const wasBounced = isPaymentBounced;
+          const wasRetryPayment = isPaymentRetryRequired;
           try {
             setLoading(true);
             const setupResponse = await axiosRequest({
@@ -2482,12 +2580,15 @@ interface ModuleOption {
             if (setupData?.status_display) setAdmissionStatusDisplay(setupData.status_display);
             if (setupData?.payment_status) {
               setAdmissionPaymentStatus(String(setupData.payment_status).toLowerCase());
-            } else if (wasBounced) {
+            } else if (wasRetryPayment) {
               setAdmissionPaymentStatus("pending");
+            }
+            if (formData.payment_mode) {
+              setAdmissionPaymentChoice(String(formData.payment_mode).toLowerCase());
             }
             if (setupData?.razorpay_payment_link) {
               setRazorpayPaymentLink(setupData.razorpay_payment_link);
-            } else if (wasBounced && formData.payment_mode === "cash") {
+            } else if (wasRetryPayment && formData.payment_mode === "cash") {
               setRazorpayPaymentLink(null);
             }
             if (Array.isArray(setupData?.payment_history)) setPaymentHistory(setupData.payment_history);
@@ -2502,7 +2603,7 @@ interface ModuleOption {
               resData?.fee_terms_note;
             if (setupTerms) setTokenTermsNote(setupTerms);
 
-            if (wasBounced) {
+            if (wasRetryPayment) {
               setPaymentScreenshot(null);
               setExistingPaymentScreenshot(null);
               setTransactionId("");
@@ -3618,6 +3719,61 @@ interface ModuleOption {
               )}
 
           {/* ════════════════════════════════════════════════════════ */}
+          {/*  QUALIFICATION & LEVEL SELECTION                       */}
+          {/* ════════════════════════════════════════════════════════ */}
+          <SectionCard icon={GraduationCap} title="Qualification & Level Selection">
+            <div className="grid grid-cols-1 sm:grid-cols-2 gap-4 sm:gap-6">
+              <div className="space-y-1.5">
+                <Label className="text-xs sm:text-sm font-medium" style={{ color: T.text }}>
+                  Current Qualification <span style={{ color: T.error }}>*</span>
+                </Label>
+                <Select
+                  value={formData.qualification}
+                  onValueChange={(val) => handleChange("qualification", val)}
+                  disabled={isFieldLocked("qualification")}
+                >
+                  <SelectTrigger className={errorInputClass(Boolean(fieldErrors.qualification), "h-10 sm:h-11 text-sm")}>
+                    <SelectValue />
+                  </SelectTrigger>
+                  <SelectContent>
+                    {QUALIFICATION_OPTIONS.map((opt) => (
+                      <SelectItem key={opt.value} value={opt.value}>
+                        {opt.label}
+                      </SelectItem>
+                    ))}
+                  </SelectContent>
+                </Select>
+                <FieldError message={fieldErrors.qualification} />
+              </div>
+
+              <div className="space-y-1.5">
+                <Label className="text-xs sm:text-sm font-medium" style={{ color: T.text }}>
+                  Level (Course) <span style={{ color: T.error }}>*</span>
+                </Label>
+                <Select
+                  value={formData.course}
+                  onValueChange={(val) => handleChange("course", val)}
+                  disabled={isFieldLocked("course")}
+                >
+                  <SelectTrigger className={errorInputClass(Boolean(fieldErrors.course), "h-10 sm:h-11 text-sm")}>
+                    <SelectValue placeholder="Select Level">
+                      {getCourseLabel(formData.course)}
+                    </SelectValue>
+                  </SelectTrigger>
+                  <SelectContent>
+                    {getAllowedCoursesForQualification(formData.qualification, formData.course).map((opt) => (
+                      <SelectItem key={opt.value} value={opt.value}>
+                        {opt.label}
+                      </SelectItem>
+                    ))}
+                  </SelectContent>
+                </Select>
+                <FieldError message={fieldErrors.course} />
+              </div>
+            </div>
+          </SectionCard>
+
+          {/* ════════════════════════════════════════════════════════ */}
           {/*  PERSONAL INFORMATION                                */}
           {/* ════════════════════════════════════════════════════════ */}
           <SectionCard icon={User} title="Personal Information">
@@ -4243,15 +4399,27 @@ interface ModuleOption {
           {/* ════════════════════════════════════════════════════════ */}
           {currentStep === 2 && (
             <>
-              {/* ── View-Only / Bounced Payment Notice Banner ── */}
+              {/* ── View-Only / Payment Retry Notice Banner ── */}
               {isStep2Completed && (
-                isPaymentBounced ? (
+                isPaymentRetryRequired ? (
                   <div className="flex items-start gap-3 p-4 rounded-2xl bg-red-500/10 border border-red-300 dark:border-red-700/60 text-red-950 dark:text-red-200">
                     <AlertCircle className="w-5 h-5 text-red-600 dark:text-red-400 mt-0.5 shrink-0" />
                     <div className="text-xs sm:text-sm space-y-0.5">
-                      <p className="font-bold">Previous Payment Bounced — Select New Payment Mode</p>
+                      <p className="font-bold">
+                        {isCashRejected
+                          ? "Previous Cash Payment Rejected — Select New Payment Mode"
+                          : "Previous Payment Bounced — Select New Payment Mode"}
+                      </p>
                       <p className="text-red-800/90 dark:text-red-300/90 leading-relaxed">
-                        Your previous cheque payment bounced. Please select <strong>Cash</strong> or <strong>Online Payment</strong> below to make a new payment.
+                        {isCashRejected ? (
+                          <>
+                            Your previous cash payment was rejected. Please select <strong>Cash</strong>, <strong>Cheque</strong>, or <strong>Online Payment</strong> below to make a new payment.
+                          </>
+                        ) : (
+                          <>
+                            Your previous cheque payment bounced. Please select <strong>Cash</strong> or <strong>Online Payment</strong> below to make a new payment.
+                          </>
+                        )}
                       </p>
                     </div>
                   </div>
@@ -4273,51 +4441,53 @@ interface ModuleOption {
           {/* ════════════════════════════════════════════════════════ */}
           <SectionCard icon={GraduationCap} title="Academic Preferences">
             <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-3 gap-4 sm:gap-6">
-              {/* Qualification */}
+              {/* Qualification (Locked from Step 1) */}
               <div className="space-y-1.5">
                 <Label className="text-xs sm:text-sm font-medium" style={{ color: T.text }}>
                   Current Qualification <span style={{ color: T.error }}>*</span>
+                  <span className="ml-1.5 text-[10px] font-normal text-muted-foreground">(Selected in Step 1)</span>
                 </Label>
                 <Select
                   value={formData.qualification}
                   onValueChange={(val) => handleChange("qualification", val)}
-                  disabled={isFieldLocked("qualification") || isStep2Completed}
+                  disabled
                 >
-                  <SelectTrigger className="h-10 sm:h-11 text-sm">
-                    <SelectValue />
+                  <SelectTrigger className="h-10 sm:h-11 text-sm bg-muted/50 cursor-not-allowed">
+                    <SelectValue placeholder="Select Qualification">
+                      {getQualificationLabel(formData.qualification)}
+                    </SelectValue>
                   </SelectTrigger>
                   <SelectContent>
-                    <SelectItem value="appearing_12">Appearing 12th</SelectItem>
-                    <SelectItem value="pass_12">Passed 12th</SelectItem>
-                    <SelectItem value="cseet_pass">CSEET Pass</SelectItem>
-                    <SelectItem value="cs_executive_pass">CS Executive Pass</SelectItem>
-                    <SelectItem value="graduate">Graduate</SelectItem>
-                    <SelectItem value="post_graduate">Post Graduate</SelectItem>
+                    {QUALIFICATION_OPTIONS.map((opt) => (
+                      <SelectItem key={opt.value} value={opt.value}>
+                        {opt.label}
+                      </SelectItem>
+                    ))}
                   </SelectContent>
                 </Select>
               </div>
+              {/* Level / Course (Locked from Step 1) */}
               <div className="space-y-1.5">
                 <Label className="text-xs sm:text-sm font-medium" style={{ color: T.text }}>
-                  Course <span style={{ color: T.error }}>*</span>
+                  Level (Course) <span style={{ color: T.error }}>*</span>
+                  <span className="ml-1.5 text-[10px] font-normal text-muted-foreground">(Selected in Step 1)</span>
                 </Label>
                 <Select
                   value={formData.course}
                   onValueChange={(val) => handleChange("course", val)}
-                  disabled={isFieldLocked("course") || isStep2Completed}
+                  disabled
                 >
-                  <SelectTrigger className="h-10 sm:h-11 text-sm">
-                    <SelectValue />
+                  <SelectTrigger className="h-10 sm:h-11 text-sm bg-muted/50 cursor-not-allowed">
+                    <SelectValue placeholder="Select Level">
+                      {getCourseLabel(formData.course)}
+                    </SelectValue>
                   </SelectTrigger>
                   <SelectContent>
-                    {["appearing_12", "pass_12"].includes(formData.qualification) && (
-                      <SelectItem value="cseet">CSEET</SelectItem>
-                    )}
-                    {["cseet_pass", "graduate", "post_graduate"].includes(formData.qualification) && (
-                      <SelectItem value="cs_executive">CS Executive</SelectItem>
-                    )}
-                    {formData.qualification === "cs_executive_pass" && (
-                      <SelectItem value="cs_professional">CS Professional</SelectItem>
-                    )}
+                    {getAllowedCoursesForQualification(formData.qualification, formData.course).map((opt) => (
+                      <SelectItem key={opt.value} value={opt.value}>
+                        {opt.label}
+                      </SelectItem>
+                    ))}
                   </SelectContent>
                 </Select>
               </div>
@@ -4418,17 +4588,19 @@ interface ModuleOption {
                     value={
                       isPaymentBounced && formData.payment_mode === "cheque"
                         ? ""
-                        : formData.payment_mode || (isPaymentBounced ? "" : "online")
+                        : formData.payment_mode || (isPaymentRetryRequired ? "" : "online")
                     }
                     onValueChange={(val) => handleChange("payment_mode", val)}
-                    disabled={(isFieldLocked("payment_mode") || isStep2Completed) && !isPaymentBounced}
+                    disabled={(isFieldLocked("payment_mode") || isStep2Completed) && !isPaymentRetryRequired}
                   >
                     <SelectTrigger className={errorInputClass(Boolean(fieldErrors.payment_mode), "h-10 sm:h-11 text-sm")}>
                       <SelectValue
                         placeholder={
-                          isPaymentBounced
-                            ? "Select Cash or Online Payment"
-                            : "Select Payment Mode"
+                          isCashRejected
+                            ? "Select Cash, Cheque, or Online Payment"
+                            : isPaymentBounced
+                              ? "Select Cash or Online Payment"
+                              : "Select Payment Mode"
                         }
                       />
                     </SelectTrigger>
@@ -4439,9 +4611,11 @@ interface ModuleOption {
                     </SelectContent>
                   </Select>
                   <FieldError message={fieldErrors.payment_mode} />
-                  {isPaymentBounced && !fieldErrors.payment_mode && (
+                  {isPaymentRetryRequired && !fieldErrors.payment_mode && (
                     <p className="text-[11px] font-medium text-red-600">
-                      Payment bounced: choose Cash or Online Payment to proceed.
+                      {isCashRejected
+                        ? "Cash payment rejected: choose Cash, Cheque, or Online Payment to proceed."
+                        : "Payment bounced: choose Cash or Online Payment to proceed."}
                     </p>
                   )}
                 </div>
@@ -4860,7 +5034,7 @@ interface ModuleOption {
                 <Button type="button" variant="outline" onClick={prevStep} className="h-12 px-8 font-semibold">
                   Back
                 </Button>
-                {isStep2Completed && !isPaymentBounced ? (
+                {isStep2Completed && !isPaymentRetryRequired ? (
                   <Button
                     type="button"
                     onClick={nextStep}
@@ -4873,7 +5047,7 @@ interface ModuleOption {
                   <Button type="submit" disabled={loading} className="h-12 px-8 font-semibold" style={{ background: T.primary, color: T.black }}>
                     {loading ? (
                       <><Loader2 className="w-5 h-5 mr-2 animate-spin" /> Saving...</>
-                    ) : isPaymentBounced ? (
+                    ) : isPaymentRetryRequired ? (
                       "Proceed to New Payment"
                     ) : (
                       formData.payment_type === "finance" ? "Next: SchoFee Loan" : "Next: Payment Proof"

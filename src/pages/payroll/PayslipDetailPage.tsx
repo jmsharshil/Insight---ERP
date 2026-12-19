@@ -224,7 +224,12 @@ export default function PayslipDetailPage() {
     const parts: string[] = [];
     let current = "";
     payslip.deduction_note.split(/,\s*/).forEach((chunk: string) => {
-      const isStartOfNew = /^Absent/.test(chunk) || /^Late check-in\/out/.test(chunk) || /^Leave/.test(chunk) || /^Retention/.test(chunk);
+      const isStartOfNew =
+        /^Absent/i.test(chunk) ||
+        /^Late check-in\/out/i.test(chunk) ||
+        /^Leave/i.test(chunk) ||
+        /^Sandwich/i.test(chunk) ||
+        /^Retention/i.test(chunk);
       if (current && /:\s*[+-]?\d+(\.\d+)?\s*$/.test(current)) {
         parts.push(current);
         current = chunk;
@@ -239,6 +244,36 @@ export default function PayslipDetailPage() {
     if (current) parts.push(current);
     return parts;
   }, [payslip?.deduction_note]);
+
+  const sandwichSummary = useMemo(() => {
+    const notes = Array.isArray(payslip?.leave_notes) ? payslip.leave_notes : [];
+    const sandwichNotes = notes.filter(
+      (n: any) =>
+        Boolean(n?.is_sandwich) ||
+        String(n?.effective_leave_type || "").toLowerCase() === "sandwich",
+    );
+    const totalSandwichDays = sandwichNotes.reduce(
+      (sum: number, n: any) => sum + Number(n?.sandwich_days || 0),
+      0,
+    );
+    const totalLeaveDays = sandwichNotes.reduce(
+      (sum: number, n: any) => sum + Number(n?.days || 0),
+      0,
+    );
+    const sandwichDates = Array.from(
+      new Set(
+        sandwichNotes.flatMap((n: any) =>
+          Array.isArray(n?.sandwich_dates) ? n.sandwich_dates : [],
+        ),
+      ),
+    ) as string[];
+    return {
+      count: sandwichNotes.length,
+      totalSandwichDays,
+      totalLeaveDays,
+      sandwichDates,
+    };
+  }, [payslip?.leave_notes]);
 
   // Map session reports to their parent day date, batch, subject, etc.
   const sessionInfoMap = useMemo(() => {
@@ -705,6 +740,11 @@ export default function PayslipDetailPage() {
               {(payslip.leave_notes?.length ?? 0) > 0 && (
                 <span className="text-primary font-medium">({payslip.leave_notes?.length} approved)</span>
               )}
+              {sandwichSummary.count > 0 && (
+                <span className="text-amber-600 font-semibold">
+                  ({sandwichSummary.totalSandwichDays} sandwich {sandwichSummary.totalSandwichDays === 1 ? "day" : "days"})
+                </span>
+              )}
               <span>•</span>
               {Number(payslip.per_paper_rate || 0) > 0 || payslip.employment_type === "paper_checker" ? (
                 <span>{payslip.sessions_conducted ?? 0} papers</span>
@@ -934,7 +974,7 @@ export default function PayslipDetailPage() {
               title="Click to view in Leaves module"
             >
               <div>
-                <div className="flex items-center gap-1.5">
+                <div className="flex items-center gap-1.5 flex-wrap">
                   <p className="text-sm font-medium text-foreground group-hover:text-primary transition-colors">
                     Excess Leave Deductions
                   </p>
@@ -943,9 +983,18 @@ export default function PayslipDetailPage() {
                       {payslip.leave_notes?.length} record(s)
                     </Badge>
                   )}
+                  {sandwichSummary.count > 0 && (
+                    <Badge variant="outline" className="text-[10px] bg-amber-50 text-amber-700 border-amber-200 font-semibold">
+                      Sandwich: {sandwichSummary.totalLeaveDays} day(s) ({sandwichSummary.totalSandwichDays} bridged)
+                    </Badge>
+                  )}
                   <ExternalLink className="w-3.5 h-3.5 text-muted-foreground opacity-60 group-hover:opacity-100 group-hover:text-primary transition-all shrink-0" />
                 </div>
-                <p className="text-xs text-muted-foreground">Unpaid or over-limit leaves taken</p>
+                <p className="text-xs text-muted-foreground">
+                  {sandwichSummary.count > 0
+                    ? "Unpaid, sandwich policy, or over-limit leaves taken"
+                    : "Unpaid or over-limit leaves taken"}
+                </p>
               </div>
               <span className="font-mono text-sm font-semibold text-red-600">
                 - ₹{calculations?.leaveDeductions.toLocaleString("en-IN", { minimumFractionDigits: 2, maximumFractionDigits: 2 })}
@@ -1029,6 +1078,9 @@ export default function PayslipDetailPage() {
 
               const absenceMatch = text.match(/^Absent(?: \(\d+ days?\))? on (.*)/);
               const lateMatch = text.match(/^Late check-in\/out on (.*?)(?:\s*\(([^)]+)\))?$/);
+              const sandwichMatch = text.match(
+                /^Sandwich leave\s*(?:\((\d+(?:\.\d+)?)\s*days?\s*on\s*([^)]+)\)|on\s*(.*))?/i,
+              );
               const retentionMatch = text.match(/^Retention\s*\(([^)]+)\)/);
 
               if (absenceMatch) {
@@ -1039,6 +1091,16 @@ export default function PayslipDetailPage() {
                 title = "Late Attendance Penalty";
                 dates = lateMatch[1].split(/,\s*/);
                 subtitle = lateMatch[2] ? `Penalty: ${lateMatch[2]}` : "Policy deduction";
+              } else if (sandwichMatch) {
+                title = "Sandwich Leave Deductions";
+                const rawDates = sandwichMatch[2] || sandwichMatch[3] || "";
+                dates = rawDates
+                  .split(/,\s*/)
+                  .map((d) => d.trim())
+                  .filter(Boolean);
+                subtitle = sandwichMatch[1]
+                  ? `${sandwichMatch[1]} day(s) deducted under sandwich policy`
+                  : "Sandwich leave policy deduction";
               } else if (retentionMatch) {
                 title = "Contract Retention Deposit";
                 subtitle = `Retention Rate: ${retentionMatch[1]}`;
@@ -1235,10 +1297,17 @@ export default function PayslipDetailPage() {
         <div className="bg-white rounded-2xl border border-border p-6 shadow-sm space-y-4">
           <div className="flex flex-wrap items-center justify-between gap-3 border-b border-border/70 pb-3">
             <div>
-              <h3 className="font-semibold text-base text-foreground flex items-center gap-2">
-                <CalendarDays className="w-4 h-4 text-blue-600" />
-                Approved Leave Records & Policy Breakdown
-              </h3>
+              <div className="flex items-center gap-2 flex-wrap">
+                <h3 className="font-semibold text-base text-foreground flex items-center gap-2">
+                  <CalendarDays className="w-4 h-4 text-blue-600" />
+                  Approved Leave Records & Policy Breakdown
+                </h3>
+                {sandwichSummary.count > 0 && (
+                  <Badge variant="outline" className="text-[11px] bg-amber-50 text-amber-800 border-amber-300 font-semibold">
+                    Sandwich Leave Applied ({sandwichSummary.totalSandwichDays} bridged {sandwichSummary.totalSandwichDays === 1 ? "day" : "days"})
+                  </Badge>
+                )}
+              </div>
               <p className="text-xs text-muted-foreground mt-0.5">
                 Staff leaves tracked during this payroll cycle and their impact on salary deductions
               </p>
@@ -1257,6 +1326,14 @@ export default function PayslipDetailPage() {
             {(payslip.leave_notes || []).map((note: any, idx: number) => {
               const isUnpaid = Boolean(note.is_unpaid || note.leave_type === "unpaid");
               const isHalfDay = Boolean(note.is_half_day);
+              const isSandwich = Boolean(
+                note.is_sandwich ||
+                  String(note.effective_leave_type || "").toLowerCase() === "sandwich",
+              );
+              const sandwichDays = Number(note.sandwich_days || 0);
+              const sandwichDates: string[] = Array.isArray(note.sandwich_dates)
+                ? note.sandwich_dates
+                : [];
               const days = note.days ?? (isHalfDay ? 0.5 : 1);
               const formattedFrom = formatLeaveDate(note.date_from);
               const formattedTo = formatLeaveDate(note.date_to);
@@ -1269,7 +1346,11 @@ export default function PayslipDetailPage() {
                 <div
                   key={idx}
                   onClick={() => handleNavigateToLeave(note)}
-                  className="bg-white p-4 rounded-xl border border-border shadow-sm hover:border-primary/60 hover:shadow-md hover:bg-slate-50/50 transition-all cursor-pointer group flex flex-col justify-between"
+                  className={`p-4 rounded-xl border shadow-sm hover:border-primary/60 hover:shadow-md transition-all cursor-pointer group flex flex-col justify-between ${
+                    isSandwich
+                      ? "bg-amber-50/30 border-amber-300/80 hover:bg-amber-50/50"
+                      : "bg-white border-border hover:bg-slate-50/50"
+                  }`}
                   title="Click to view in Leaves module"
                 >
                   <div className="space-y-2">
@@ -1289,6 +1370,14 @@ export default function PayslipDetailPage() {
                           >
                             {isUnpaid ? "Unpaid (LOP)" : "Paid Leave"}
                           </Badge>
+                          {isSandwich && (
+                            <Badge
+                              variant="outline"
+                              className="text-[10px] font-semibold bg-amber-100 text-amber-800 border-amber-300 py-0 h-4"
+                            >
+                              Sandwich Leave
+                            </Badge>
+                          )}
                           {isHalfDay && (
                             <Badge
                               variant="outline"
@@ -1315,6 +1404,37 @@ export default function PayslipDetailPage() {
                         {isUnpaid ? "Deduction" : "Covered"}
                       </span>
                     </div>
+
+                    {isSandwich && (
+                      <div className="rounded-lg bg-amber-50 border border-amber-200/80 px-2.5 py-2 text-[11px] text-amber-900 space-y-1">
+                        <div className="flex items-center justify-between gap-2 font-semibold">
+                          <span>
+                            Effective Type:{" "}
+                            <span className="capitalize">
+                              {(note.effective_leave_type || "sandwich").replace(/_/g, " ")}
+                            </span>
+                          </span>
+                          {sandwichDays > 0 && (
+                            <span className="font-mono">
+                              +{sandwichDays} sandwich {sandwichDays === 1 ? "day" : "days"}
+                            </span>
+                          )}
+                        </div>
+                        {sandwichDates.length > 0 && (
+                          <div className="flex items-center gap-1 flex-wrap text-amber-800">
+                            <span className="font-medium">Sandwich Date(s):</span>
+                            {sandwichDates.map((sd, sIdx) => (
+                              <span
+                                key={sIdx}
+                                className="font-mono bg-white/80 border border-amber-200 px-1.5 py-0.5 rounded text-[10px]"
+                              >
+                                {formatLeaveDate(sd)}
+                              </span>
+                            ))}
+                          </div>
+                        )}
+                      </div>
+                    )}
 
                     {(note.reason || note.notes || note.remarks || note.description) && (
                       <p className="text-xs text-muted-foreground mt-2 line-clamp-2">
@@ -2172,6 +2292,14 @@ export default function PayslipDetailPage() {
                 {(payslip.leave_notes || []).map((note: any, idx: number) => {
                   const isUnpaid = Boolean(note.is_unpaid || note.leave_type === "unpaid");
                   const isHalfDay = Boolean(note.is_half_day);
+                  const isSandwich = Boolean(
+                    note.is_sandwich ||
+                      String(note.effective_leave_type || "").toLowerCase() === "sandwich",
+                  );
+                  const sandwichDays = Number(note.sandwich_days || 0);
+                  const sandwichDates: string[] = Array.isArray(note.sandwich_dates)
+                    ? note.sandwich_dates
+                    : [];
                   const days = note.days ?? (isHalfDay ? 0.5 : 1);
                   const formattedFrom = formatLeaveDate(note.date_from);
                   const formattedTo = formatLeaveDate(note.date_to);
@@ -2180,17 +2308,31 @@ export default function PayslipDetailPage() {
                       ? formattedFrom
                       : `${formattedFrom} to ${formattedTo}`;
                   return (
-                    <div key={idx} className="px-3 py-1.5 flex justify-between items-center">
+                    <div key={idx} className="px-3 py-1.5 flex justify-between items-start gap-2">
                       <div>
                         <span className="font-semibold capitalize">{(note.leave_type || "Leave").replace(/_/g, " ")} Leave</span>
+                        {isSandwich && (
+                          <span className="ml-1.5 font-semibold text-amber-700">
+                            [Sandwich{note.effective_leave_type ? ` · Effective: ${String(note.effective_leave_type).replace(/_/g, " ")}` : ""}]
+                          </span>
+                        )}
                         <span className="text-slate-600 ml-2">
-                          ({dates} · {days} {days === 1 ? "day" : "days"}{isHalfDay ? " · Half Day" : ""})
+                          ({dates} · {days} {days === 1 ? "day" : "days"}
+                          {isHalfDay ? " · Half Day" : ""}
+                          {isSandwich && sandwichDays > 0
+                            ? ` · ${sandwichDays} sandwich ${sandwichDays === 1 ? "day" : "days"}`
+                            : ""})
                         </span>
+                        {isSandwich && sandwichDates.length > 0 && (
+                          <span className="text-amber-700 ml-2 font-mono">
+                            Sandwich Date(s): {sandwichDates.map((sd) => formatLeaveDate(sd)).join(", ")}
+                          </span>
+                        )}
                         {(note.reason || note.notes || note.remarks) && (
                           <span className="text-slate-400 italic ml-2">— {note.reason || note.notes || note.remarks}</span>
                         )}
                       </div>
-                      <span className={`font-semibold ${isUnpaid ? "text-red-700" : "text-emerald-700"}`}>
+                      <span className={`font-semibold shrink-0 ${isUnpaid ? "text-red-700" : "text-emerald-700"}`}>
                         {isUnpaid ? "Unpaid (LOP)" : "Paid Leave"}
                       </span>
                     </div>

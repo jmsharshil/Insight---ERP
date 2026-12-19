@@ -35,6 +35,11 @@ import {
   CreditCard,
   Building2,
   Banknote,
+  Link2,
+  ExternalLink,
+  Copy,
+  Check,
+  Loader2,
 } from "lucide-react";
 
 import ReportsTab from "./tabs/ReportsTab";
@@ -139,6 +144,7 @@ import { setStudents, setStudentsLoading, setStudentsError } from "@/redux/slice
 import { setCourses } from "@/redux/slices/coursesSlice";
 import { RootState, AppDispatch } from "@/store";
 import { API } from "@/service/api";
+import { axiosRequest } from "@/service/axiosRequest";
 
 const toNumber = (value: any) => {
   const n = Number(value);
@@ -382,11 +388,20 @@ export default function FeesPage() {
   const [installments, setInstallments] = useState<any[]>([]);
   const [installmentsLoading, setInstallmentsLoading] = useState(false);
   const [createInstallmentOpen, setCreateInstallmentOpen] = useState(false);
+  const [createInstallmentPrefill, setCreateInstallmentPrefill] = useState<{
+    studentId?: string;
+    studentFeeId?: string;
+  } | null>(null);
   const [createInstallmentLoading, setCreateInstallmentLoading] = useState(false);
   const [approveLoadingId, setApproveLoadingId] = useState<string | null>(null);
   const [viewingInstallment, setViewingInstallment] = useState<any | null>(null);
   const [installmentCreatedMessage, setInstallmentCreatedMessage] = useState<string | null>(null);
   const [rejectInstallment, setRejectInstallment] = useState<any | null>(null);
+  const [recordPrefill, setRecordPrefill] = useState<{
+    studentId?: string;
+    studentFeeId?: string;
+    installmentItemId?: string;
+  } | null>(null);
 
   const [instStudentId, setInstStudentId] = useState("");
   const [instStudentFeeId, setInstStudentFeeId] = useState("");
@@ -409,13 +424,15 @@ export default function FeesPage() {
   const [myFeesData, setMyFeesData] = useState<any>(null);
   const [myFeesLoading, setMyFeesLoading] = useState(false);
   const [myFeesFetched, setMyFeesFetched] = useState(false);
+  const [myApiInstallments, setMyApiInstallments] = useState<any[]>([]);
 
   const fetchInstallments = useCallback(
-    (studentName?: string, status?: string) => {
+    (studentName?: string, status?: string, studentFeeId?: string) => {
       let url: string = API.INSTALLMENTS.LIST;
       const params = new URLSearchParams();
       if (studentName?.trim()) params.append("search", studentName.trim());
       if (status && status !== "all") params.append("status", status);
+      if (studentFeeId) params.append("student_fee_id", studentFeeId);
 
       const queryString = params.toString();
       if (queryString) {
@@ -496,10 +513,10 @@ export default function FeesPage() {
   }, [refStudentName]);
 
   useEffect(() => {
-    if (activeTab === "installments" && !isStudentLike) {
+    if ((activeTab === "installments" || adminRecordPaymentOpen) && !isStudentLike) {
       fetchInstallments(debouncedInstStudentName, instStatus);
     }
-  }, [activeTab, isStudentLike, fetchInstallments, debouncedInstStudentName, instStatus]);
+  }, [activeTab, adminRecordPaymentOpen, isStudentLike, fetchInstallments, debouncedInstStudentName, instStatus]);
 
   useEffect(() => {
     if (activeTab === "payments" && !isStudentLike) {
@@ -515,8 +532,10 @@ export default function FeesPage() {
 
   useEffect(() => {
     if (
-      (activeTab === "structures" || 
-       activeTab === "student-fees") && 
+      (activeTab === "structures" ||
+       activeTab === "student-fees" ||
+       activeTab === "installments" ||
+       createInstallmentOpen) &&
       !isStudentLike &&
       !feeStructuresFetched
     ) {
@@ -541,13 +560,18 @@ export default function FeesPage() {
         },
       });
     }
-  }, [dispatch, activeTab, isStudentLike, feeStructuresFetched]);
+  }, [dispatch, activeTab, createInstallmentOpen, isStudentLike, feeStructuresFetched]);
 
   useEffect(() => {
-    if (activeTab === "student-fees" && !isStudentLike) {
+    if (
+      (activeTab === "student-fees" ||
+        ((activeTab === "installments" || createInstallmentOpen || adminRecordPaymentOpen) &&
+          studentFees.length === 0)) &&
+      !isStudentLike
+    ) {
       fetchStudentFees(debouncedSfStudentName, sfStatus, sfBatch, sfDateFrom, sfDateTo);
     }
-  }, [fetchStudentFees, debouncedSfStudentName, sfStatus, sfBatch, sfDateFrom, sfDateTo, activeTab, isStudentLike]);
+  }, [fetchStudentFees, debouncedSfStudentName, sfStatus, sfBatch, sfDateFrom, sfDateTo, activeTab, createInstallmentOpen, adminRecordPaymentOpen, studentFees.length, isStudentLike]);
 
   const fetchRefunds = useCallback(
     (studentName?: string, status?: string) => {
@@ -768,9 +792,11 @@ export default function FeesPage() {
       getResponse: (res: any) => {
         toast.success(res?.message || "Installment plan created successfully.");
         setCreateInstallmentOpen(false);
+        setCreateInstallmentPrefill(null);
         setViewingInstallment(res?.data || res);
         setInstallmentCreatedMessage(res?.message || null);
-        fetchInstallments();
+        fetchInstallments(debouncedInstStudentName, instStatus);
+        fetchStudentFees(debouncedSfStudentName, sfStatus, sfBatch, sfDateFrom, sfDateTo);
       },
       getError: (err: any) => {
         const msg =
@@ -778,6 +804,36 @@ export default function FeesPage() {
         toast.error(msg);
       },
     });
+  }
+
+  async function handleGenerateInstallmentLink(
+    studentFeeId: string,
+    installmentItemId: string,
+  ): Promise<{ short_url?: string } | null> {
+    try {
+      const res = await axiosRequest({
+        baseURL: import.meta.env.VITE_APP_BASE_URL,
+        method: "POST",
+        url: API.FEES.RAZORPAY_GENERATE_LINK,
+        data: {
+          student_fee_id: studentFeeId,
+          installment_item_id: installmentItemId,
+        },
+      });
+      const data = res?.data?.data || res?.data || res;
+      toast.success(
+        res?.data?.message || "Razorpay payment link generated and sent to student!",
+      );
+      return data;
+    } catch (err: any) {
+      const msg =
+        err?.response?.data?.message ||
+        err?.response?.data?.error ||
+        err?.message ||
+        "Failed to generate Razorpay payment link";
+      toast.error(msg);
+      return null;
+    }
   }
 
   function handleApproveRejectInstallment(id: string, status: string, rejection_reason = "") {
@@ -1146,8 +1202,8 @@ export default function FeesPage() {
   }, [myFeeRoot]);
 
   const myInstallments = useMemo(() => {
-    return myFeeRoot?.installments ?? [];
-  }, [myFeeRoot]);
+    return myApiInstallments.length > 0 ? myApiInstallments : (myFeeRoot?.installments ?? []);
+  }, [myApiInstallments, myFeeRoot]);
 
   const myRefunds = useMemo(() => {
     return myFeeRoot?.refunds ?? [];
@@ -1169,9 +1225,50 @@ export default function FeesPage() {
     return myFeeRoot?.admission_number ?? myFeesData?.admission_number ?? null;
   }, [myFeeRoot, myFeesData]);
 
+  const fetchMyInstallments = useCallback(async () => {
+    if (!isStudentLike || !Array.isArray(myStudentFees) || myStudentFees.length === 0) {
+      setMyApiInstallments([]);
+      return;
+    }
+    try {
+      const responses = await Promise.all(
+        myStudentFees.map((sf: any) =>
+          axiosRequest({
+            baseURL: import.meta.env.VITE_APP_BASE_URL,
+            method: "GET",
+            url: `${API.INSTALLMENTS.LIST}?student_fee_id=${encodeURIComponent(sf.id)}`,
+          }).catch(() => null),
+        ),
+      );
+      const merged: any[] = [];
+      const seenIds = new Set<string>();
+      for (const r of responses) {
+        const list = r?.data?.data ?? r?.data ?? [];
+        if (Array.isArray(list)) {
+          for (const plan of list) {
+            const key = String(plan?.id || "");
+            if (!key || !seenIds.has(key)) {
+              if (key) seenIds.add(key);
+              merged.push(plan);
+            }
+          }
+        }
+      }
+      setMyApiInstallments(merged);
+    } catch {
+      // Fallback safely to my-fees installments if unavailable
+    }
+  }, [isStudentLike, myStudentFees]);
+
+  useEffect(() => {
+    if (isStudentLike && myFeesFetched) {
+      fetchMyInstallments();
+    }
+  }, [isStudentLike, myFeesFetched, fetchMyInstallments]);
+
   const myInstallmentsEnabled = useMemo(() => {
-    return myFeeRoot?.installments_enabled ?? false;
-  }, [myFeeRoot]);
+    return myInstallments.length > 0 || (myFeeRoot?.installments_enabled ?? false);
+  }, [myInstallments.length, myFeeRoot]);
 
   function handleRecordPayment(payload: any) {
     dispatch({
@@ -1185,20 +1282,27 @@ export default function FeesPage() {
         toast.success(res?.message || "Payment recorded successfully.");
         setUploadOpen(false);
         setAdminRecordPaymentOpen(false);
+        setRecordPrefill(null);
         setPaymentsRefreshKey((k) => k + 1);
-        fetchPayments(debouncedPayStudentName, payStatus, payMode, payDateFrom, payDateTo, payOrdering, payPage);
-        dispatch({
-          type: feesActions.GET_STUDENT_FEES,
-          method: "GET",
-          endPoint: API.FEES.STUDENT_FEES_LIST,
-          auth: true,
-          getResponse: (res: any) => {
-            const data = res?.data ?? res;
-            if (Array.isArray(data)) {
-              dispatch(setStudentFees(data));
-            }
-          },
-        });
+        if (isStudentLike) {
+          fetchMyFees();
+          fetchMyInstallments();
+        } else {
+          fetchPayments(debouncedPayStudentName, payStatus, payMode, payDateFrom, payDateTo, payOrdering, payPage);
+          fetchInstallments(debouncedInstStudentName, instStatus);
+          dispatch({
+            type: feesActions.GET_STUDENT_FEES,
+            method: "GET",
+            endPoint: API.FEES.STUDENT_FEES_LIST,
+            auth: true,
+            getResponse: (res: any) => {
+              const data = res?.data ?? res;
+              if (Array.isArray(data)) {
+                dispatch(setStudentFees(data));
+              }
+            },
+          });
+        }
       },
       getError: (err: any) => {
         const msg = err?.response?.data?.message || err?.message || "Failed to record payment";
@@ -1222,6 +1326,7 @@ export default function FeesPage() {
         setVerifyingInitialAction(undefined);
         setPaymentsRefreshKey((k) => k + 1);
         fetchPayments(debouncedPayStudentName, payStatus, payMode, payDateFrom, payDateTo, payOrdering, payPage);
+        fetchInstallments(debouncedInstStudentName, instStatus);
         fetchBankAccounts();
         fetchAvailableBankAccounts();
         if (activeTab === "reports") {
@@ -1283,7 +1388,11 @@ export default function FeesPage() {
         remainingFeeOptions={myRemainingFeeOptions}
         isFullyPaid={myIsFullyPaid}
         admissionNumber={myAdmissionNumber}
-        onRefreshFees={fetchMyFees}
+        onRefreshFees={() => {
+          fetchMyFees();
+          fetchMyInstallments();
+        }}
+        onGenerateRazorpayLink={handleGenerateInstallmentLink}
       />
     );
 
@@ -1442,7 +1551,7 @@ export default function FeesPage() {
           <TabsTrigger value="student-fees">
             Student Fees
           </TabsTrigger>
-          {/* <TabsTrigger value="installments">Installment Plans</TabsTrigger> */}
+          <TabsTrigger value="installments">Installment Plans</TabsTrigger>
           <TabsTrigger value="payments">Payments </TabsTrigger>
           {(isAccountant || isAdmin) && (
             <TabsTrigger value="bank-accounts">Bank Accounts</TabsTrigger>
@@ -1504,6 +1613,17 @@ export default function FeesPage() {
             students={students}
             feeStructure={feeStructure}
             handleViewOverview={handleViewOverview}
+            onCreateInstallmentPlan={
+              isAccountant || isAdmin
+                ? (sf) => {
+                    setCreateInstallmentPrefill({
+                      studentId: String(sf.student),
+                      studentFeeId: String(sf.id),
+                    });
+                    setCreateInstallmentOpen(true);
+                  }
+                : undefined
+            }
             loading={studentFeesLoading}
           />
         </TabsContent>
@@ -1759,6 +1879,20 @@ export default function FeesPage() {
         }}
         installment={viewingInstallment}
         message={installmentCreatedMessage}
+        canCollectPayment={isAccountant || isAdmin}
+        onGenerateRazorpayLink={handleGenerateInstallmentLink}
+        onRecordOfflinePayment={(inst, item) => {
+          const sfId = String(inst.student_fee?.id || inst.student_fee || "");
+          const linkedSf = studentFees.find((sf) => String(sf.id) === sfId);
+          const studId = String(inst.student?.id || inst.student || linkedSf?.student || "");
+          setRecordPrefill({
+            studentId: studId || undefined,
+            studentFeeId: sfId || undefined,
+            installmentItemId: item?.id ? String(item.id) : undefined,
+          });
+          setViewingInstallment(null);
+          setAdminRecordPaymentOpen(true);
+        }}
       />
 
       <RejectInstallmentDialog
@@ -1769,7 +1903,10 @@ export default function FeesPage() {
 
       <RecordPaymentDialog
         open={adminRecordPaymentOpen}
-        onClose={() => setAdminRecordPaymentOpen(false)}
+        onClose={() => {
+          setAdminRecordPaymentOpen(false);
+          setRecordPrefill(null);
+        }}
         onSubmit={(payload) => {
           handleRecordPayment(payload);
         }}
@@ -1778,6 +1915,9 @@ export default function FeesPage() {
         students={students}
         bankAccounts={availableCreditBankAccounts}
         loading={recordPaymentLoading}
+        initialStudentId={recordPrefill?.studentId}
+        initialStudentFeeId={recordPrefill?.studentFeeId}
+        initialInstallmentItemId={recordPrefill?.installmentItemId}
       />
 
       <BankAccountDialog
@@ -1825,12 +1965,17 @@ export default function FeesPage() {
 
       <CreateInstallmentDialog
         open={createInstallmentOpen}
-        onClose={() => setCreateInstallmentOpen(false)}
+        onClose={() => {
+          setCreateInstallmentOpen(false);
+          setCreateInstallmentPrefill(null);
+        }}
         onSubmit={handleCreateInstallmentPlan}
         students={students}
         studentFees={studentFees}
         feeStructure={feeStructure}
         loading={createInstallmentLoading}
+        initialStudentId={createInstallmentPrefill?.studentId}
+        initialStudentFeeId={createInstallmentPrefill?.studentFeeId}
       />
 
       <RazorpayLinkDialog
@@ -1865,6 +2010,7 @@ function StudentFeesView({
   isFullyPaid = false,
   admissionNumber = null,
   onRefreshFees,
+  onGenerateRazorpayLink,
 }: {
   studentFees: any[];
   installments: any[];
@@ -1888,10 +2034,21 @@ function StudentFeesView({
   isFullyPaid?: boolean;
   admissionNumber?: string | null;
   onRefreshFees?: () => void;
+  onGenerateRazorpayLink?: (
+    studentFeeId: string,
+    installmentItemId: string,
+  ) => Promise<{ short_url?: string } | null>;
 }) {
   const toast = useToast();
   const { user } = useAuth();
   const [payRemainingOpen, setPayRemainingOpen] = useState(false);
+  const [payingItemId, setPayingItemId] = useState<string | null>(null);
+  const [itemPayLinks, setItemPayLinks] = useState<Record<string, string>>({});
+  const [copiedItemId, setCopiedItemId] = useState<string | null>(null);
+  const [studentOfflinePrefill, setStudentOfflinePrefill] = useState<{
+    studentFeeId?: string;
+    installmentItemId?: string;
+  } | null>(null);
 
   // Derive student info from real API data, fallback to dummy if not loaded yet
   const studentName = studentDetail?.full_name || user?.name || "Loading...";
@@ -2124,12 +2281,18 @@ function StudentFeesView({
         </div>
       )}
 
-      {/* Installment Plans (Rendered only if enabled in API response) */}
-      {installmentsEnabled && installments && installments.length > 0 && (
+      {/* Installment Plans */}
+      {(installmentsEnabled || (installments && installments.length > 0)) &&
+        installments &&
+        installments.length > 0 && (
         <div className="mb-4">
           <h3 className="font-heading font-semibold mb-2 mt-6">Installment Plans</h3>
           <div className="grid grid-cols-1 md:grid-cols-2 gap-3">
-            {installments.map((inst: any) => (
+            {installments.map((inst: any) => {
+              const instStudentFeeId = String(inst.student_fee?.id || inst.student_fee || "");
+              const instStatus = String(inst.status || "").toLowerCase();
+              const isInstApproved = instStatus === "approved";
+              return (
               <motion.div
                 key={inst.id}
                 initial={{ opacity: 0, y: 8 }}
@@ -2143,9 +2306,9 @@ function StudentFeesView({
                   <span
                     className={cn(
                       "px-2 py-0.5 rounded-full text-xs font-semibold border capitalize",
-                      inst.status === "approved"
+                      instStatus === "approved" || instStatus === "completed"
                         ? "bg-green-500/10 text-green-500 border-green-500/20"
-                        : inst.status === "rejected"
+                        : instStatus === "rejected"
                           ? "bg-red-500/10 text-red-500 border-red-500/20"
                           : "bg-amber-500/10 text-amber-500 border-amber-500/20",
                     )}
@@ -2154,25 +2317,109 @@ function StudentFeesView({
                   </span>
                 </div>
                 {inst.items && inst.items.length > 0 && (
-                  <div className="mt-2 space-y-1.5">
-                    {inst.items.map((item: any, idx: number) => (
-                      <div key={item.id || idx} className="flex justify-between items-center text-sm bg-muted/30 rounded-lg px-3 py-1.5">
-                        <div>
-                          <span className="text-muted-foreground">Installment {idx + 1}</span>
-                          <span className="text-xs text-muted-foreground ml-2">
-                            Due: {item.due_date ? formatDate(item.due_date) : "—"}
-                          </span>
+                  <div className="mt-2 space-y-2">
+                    {inst.items.map((item: any, idx: number) => {
+                      const generatedUrl = itemPayLinks[item.id];
+                      const isGenerating = payingItemId === item.id;
+                      return (
+                      <div key={item.id || idx} className="bg-muted/30 rounded-lg px-3 py-2 space-y-1.5">
+                        <div className="flex justify-between items-center text-sm gap-2">
+                          <div>
+                            <span className="text-muted-foreground font-medium">Installment {idx + 1}</span>
+                            <span className="text-xs text-muted-foreground ml-2">
+                              Due: {item.due_date ? formatDate(item.due_date) : "—"}
+                            </span>
+                          </div>
+                          <div className="flex items-center gap-2">
+                            <span className="font-medium">{formatCurrency(Number(item.amount))}</span>
+                            {item.is_paid ? (
+                              <CheckCircle2 className="w-4 h-4 text-green-500" />
+                            ) : (
+                              <Clock className="w-4 h-4 text-amber-500" />
+                            )}
+                          </div>
                         </div>
-                        <div className="flex items-center gap-2">
-                          <span className="font-medium">{formatCurrency(Number(item.amount))}</span>
-                          {item.is_paid ? (
-                            <CheckCircle2 className="w-4 h-4 text-green-500" />
-                          ) : (
-                            <Clock className="w-4 h-4 text-amber-500" />
-                          )}
-                        </div>
+                        {!item.is_paid && isInstApproved && (
+                          <div className="flex flex-wrap items-center justify-end gap-1.5 pt-1 border-t border-border/50">
+                            {onGenerateRazorpayLink && instStudentFeeId && (
+                              <Button
+                                type="button"
+                                size="sm"
+                                variant="default"
+                                className="h-7 px-2.5 text-[11px] gap-1"
+                                disabled={isGenerating}
+                                onClick={async () => {
+                                  setPayingItemId(item.id);
+                                  try {
+                                    const res = await onGenerateRazorpayLink(instStudentFeeId, item.id);
+                                    if (res?.short_url) {
+                                      setItemPayLinks((prev) => ({ ...prev, [item.id]: res.short_url! }));
+                                      window.open(res.short_url, "_blank");
+                                    }
+                                  } finally {
+                                    setPayingItemId(null);
+                                  }
+                                }}
+                              >
+                                {isGenerating ? (
+                                  <Loader2 className="w-3 h-3 animate-spin" />
+                                ) : (
+                                  <Link2 className="w-3 h-3" />
+                                )}
+                                Pay Online (Razorpay)
+                              </Button>
+                            )}
+                            <Button
+                              type="button"
+                              size="sm"
+                              variant="outline"
+                              className="h-7 px-2.5 text-[11px] gap-1"
+                              onClick={() => {
+                                setStudentOfflinePrefill({
+                                  studentFeeId: instStudentFeeId || undefined,
+                                  installmentItemId: item.id,
+                                });
+                                setUploadOpen(true);
+                              }}
+                            >
+                              <Wallet className="w-3 h-3" />
+                              Pay Offline
+                            </Button>
+                          </div>
+                        )}
+                        {generatedUrl && !item.is_paid && (
+                          <div className="flex items-center justify-between gap-2 bg-background border border-border rounded-md px-2 py-1 text-[11px]">
+                            <a
+                              href={generatedUrl}
+                              target="_blank"
+                              rel="noreferrer"
+                              className="text-primary font-medium hover:underline inline-flex items-center gap-1 truncate"
+                            >
+                              {generatedUrl}
+                              <ExternalLink className="w-3 h-3 shrink-0" />
+                            </a>
+                            <button
+                              type="button"
+                              className="text-muted-foreground hover:text-foreground shrink-0"
+                              onClick={() => {
+                                navigator.clipboard.writeText(generatedUrl);
+                                setCopiedItemId(item.id);
+                                toast.success("Payment link copied.");
+                                setTimeout(() => setCopiedItemId(null), 2000);
+                              }}
+                              title="Copy link"
+                            >
+                              {copiedItemId === item.id ? (
+                                <Check className="w-3.5 h-3.5 text-emerald-600" />
+                              ) : (
+                                <Copy className="w-3.5 h-3.5" />
+                              )}
+                            </button>
+                          </div>
+                        )}
                       </div>
-                    ))}
+                      );
+                    })}
                   </div>
                 )}
                 {inst.rejection_reason && (
@@ -2182,7 +2429,8 @@ function StudentFeesView({
                   Created: {formatDate(inst.created_at)}
                 </p>
               </motion.div>
-            ))}
+              );
+            })}
           </div>
         </div>
       )}
@@ -2251,13 +2499,18 @@ function StudentFeesView({
       {/* Offline Record Payment Dialog (Fallback) */}
       <RecordPaymentDialog
         open={uploadOpen}
-        onClose={() => setUploadOpen(false)}
+        onClose={() => {
+          setUploadOpen(false);
+          setStudentOfflinePrefill(null);
+        }}
         onSubmit={onSubmitPayment}
         studentFees={studentFees}
         installments={installments}
         studentId={studentId}
-        bankAccounts={availableCreditBankAccounts}
+        bankAccounts={bankAccounts}
         loading={false}
+        initialStudentFeeId={studentOfflinePrefill?.studentFeeId}
+        initialInstallmentItemId={studentOfflinePrefill?.installmentItemId}
       />
     </div>
   );

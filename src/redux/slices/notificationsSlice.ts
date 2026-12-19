@@ -9,6 +9,9 @@ export interface AppNotification {
   priority: "high" | "normal";
   notificationType: string;
   actionUrl?: string;
+  actionRequired?: boolean;
+  actionStatus?: string;
+  actionTakenAt?: string | null;
   data?: any;
 }
 
