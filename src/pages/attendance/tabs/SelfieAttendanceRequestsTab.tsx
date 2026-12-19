@@ -27,9 +27,7 @@ import {
   DialogDescription,
 } from "@/components/ui/dialog";
 import DataTable, { DataTableColumn } from "@/components/common/DataTable";
-import { validateRequired } from "@/utils/formValidation";
-import { FieldError, errorInputClass } from "@/components/common/FieldError";
- 
+
 export interface SalesAttendanceApproval {
   id: string;
   user: string;
@@ -61,16 +59,16 @@ export interface SalesAttendanceApproval {
   created_at?: string;
   updated_at?: string;
 }
- 
+
 const ALL = "all";
- 
+
 const STATUS_STYLES: Record<string, string> = {
   pending: "bg-amber-100 text-amber-800 border-amber-200",
   cmo_approved: "bg-blue-100 text-blue-700 border-blue-200",
   approved: "bg-green-100 text-green-700 border-green-200",
   rejected: "bg-red-100 text-red-700 border-red-200",
 };
- 
+
 const formatDateTime = (value?: string | null) => {
   if (!value) return "—";
   const d = new Date(value);
@@ -82,17 +80,17 @@ const formatDateTime = (value?: string | null) => {
     minute: "2-digit",
   });
 };
- 
+
 export default function SelfieAttendanceRequestsTab() {
   const dispatch = useDispatch<AppDispatch>();
   const toast = useToast();
   const { user } = useAuth();
- 
+
   const role = user?.role;
   const isCMO = role === "cmo";
   const isSuperAdmin = role === "super_admin";
   const canAct = isCMO || isSuperAdmin;
- 
+
   const [rows, setRows] = useState<SalesAttendanceApproval[]>([]);
   const [loading, setLoading] = useState(false);
   const [filters, setFilters] = useState({
@@ -100,20 +98,19 @@ export default function SelfieAttendanceRequestsTab() {
     approval_type: ALL,
     date: "",
   });
- 
+
   const [previewUrl, setPreviewUrl] = useState<string | null>(null);
   const [actionId, setActionId] = useState<string | null>(null);
   const [rejectTarget, setRejectTarget] = useState<SalesAttendanceApproval | null>(null);
   const [rejectReason, setRejectReason] = useState("");
-  const [rejectError, setRejectError] = useState<string | undefined>(undefined);
- 
+
   const fetchApprovals = (f = filters) => {
     const p = new URLSearchParams();
     if (f.status && f.status !== ALL) p.set("status", f.status);
     if (f.approval_type && f.approval_type !== ALL) p.set("approval_type", f.approval_type);
     if (f.date) p.set("date", f.date);
     const qs = p.toString();
- 
+
     setLoading(true);
     dispatch({
       type: dropdownActions.GET_DROPDOWN,
@@ -138,12 +135,12 @@ export default function SelfieAttendanceRequestsTab() {
       },
     } as any);
   };
- 
+
   useEffect(() => {
     fetchApprovals();
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, []);
- 
+
   /** Whether the current user can approve this specific row */
   const canApproveRow = (row: SalesAttendanceApproval) => {
     if (!canAct || row.user === user?.id) return false;
@@ -151,13 +148,13 @@ export default function SelfieAttendanceRequestsTab() {
     if (isCMO) return row.status === "pending";
     return false;
   };
- 
+
   const canRejectRow = (row: SalesAttendanceApproval) =>
     canAct && row.user !== user?.id && (row.status === "pending" || row.status === "cmo_approved");
- 
+
   const extractError = (err: any, fallback: string) =>
     err?.response?.data?.detail || err?.response?.data?.message || fallback;
- 
+
   const handleApprove = (row: SalesAttendanceApproval) => {
     setActionId(row.id);
     dispatch({
@@ -177,23 +174,16 @@ export default function SelfieAttendanceRequestsTab() {
       },
     } as any);
   };
- 
+
   const handleReject = () => {
     if (!rejectTarget) return;
-    const reasonErr = validateRequired(rejectReason, "Rejection reason");
-    if (reasonErr) {
-      setRejectError(reasonErr);
-      toast.error(reasonErr);
-      return;
-    }
-    setRejectError(undefined);
     const target = rejectTarget;
     setActionId(target.id);
     dispatch({
       type: dropdownActions.GET_DROPDOWN,
       method: "POST",
       endPoint: API.SALES.ATTENDANCE_APPROVAL_REJECT(target.id),
-      body: { reason: rejectReason.trim() },
+      body: rejectReason.trim() ? { reason: rejectReason.trim() } : {},
       auth: true,
       getResponse: (res: any) => {
         setActionId(null);
@@ -208,7 +198,7 @@ export default function SelfieAttendanceRequestsTab() {
       },
     } as any);
   };
- 
+
   const columns: DataTableColumn<any>[] = [
     {
       key: "photo",
@@ -353,7 +343,6 @@ export default function SelfieAttendanceRequestsTab() {
                       onClick={() => {
                         setRejectTarget(row);
                         setRejectReason("");
-                        setRejectError(undefined);
                       }}
                       className="h-8 text-xs border-red-200 text-red-600 hover:bg-red-50"
                     >
@@ -367,13 +356,13 @@ export default function SelfieAttendanceRequestsTab() {
         ]
       : []),
   ];
- 
+
   const resetFilters = () => {
     const cleared = { status: "pending", approval_type: ALL, date: "" };
     setFilters(cleared);
     fetchApprovals(cleared);
   };
- 
+
   return (
     <div className="space-y-4">
       <div className="bg-white rounded-xl border border-border p-4 flex flex-wrap gap-3 items-end">
@@ -431,7 +420,7 @@ export default function SelfieAttendanceRequestsTab() {
           Reset
         </Button>
       </div>
- 
+
       <DataTable
         columns={columns}
         data={rows}
@@ -440,7 +429,7 @@ export default function SelfieAttendanceRequestsTab() {
         loading={loading}
         emptyTitle="No selfie attendance requests found."
       />
- 
+
       {/* Selfie preview */}
       <Dialog open={!!previewUrl} onOpenChange={(o) => !o && setPreviewUrl(null)}>
         <DialogContent className="max-w-lg p-3">
@@ -456,7 +445,7 @@ export default function SelfieAttendanceRequestsTab() {
           )}
         </DialogContent>
       </Dialog>
- 
+
       {/* Reject dialog */}
       <Dialog
         open={!!rejectTarget}
@@ -464,7 +453,6 @@ export default function SelfieAttendanceRequestsTab() {
           if (!o) {
             setRejectTarget(null);
             setRejectReason("");
-            setRejectError(undefined);
           }
         }}
       >
@@ -479,19 +467,13 @@ export default function SelfieAttendanceRequestsTab() {
             </DialogDescription>
           </DialogHeader>
           <div className="space-y-1.5">
-            <Label className="text-xs">Rejection Reason *</Label>
+            <Label className="text-xs">Reason (optional)</Label>
             <Textarea
               rows={3}
-              maxLength={500}
               value={rejectReason}
-              onChange={(e) => {
-                setRejectReason(e.target.value);
-                setRejectError(undefined);
-              }}
+              onChange={(e) => setRejectReason(e.target.value)}
               placeholder="e.g. Selfie is unclear"
-              className={errorInputClass(Boolean(rejectError), "resize-none")}
             />
-            <FieldError message={rejectError} />
           </div>
           <DialogFooter>
             <Button
@@ -499,7 +481,6 @@ export default function SelfieAttendanceRequestsTab() {
               onClick={() => {
                 setRejectTarget(null);
                 setRejectReason("");
-                setRejectError(undefined);
               }}
             >
               Cancel
