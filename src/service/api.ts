@@ -287,9 +287,11 @@ BATCHES: {
     STRUCTURES: "/api/v1/fee-structures/",
     STRUCTURE_DETAIL: (id: string | number) => `/api/v1/fee-structures/${id}/`,
     STUDENT_FEES_LIST: "/api/v1/student-fees/",
+    STUDENT_FEE_DETAIL: (id: string | number) => `/api/v1/student-fees/${id}/`,
     STUDENT_FEES_DETAIL: (studentId: string | number) => `/api/v1/fees/student/${studentId}/`,
     STUDENT_FEES_SUMMARY: "/api/v1/student-fees/summary/",
     MY_FEES: "/api/v1/fees/my-fees/",
+    RAZORPAY_GENERATE_LINK: "/api/v1/razorpay/generate-link/",
     REPORT: (month?: number | string, year?: number | string) => {
       const base = "/api/v1/fees/report/";
       if (!month || !year) return base;

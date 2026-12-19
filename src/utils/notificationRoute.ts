@@ -122,3 +122,47 @@ export function resolveNotificationRoute({
 
   return null;
 }
+
+export interface NotificationTypeOption {
+  value: string;
+  label: string;
+}
+
+export const SUPER_ADMIN_NOTIFICATION_TYPES: NotificationTypeOption[] = [
+  { value: "all", label: "All Types" },
+  { value: "attendance", label: "Attendance" },
+  { value: "payroll", label: "Payroll" },
+  { value: "leave", label: "Leave" },
+  { value: "chat", label: "Chat" },
+  { value: "inventory", label: "Inventory" },
+  { value: "support", label: "Support" },
+];
+
+export const SUPER_ADMIN_TYPE_VALUES = new Set(
+  SUPER_ADMIN_NOTIFICATION_TYPES.map((t) => t.value),
+);
+
+export const NOTIFICATION_TYPES: NotificationTypeOption[] = [
+  { value: "all", label: "All Types" },
+  { value: "system", label: "System" },
+  { value: "authentication", label: "Authentication" },
+  { value: "admission", label: "Admission" },
+  { value: "attendance", label: "Attendance" },
+  { value: "timetable", label: "Timetable" },
+  { value: "chat", label: "Chat" },
+  { value: "exam", label: "Exam" },
+  { value: "fees", label: "Fees" },
+  { value: "inventory", label: "Inventory" },
+  { value: "leads", label: "Leads" },
+  { value: "leave", label: "Leave" },
+  { value: "payroll", label: "Payroll" },
+  { value: "results", label: "Results" },
+  { value: "support", label: "Support" },
+];
+
+/**
+ * Returns the notification type tabs visible for the current user role.
+ */
+export function getVisibleNotificationTypes(isSuperAdmin: boolean): NotificationTypeOption[] {
+  return isSuperAdmin ? SUPER_ADMIN_NOTIFICATION_TYPES : NOTIFICATION_TYPES;
+}

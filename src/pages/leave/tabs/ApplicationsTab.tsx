@@ -115,6 +115,18 @@ function isStudentApplication(app?: Partial<LeaveApplication> | null): boolean {
   return false;
 }
 
+function isSandwichLeave(app?: LeaveApplication | null): boolean {
+  if (!app) return false;
+  return Boolean(
+    app.is_sandwich ||
+      String(app.effective_leave_type || "").toLowerCase() === "sandwich",
+  );
+}
+
+function getSandwichDates(app?: LeaveApplication | null): string[] {
+  return Array.isArray(app?.sandwich_dates) ? app.sandwich_dates : [];
+}
+
 function LeaveApplicationDetail({
   item,
   isStudentLeave,
@@ -122,20 +134,72 @@ function LeaveApplicationDetail({
   item: LeaveApplication;
   isStudentLeave: boolean;
 }) {
+  const isSandwich = isSandwichLeave(item);
+  const sandwichDates = getSandwichDates(item);
+  const sandwichDays = Number(item.sandwich_days || 0);
+
   return (
     <div className="space-y-4 mt-4">
       <div className="space-y-1">
         <DetailRow label="Applicant" value={item.applied_by_name || item.student_name} />
         <DetailRow label="Leave Type" value={item.leave_type_display} />
+        {(isSandwich ||
+          (item.effective_leave_type_display &&
+            item.effective_leave_type !== item.leave_type)) && (
+          <DetailRow
+            label="Effective Type"
+            value={
+              <Badge
+                variant="outline"
+                className="text-[11px] font-semibold bg-amber-50 text-amber-800 border-amber-300"
+              >
+                {item.effective_leave_type_display ||
+                  item.effective_leave_type?.replace(/_/g, " ") ||
+                  "Sandwich Leave"}
+              </Badge>
+            }
+          />
+        )}
         <DetailRow label="From" value={item.from_date} />
         <DetailRow label="To" value={item.to_date} />
         <DetailRow label="Total Days" value={item.total_days || "-"} />
+        {isSandwich && (
+          <DetailRow
+            label="Sandwich Days"
+            value={item.sandwich_days ?? (sandwichDays > 0 ? String(sandwichDays) : "-")}
+          />
+        )}
         <DetailRow
           label="Half Day"
           value={item.is_half_day ? `Yes (${item.half_day_session})` : "No"}
         />
         <DetailRow label="Auto Generated" value={item.is_auto_generated ? "Yes" : "No"} />
       </div>
+      {isSandwich && (
+        <div className="rounded-lg border border-amber-200 bg-amber-50/70 p-3 space-y-1.5 text-xs text-amber-900">
+          <div className="flex items-center justify-between gap-2 font-semibold">
+            <span>{item.effective_leave_type_display || "Sandwich Leave"} Applied</span>
+            {sandwichDays > 0 && (
+              <span className="font-mono">
+                {sandwichDays} bridged {sandwichDays === 1 ? "day" : "days"}
+              </span>
+            )}
+          </div>
+          {sandwichDates.length > 0 && (
+            <div className="flex items-center gap-1.5 flex-wrap pt-0.5">
+              <span className="text-amber-800 font-medium">Sandwich Date(s):</span>
+              {sandwichDates.map((sd, idx) => (
+                <span
+                  key={idx}
+                  className="font-mono bg-white border border-amber-200 px-1.5 py-0.5 rounded text-[11px]"
+                >
+                  {sd}
+                </span>
+              ))}
+            </div>
+          )}
+        </div>
+      )}
       <div>
         <p className="text-xs text-muted-foreground mb-1">Status</p>
         <Badge className={`${STATUS_BADGE[item.status] ?? ""} text-xs capitalize`}>
@@ -835,10 +899,31 @@ export default function ApplicationsTab({
                     <td className="px-4 py-3 font-medium text-sm">
                       {app.applied_by_name || app.student_name}
                     </td>
-                    <td className="px-4 py-3 capitalize">{app.leave_type_display}</td>
+                    <td className="px-4 py-3 capitalize">
+                      <div className="flex flex-col items-start gap-1">
+                        <span>{app.leave_type_display}</span>
+                        {isSandwichLeave(app) && (
+                          <Badge
+                            variant="outline"
+                            className="text-[10px] font-semibold bg-amber-50 text-amber-800 border-amber-300 py-0 h-4"
+                          >
+                            {app.effective_leave_type_display || "Sandwich Leave"}
+                          </Badge>
+                        )}
+                      </div>
+                    </td>
                     <td className="px-4 py-3">{app.from_date}</td>
                     <td className="px-4 py-3">{app.to_date}</td>
-                    <td className="px-4 py-3">{app.total_days || "-"}</td>
+                    <td className="px-4 py-3">
+                      <div className="flex flex-col">
+                        <span>{app.total_days || "-"}</span>
+                        {isSandwichLeave(app) && Number(app.sandwich_days || 0) > 0 && (
+                          <span className="text-[10px] text-amber-700 font-medium whitespace-nowrap">
+                            incl. {app.sandwich_days} sandwich
+                          </span>
+                        )}
+                      </div>
+                    </td>
                     <td className="px-4 py-3">
                       <Badge className={`${STATUS_BADGE[app.status] ?? ""} text-xs capitalize`}>
                         {app.status_display}
@@ -1364,7 +1449,11 @@ export default function ApplicationsTab({
         description={
           STUDENT_LEAVE_TYPE_OPTS.some((o) => o.value === approveTarget?.leave_type)
             ? "Approve this student leave request."
-            : `Step ${role === "admin_senior_executive" ? "1 of 2" : "2 — Final"}. ${role !== "admin_senior_executive" ? "Leave balance will be deducted automatically." : "Branch Manager will complete final approval."}`
+            : `${`Step ${role === "admin_senior_executive" ? "1 of 2" : "2 — Final"}. ${role !== "admin_senior_executive" ? "Leave balance will be deducted automatically." : "Branch Manager will complete final approval."}`}${
+                isSandwichLeave(approveTarget)
+                  ? ` Sandwich rule applies (${approveTarget?.total_days || 0} total days, including ${approveTarget?.sandwich_days || 0} bridged sandwich day(s)).`
+                  : ""
+              }`
         }
         confirmLabel="Approve"
         onConfirm={handleApprove}

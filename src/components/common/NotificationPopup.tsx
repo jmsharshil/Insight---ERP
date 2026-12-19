@@ -8,7 +8,13 @@ import { axiosRequest } from "@/service/axiosRequest";
 import { Badge } from "@/components/ui/badge";
 import { VisuallyHidden } from '@radix-ui/react-visually-hidden';
 import { Tabs, TabsList, TabsTrigger } from "@/components/ui/tabs";
-import { resolveNotificationRoute } from "@/utils/notificationRoute";
+import { useAuth } from "@/hooks/useAuth";
+import {
+  NOTIFICATION_TYPES,
+  SUPER_ADMIN_TYPE_VALUES,
+  getVisibleNotificationTypes,
+  resolveNotificationRoute,
+} from "@/utils/notificationRoute";
 
 interface NotificationItem {
   id: string;
@@ -21,30 +27,28 @@ interface NotificationItem {
   data?: any;
 }
 
-const NOTIFICATION_TYPES = [
-  { value: "all", label: "All Types" },
-  { value: "system", label: "System" },
-  { value: "authentication", label: "Authentication" },
-  { value: "admission", label: "Admission" },
-  { value: "attendance", label: "Attendance" },
-  { value: "timetable", label: "Timetable" },
-  { value: "chat", label: "Chat" },
-  { value: "exam", label: "Exam" },
-  { value: "fees", label: "Fees" },
-  { value: "inventory", label: "Inventory" },
-  { value: "leads", label: "Leads" },
-  { value: "leave", label: "Leave" },
-  { value: "payroll", label: "Payroll" },
-  { value: "results", label: "Results" },
-  { value: "support", label: "Support" },
-];
-
 export function NotificationPopup() {
+  const { user } = useAuth();
+  const isSuperAdmin = user?.role === "super_admin";
   const [open, setOpen] = useState(false);
   const [notifications, setNotifications] = useState<NotificationItem[]>([]);
   const [totalUnread, setTotalUnread] = useState(0);
   const [activeTab, setActiveTab] = useState("all");
   const navigate = useNavigate();
+
+  const visibleNotificationTypes = useMemo(
+    () => getVisibleNotificationTypes(isSuperAdmin),
+    [isSuperAdmin],
+  );
+
+  const effectiveTypeTab =
+    isSuperAdmin && !SUPER_ADMIN_TYPE_VALUES.has(activeTab) ? "all" : activeTab;
+
+  useEffect(() => {
+    if (isSuperAdmin && !SUPER_ADMIN_TYPE_VALUES.has(activeTab)) {
+      setActiveTab("all");
+    }
+  }, [isSuperAdmin, activeTab]);
 
   useEffect(() => {
     const fetchNotifications = async () => {
@@ -109,9 +113,9 @@ export function NotificationPopup() {
   };
 
   const tabFiltered = useMemo(() => {
-    if (activeTab === "all") return notifications;
-    return notifications.filter(n => (n.notification_type || "system") === activeTab);
-  }, [notifications, activeTab]);
+    if (effectiveTypeTab === "all") return notifications;
+    return notifications.filter((n) => (n.notification_type || "system") === effectiveTypeTab);
+  }, [notifications, effectiveTypeTab]);
 
   return (
     <Dialog open={open} onOpenChange={handleClose}>
@@ -133,10 +137,10 @@ export function NotificationPopup() {
             </div>
           </div>
           <div className="pt-1">
-            <Tabs value={activeTab} onValueChange={setActiveTab} activationMode="manual" className="w-full">
+            <Tabs value={effectiveTypeTab} onValueChange={setActiveTab} activationMode="manual" className="w-full">
               <div className="w-full overflow-x-auto pb-1">
                 <TabsList className="bg-background/80 border border-border/70 p-1 gap-1 justify-start h-auto w-max min-w-full">
-                  {NOTIFICATION_TYPES.map((t) => {
+                  {visibleNotificationTypes.map((t) => {
                     const count =
                       t.value === "all"
                         ? notifications.length
@@ -165,7 +169,7 @@ export function NotificationPopup() {
         <div className="flex-1 max-h-[60vh] overflow-y-auto bg-background p-2 space-y-1 custom-scrollbar">
             {tabFiltered.length === 0 ? (
                <div className="py-8 text-center text-sm text-muted-foreground">
-                 No {activeTab !== 'all' ? NOTIFICATION_TYPES.find(t => t.value === activeTab)?.label : ''} notifications
+                 No {effectiveTypeTab !== 'all' ? visibleNotificationTypes.find(t => t.value === effectiveTypeTab)?.label : ''} notifications
                </div>
             ) : tabFiltered.map((notif) => {
               const resolvedRoute = resolveNotificationRoute({
@@ -196,7 +200,7 @@ export function NotificationPopup() {
                   <div className="flex justify-between items-start gap-2">
                     <div className="flex items-center gap-2 flex-wrap min-w-0">
                       <h4 className="font-medium text-sm text-foreground truncate">{notif.title}</h4>
-                      {activeTab === 'all' && (
+                      {effectiveTypeTab === 'all' && (
                         <Badge variant="outline" className="text-[9px] font-semibold uppercase tracking-wider px-2 py-0 h-4 shrink-0 bg-primary/10 text-primary border-primary/20">
                           {NOTIFICATION_TYPES.find(t => t.value === (notif.notification_type || "system"))?.label || notif.notification_type}
                         </Badge>

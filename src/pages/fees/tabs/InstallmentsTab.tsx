@@ -156,6 +156,7 @@ export default function InstallmentsTab({
             render: (item: any) => {
               const statusColors: any = {
                 approved: "bg-green-500/10 text-green-500 border-green-500/20",
+                completed: "bg-emerald-500/10 text-emerald-600 border-emerald-500/20",
                 pending: "bg-yellow-500/10 text-yellow-500 border-yellow-500/20",
                 pending_approval: "bg-yellow-500/10 text-yellow-500 border-yellow-500/20",
                 rejected: "bg-red-500/10 text-red-500 border-red-500/20",

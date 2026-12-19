@@ -55,6 +55,9 @@ interface RecordPaymentDialogProps {
   students?: any[];
   bankAccounts?: any[];
   loading: boolean;
+  initialStudentId?: string;
+  initialStudentFeeId?: string;
+  initialInstallmentItemId?: string;
 }
 
 export function RecordPaymentDialog({
@@ -63,10 +66,13 @@ export function RecordPaymentDialog({
   onSubmit,
   studentFees,
   installments,
-  studentId: initialStudentId,
+  studentId: fixedStudentId,
   students,
   bankAccounts = [],
   loading,
+  initialStudentId,
+  initialStudentFeeId,
+  initialInstallmentItemId,
 }: RecordPaymentDialogProps) {
   const toast = useToast();
   const [selectedStudentId, setSelectedStudentId] = useState("");
@@ -87,7 +93,7 @@ export function RecordPaymentDialog({
   };
 
   // Determine active student ID
-  const studentId = initialStudentId || selectedStudentId;
+  const studentId = fixedStudentId || selectedStudentId;
 
   // Filter student fees for the selected student if we are in admin mode
   const filteredStudentFees = useMemo(() => {
@@ -97,22 +103,43 @@ export function RecordPaymentDialog({
     return studentFees;
   }, [students, selectedStudentId, studentFees]);
 
-  const availableInstallmentItems = useMemo(() => {
+  const matchingPlans = useMemo(() => {
     if (!studentFeeId) return [];
-    const plan = installments.find(
+    return installments.filter(
       (inst) =>
         String(inst.student_fee) === String(studentFeeId) ||
         String(inst.student_fee?.id) === String(studentFeeId)
     );
-    if (!plan || !plan.items) return [];
-    return plan.items.filter((item: any) => !item.is_paid);
   }, [studentFeeId, installments]);
+
+  const approvedPlan = useMemo(
+    () =>
+      matchingPlans.find(
+        (inst) => String(inst.status || "").toLowerCase() === "approved"
+      ),
+    [matchingPlans]
+  );
+
+  const hasPendingInstallmentPlan = useMemo(
+    () =>
+      !approvedPlan &&
+      matchingPlans.some((inst) => {
+        const st = String(inst.status || "").toLowerCase();
+        return st === "pending_approval" || st === "pending";
+      }),
+    [approvedPlan, matchingPlans]
+  );
+
+  const availableInstallmentItems = useMemo(() => {
+    if (!approvedPlan || !approvedPlan.items) return [];
+    return approvedPlan.items.filter((item: any) => !item.is_paid);
+  }, [approvedPlan]);
 
   useEffect(() => {
     if (open) {
-      setSelectedStudentId("");
-      setStudentFeeId("");
-      setInstallmentItemId("");
+      setSelectedStudentId(initialStudentId || "");
+      setStudentFeeId(initialStudentFeeId || "");
+      setInstallmentItemId(initialInstallmentItemId || "");
       setAmount("");
       setMode("dd");
       setTxnRef("");
@@ -123,7 +150,7 @@ export function RecordPaymentDialog({
       setFieldErrors({});
       if (fileInputRef.current) fileInputRef.current.value = "";
     }
-  }, [open]);
+  }, [open, initialStudentId, initialStudentFeeId, initialInstallmentItemId]);
 
   useEffect(() => {
     if (studentFeeId) {
@@ -158,7 +185,7 @@ export function RecordPaymentDialog({
       studentFeeId: validateRequired(studentFeeId, "Fee allocation"),
       amount: validatePositiveNumber(amount, true, "Amount"),
       mode: validateRequired(mode, "Payment mode"),
-      txnRef: validateRequired(txnRef, "Transaction reference"),
+      txnRef: mode === "cash" ? undefined : validateRequired(txnRef, "Transaction reference"),
       date: validateRequired(date, "Payment date"),
       paymentProof: proofErr,
     });
@@ -313,6 +340,7 @@ export function RecordPaymentDialog({
               value={studentFeeId}
               onValueChange={(val) => {
                 setStudentFeeId(val);
+                setInstallmentItemId("");
                 clearError("studentFeeId");
               }}
               disabled={students && !selectedStudentId}
@@ -333,6 +361,12 @@ export function RecordPaymentDialog({
             </Select>
             <FieldError message={fieldErrors.studentFeeId} />
           </div>
+
+          {hasPendingInstallmentPlan && (
+            <div className="rounded-lg border border-amber-500/30 bg-amber-500/10 px-3 py-2 text-xs text-amber-700 dark:text-amber-300">
+              An installment plan for this fee is currently <strong>Pending Approval</strong>. Payments linked to it cannot be verified until the plan is approved.
+            </div>
+          )}
 
           {availableInstallmentItems.length > 0 && (
             <div className="space-y-1.5">
@@ -378,15 +412,17 @@ export function RecordPaymentDialog({
                 onValueChange={(val) => {
                   setMode(val);
                   clearError("mode");
+                  if (val === "cash") clearError("txnRef");
                 }}
               >
                 <SelectTrigger id="payment-mode" className={errorInputClass(Boolean(fieldErrors.mode))}>
                   <SelectValue />
                 </SelectTrigger>
                 <SelectContent>
-                  <SelectItem value="dd">Demand Draft</SelectItem>
+                  <SelectItem value="upi">UPI</SelectItem>
                   <SelectItem value="online">Online Payment</SelectItem>
                   <SelectItem value="cheque">Cheque</SelectItem>
+                  <SelectItem value="dd">Demand Draft</SelectItem>
                   <SelectItem value="cash">Cash</SelectItem>
                 </SelectContent>
               </Select>
@@ -396,7 +432,9 @@ export function RecordPaymentDialog({
 
           <div className="grid grid-cols-2 gap-4">
             <div className="space-y-1.5">
-              <Label htmlFor="txn-ref">Transaction Reference *</Label>
+              <Label htmlFor="txn-ref">
+                Transaction Reference {mode === "cash" ? "(Optional)" : "*"}
+              </Label>
               <Input
                 id="txn-ref"
                 placeholder="e.g. TXN12345678"
@@ -427,7 +465,7 @@ export function RecordPaymentDialog({
             </div>
           </div>
 
-          {bankAccounts && bankAccounts.length > 0 && (mode === "bank_transfer" || mode === "online" || mode === "cheque" || mode === "dd") && (
+          {bankAccounts && bankAccounts.length > 0 && (mode === "bank_transfer" || mode === "online" || mode === "cheque" || mode === "dd" || mode === "upi") && (
             <div className="space-y-1.5">
               <Label htmlFor="bank-account">Target Bank Account</Label>
               <Select value={bankAccountId} onValueChange={setBankAccountId}>

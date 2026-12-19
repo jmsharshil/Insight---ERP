@@ -41,6 +41,12 @@ import {
 } from "lucide-react";
 
 import { THEME } from "@/config/theme";
+import {
+  QUALIFICATION_OPTIONS,
+  getAllowedCoursesForQualification,
+  getCourseLabel,
+  getDefaultCourseForQualification,
+} from "@/utils/courseQualification";
 import { FieldError, errorInputClass } from "@/components/common/FieldError";
 import {
   FieldErrors,
@@ -194,6 +200,7 @@ export default function LeadsInquiryForm() {
     first_name: "",
     email: "",
     phone_student: "",
+    qualification: "appearing_12",
     course: "cseet",
     consent: true,
     // branch: "",
@@ -229,13 +236,21 @@ export default function LeadsInquiryForm() {
 
     setInquiryData((prev) => {
       const updated = { ...prev, [field]: processedValue };
-      if (field === "course") {
-        if (processedValue === "cseet") {
+      const effectiveCourse =
+        field === "qualification"
+          ? getDefaultCourseForQualification(String(processedValue))
+          : field === "course"
+          ? String(processedValue)
+          : null;
+
+      if (effectiveCourse) {
+        updated.course = effectiveCourse;
+        if (effectiveCourse === "cseet") {
           updated.group_module = "full";
           if (!["june", "oct", "feb"].includes(prev.batch_attempt)) {
             updated.batch_attempt = "june";
           }
-        } else if (processedValue === "cs_executive" || processedValue === "cs_professional") {
+        } else if (effectiveCourse === "cs_executive" || effectiveCourse === "cs_professional") {
           updated.group_module = "module_1";
           if (!["june", "dec"].includes(prev.batch_attempt)) {
             updated.batch_attempt = "june";
@@ -245,8 +260,12 @@ export default function LeadsInquiryForm() {
       return updated;
     });
 
-    if (fieldErrors[field]) {
-      setFieldErrors((prev) => ({ ...prev, [field]: undefined }));
+    if (fieldErrors[field] || (field === "qualification" && fieldErrors.course)) {
+      setFieldErrors((prev) => ({
+        ...prev,
+        [field]: undefined,
+        ...(field === "qualification" ? { course: undefined } : {}),
+      }));
     }
   };
 
@@ -265,13 +284,23 @@ export default function LeadsInquiryForm() {
         processedValue = sanitizePhone(value);
       } else if (field === "email") {
         processedValue = value.toLowerCase();
-      } else if (field !== "course" && field !== "branch") {
+      } else if (field !== "course" && field !== "branch" && field !== "qualification") {
         processedValue = value.toUpperCase();
       }
     }
-    setContactData((prev) => ({ ...prev, [field]: processedValue }));
-    if (fieldErrors[field]) {
-      setFieldErrors((prev) => ({ ...prev, [field]: undefined }));
+    setContactData((prev) => {
+      const updated = { ...prev, [field]: processedValue };
+      if (field === "qualification") {
+        updated.course = getDefaultCourseForQualification(String(processedValue));
+      }
+      return updated;
+    });
+    if (fieldErrors[field] || (field === "qualification" && fieldErrors.course)) {
+      setFieldErrors((prev) => ({
+        ...prev,
+        [field]: undefined,
+        ...(field === "qualification" ? { course: undefined } : {}),
+      }));
     }
   };
 
@@ -283,7 +312,8 @@ export default function LeadsInquiryForm() {
       const errors = cleanErrors({
         first_name: validateRequired(contactData.first_name, "Full Name"),
         phone_student: validatePhone(contactData.phone_student, true, "Student Phone"),
-        course: validateRequired(contactData.course, "Course"),
+        qualification: validateRequired(contactData.qualification, "Current Qualification"),
+        course: validateRequired(contactData.course, "Level"),
       });
       if (hasErrors(errors)) {
         setFieldErrors(errors);
@@ -372,6 +402,7 @@ export default function LeadsInquiryForm() {
         first_name: contactData.first_name,
         email: contactData.email,
         phone_student: contactData.phone_student,
+        qualification: contactData.qualification,
         course: contactData.course,
         consent: contactData.consent,
         // branch: contactData.branch,
@@ -725,19 +756,45 @@ export default function LeadsInquiryForm() {
 
                 <div className="space-y-1.5">
                   <Label className="text-xs sm:text-sm font-medium" style={{ color: T.text }}>
-                    Course <span style={{ color: T.error }}>*</span>
+                    Current Qualification <span style={{ color: T.error }}>*</span>
+                  </Label>
+                  <Select
+                    value={contactData.qualification}
+                    onValueChange={(val) => handleContactChange("qualification", val)}
+                  >
+                    <SelectTrigger className={errorInputClass(Boolean(fieldErrors.qualification), "h-10 sm:h-11 text-sm")}>
+                      <SelectValue />
+                    </SelectTrigger>
+                    <SelectContent>
+                      {QUALIFICATION_OPTIONS.map((opt) => (
+                        <SelectItem key={opt.value} value={opt.value}>
+                          {opt.label}
+                        </SelectItem>
+                      ))}
+                    </SelectContent>
+                  </Select>
+                  <FieldError message={fieldErrors.qualification} />
+                </div>
+
+                <div className="space-y-1.5">
+                  <Label className="text-xs sm:text-sm font-medium" style={{ color: T.text }}>
+                    Level (Course) <span style={{ color: T.error }}>*</span>
                   </Label>
                   <Select
                     value={contactData.course}
                     onValueChange={(val) => handleContactChange("course", val)}
                   >
                     <SelectTrigger className={errorInputClass(Boolean(fieldErrors.course), "h-10 sm:h-11 text-sm")}>
-                      <SelectValue />
+                      <SelectValue placeholder="Select Level">
+                        {getCourseLabel(contactData.course)}
+                      </SelectValue>
                     </SelectTrigger>
                     <SelectContent>
-                      <SelectItem value="cseet">CSEET</SelectItem>
-                      <SelectItem value="cs_executive">CS Executive</SelectItem>
-                      <SelectItem value="cs_professional">CS Professional</SelectItem>
+                      {getAllowedCoursesForQualification(contactData.qualification, contactData.course).map((opt) => (
+                        <SelectItem key={opt.value} value={opt.value}>
+                          {opt.label}
+                        </SelectItem>
+                      ))}
                     </SelectContent>
                   </Select>
                   <FieldError message={fieldErrors.course} />
@@ -752,25 +809,51 @@ export default function LeadsInquiryForm() {
           {isInquiry && (
             <>
               {/* Academic Preferences */}
-              <SectionCard icon={GraduationCap} title="Course Selection">
-                <div className="grid grid-cols-1 sm:grid-cols-3 gap-4 sm:gap-6">
+              <SectionCard icon={GraduationCap} title="Qualification & Level Selection">
+                <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-4 gap-4 sm:gap-6">
                   <div className="space-y-1.5">
                     <Label className="text-xs sm:text-sm font-medium" style={{ color: T.text }}>
-                      Course <span style={{ color: T.error }}>*</span>
+                      Current Qualification <span style={{ color: T.error }}>*</span>
+                    </Label>
+                    <Select
+                      value={inquiryData.qualification}
+                      onValueChange={(val) => handleInquiryChange("qualification", val)}
+                    >
+                      <SelectTrigger className={errorInputClass(Boolean(fieldErrors.qualification), "h-10 sm:h-11 text-sm")}>
+                        <SelectValue />
+                      </SelectTrigger>
+                      <SelectContent>
+                        {QUALIFICATION_OPTIONS.map((opt) => (
+                          <SelectItem key={opt.value} value={opt.value}>
+                            {opt.label}
+                          </SelectItem>
+                        ))}
+                      </SelectContent>
+                    </Select>
+                    <FieldError message={fieldErrors.qualification} />
+                  </div>
+                  <div className="space-y-1.5">
+                    <Label className="text-xs sm:text-sm font-medium" style={{ color: T.text }}>
+                      Level (Course) <span style={{ color: T.error }}>*</span>
                     </Label>
                     <Select
                       value={inquiryData.course}
                       onValueChange={(val) => handleInquiryChange("course", val)}
                     >
-                      <SelectTrigger className="h-10 sm:h-11 text-sm">
-                        <SelectValue />
+                      <SelectTrigger className={errorInputClass(Boolean(fieldErrors.course), "h-10 sm:h-11 text-sm")}>
+                        <SelectValue placeholder="Select Level">
+                          {getCourseLabel(inquiryData.course)}
+                        </SelectValue>
                       </SelectTrigger>
                       <SelectContent>
-                        <SelectItem value="cseet">CSEET</SelectItem>
-                        <SelectItem value="cs_executive">CS Executive</SelectItem>
-                        <SelectItem value="cs_professional">CS Professional</SelectItem>
+                        {getAllowedCoursesForQualification(inquiryData.qualification, inquiryData.course).map((opt) => (
+                          <SelectItem key={opt.value} value={opt.value}>
+                            {opt.label}
+                          </SelectItem>
+                        ))}
                       </SelectContent>
                     </Select>
+                    <FieldError message={fieldErrors.course} />
                   </div>
                   <div className="space-y-1.5">
                     <Label className="text-xs sm:text-sm font-medium" style={{ color: T.text }}>
@@ -781,7 +864,15 @@ export default function LeadsInquiryForm() {
                       onValueChange={(val) => handleInquiryChange("group_module", val)}
                     >
                       <SelectTrigger className="h-10 sm:h-11 text-sm">
-                        <SelectValue />
+                        <SelectValue>
+                          {inquiryData.group_module === "full"
+                            ? "Full Syllabus"
+                            : inquiryData.group_module === "both"
+                              ? "Both"
+                              : inquiryData.group_module === "module_2"
+                                ? "Module 2"
+                                : "Module 1"}
+                        </SelectValue>
                       </SelectTrigger>
                       <SelectContent>
                         {inquiryData.course === "cseet" ? (
@@ -805,7 +896,15 @@ export default function LeadsInquiryForm() {
                       onValueChange={(val) => handleInquiryChange("batch_attempt", val)}
                     >
                       <SelectTrigger className="h-10 sm:h-11 text-sm">
-                        <SelectValue />
+                        <SelectValue>
+                          {inquiryData.batch_attempt === "oct"
+                            ? "October"
+                            : inquiryData.batch_attempt === "feb"
+                              ? "February"
+                              : inquiryData.batch_attempt === "dec"
+                                ? "December"
+                                : "June"}
+                        </SelectValue>
                       </SelectTrigger>
                       <SelectContent>
                         {inquiryData.course === "cseet" ? (
