@@ -22,6 +22,7 @@ import {
   Pencil,
   Filter,
   X,
+  FileSpreadsheet,
 } from "lucide-react";
 
 import PageHeader from "@/components/layout/PageHeader";
@@ -80,6 +81,7 @@ import KanbanBoard from "./components/KanbanBoard";
 import LeadDetailSheet from "./components/LeadDetailSheet";
 import TransferRequestsTab from "./components/TransferRequestsTab";
 import SalesActivitiesTab from "./components/SalesActivitiesTab";
+import SalesExcelUploadDialog from "@/pages/incentives/components/SalesExcelUploadDialog";
 
 /* ─── Stage config ───────────────────────────────────────────── */
 
@@ -133,6 +135,7 @@ export default function CRMPage() {
   const [selectedLead, setSelectedLead] = useState<APILead | null>(null);
   const [isLeadDetailLoading, setIsLeadDetailLoading] = useState(false);
   const [isEditLeadOpen, setIsEditLeadOpen] = useState(false);
+  const [excelUploadOpen, setExcelUploadOpen] = useState(false);
 
   const [pendingMove, setPendingMove] = useState<{ leadId: string; stage: string } | null>(null);
   const [moveNote, setMoveNote] = useState("");
@@ -443,6 +446,14 @@ export default function CRMPage() {
             >
               <FileText className="w-4 h-4" />
               Admission Form
+            </Button>
+            <Button
+              onClick={() => setExcelUploadOpen(true)}
+              variant="outline"
+              className="gap-2"
+            >
+              <FileSpreadsheet className="w-4 h-4 text-primary" />
+              Bulk Upload Excel
             </Button>
             <Button
               onClick={() => {
@@ -815,6 +826,15 @@ export default function CRMPage() {
           </div>
         </div>
       </ConfirmDialog>
+
+      <SalesExcelUploadDialog
+        open={excelUploadOpen}
+        onOpenChange={setExcelUploadOpen}
+        onSuccess={() => {
+          fetchLeads(1, stageFilter);
+          fetchAnalytics();
+        }}
+      />
     </div>
   );
 }

@@ -9,7 +9,7 @@ export const ROLES: Record<RoleId, RoleDefinition> = {
   super_admin: {
     id: "super_admin", label: "Super Admin", description: "Unrestricted access across all branches",
     color: "bg-red-100", textColor: "text-red-800",
-    modules: ["dashboard","crm","students","courses_batches","timetable","attendance","fees","exams","results","faculty","leave","chat","inventory","notifications","audit_logs","payroll","settings","users","support"],
+    modules: ["dashboard","crm","students","courses_batches","timetable","attendance","fees","exams","results","faculty","leave","chat","inventory","notifications","audit_logs","payroll","incentives","settings","users","support"],
     canDelete: true, canExport: true,
   },
   branch_manager: {

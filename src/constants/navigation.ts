@@ -1,7 +1,7 @@
 import {
   LayoutDashboard, Users, GraduationCap, Calendar, ScanLine, CreditCard,
   BookOpen, Eye, Briefcase, CalendarOff, MessageSquare, Bell, FileText,
-  BarChart3, Wallet, Settings, Package, PieChart, LifeBuoy, ReceiptText
+  BarChart3, Wallet, Settings, Package, PieChart, LifeBuoy, ReceiptText, Award
 } from "lucide-react";
 import type { LucideIcon } from "lucide-react";
 import type { ModuleId } from "@/types/role.types";
@@ -30,6 +30,7 @@ export const NAV_ITEMS: Record<ModuleId, NavItem> = {
   audit_logs:       { label: "Audit Logs",       icon: FileText,        path: "/audit-logs" },
   reports:          { label: "Reports",          icon: BarChart3,       path: "/reports" },
   payroll:          { label: "Payroll",          icon: Wallet,          path: "/payroll" },
+  incentives:       { label: "Incentives",       icon: Award,           path: "/incentives" },
   settings:         { label: "Settings",         icon: Settings,        path: "/settings" },
   users:            { label: "Users",            icon: Users,           path: "/users" },
   inventory:        { label: "Inventory",        icon: Package,         path: "/inventory" },

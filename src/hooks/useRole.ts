@@ -9,8 +9,9 @@ export const useRole = () => {
   return {
     role,
     hasModule: (module: string) => {
-      // Globally allow notifications and support for all users/roles
+      // Globally allow notifications and support for all users/roles; restrict incentives to super_admin only
       if (module === "notifications" || module === "support") return true;
+      if (module === "incentives") return user?.role === "super_admin";
 
       let userMods: any = user?.accessible_modules;
       if (typeof userMods === "string") {

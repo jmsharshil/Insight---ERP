@@ -1,7 +1,9 @@
 import { useEffect, useState } from "react";
 import { useDispatch, useSelector } from "react-redux";
 import { motion } from "framer-motion";
-import { Plus, Eye, CheckCircle2, Send, Trash2, RefreshCw, RotateCcw } from "lucide-react";
+import { Plus, Eye, CheckCircle2, Send, Trash2, RefreshCw, RotateCcw, MessageCircle } from "lucide-react";
+import { incentiveService } from "@/service/incentiveService";
+import { extractApiError } from "@/pages/incentives/components/incentiveUtils";
 import { payrollActions } from "@/redux/actions";
 import { API } from "@/service/api";
 import {
@@ -466,6 +468,25 @@ export default function PayrollRunsTab({ branches, onViewPayslips }: PayrollRuns
                               onClick={() => setActionTarget({ run, type: "disburse" })}
                             >
                               <Send className="w-3 h-3" /> Disburse
+                            </Button>
+                          )}
+
+                          {/* WhatsApp Incentive Alert (Super Admin, disbursed runs) */}
+                          {run.status === "disbursed" && role === "super_admin" && (
+                            <Button
+                              variant="outline"
+                              size="sm"
+                              className="h-7 text-xs gap-1 px-2 border-emerald-300 text-emerald-700 hover:bg-emerald-50"
+                              onClick={async () => {
+                                try {
+                                  const res = await incentiveService.notifyWhatsapp({ payroll_run_id: run.id });
+                                  toast.success(res.message || `Sent WhatsApp alerts for ${res.sent_count} payslip(s).`);
+                                } catch (err) {
+                                  toast.error(extractApiError(err, "Failed to send WhatsApp incentive alerts."));
+                                }
+                              }}
+                            >
+                              <MessageCircle className="w-3 h-3" /> Notify Incentives
                             </Button>
                           )}
 

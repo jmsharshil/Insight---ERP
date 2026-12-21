@@ -48,6 +48,7 @@ const SettingsPage = lazy(() => import("@/pages/settings/SettingsPage"));
 const UsersPage = lazy(() => import("@/pages/users/UsersPage"));
 const PayrollPage = lazy(() => import("@/pages/payroll/PayrollPage"));
 const PayslipDetailPage = lazy(() => import("@/pages/payroll/PayslipDetailPage"));
+const IncentivesPage = lazy(() => import("@/pages/incentives/IncentivesPage"));
 const ResultsPage = lazy(() => import("@/pages/results/ResultsPage"));
 const SupportPage = lazy(() => import("@/pages/support/SupportPage"));
 const SupportTicketDetailPage = lazy(() => import("@/pages/support/SupportTicketDetailPage"));
@@ -178,6 +179,7 @@ const router = createBrowserRouter([
     { module: "reports", path: "/reports", element: withSuspense(<ReportsPage />) },
     { module: "payroll", path: "/payroll", element: withSuspense(<PayrollPage />) },
     { module: "payroll", path: "/payroll/payslips/:id", element: withSuspense(<PayslipDetailPage />) },
+    { module: "incentives", path: "/incentives", element: withSuspense(<IncentivesPage />) },
     { module: "payroll", path: "/reimbursements", element: <RedirectWithQuery to="/payroll?tab=reimbursements" /> },
     { module: "payroll", path: "/reimbursements/:id", element: withSuspense(<ReimbursementDetailPage />) },
     { module: "payroll", path: "/odometer", element: <RedirectWithQuery to="/payroll?tab=odometer" /> },

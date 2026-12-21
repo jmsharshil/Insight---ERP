@@ -19,7 +19,9 @@ export default function MobileNav() {
     }
   }
   
-  const modules = Array.isArray(allModules) ? allModules.slice(0, 5) : [];
+  const modules = Array.isArray(allModules)
+    ? allModules.filter((m) => m !== "incentives" || user.role === "super_admin").slice(0, 5)
+    : [];
 
   return (
     <nav className="md:hidden fixed bottom-0 inset-x-0 z-30 bg-card border-t border-border flex items-stretch h-16">

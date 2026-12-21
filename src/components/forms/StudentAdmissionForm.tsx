@@ -92,6 +92,9 @@ import {
   getQualificationLabel,
 } from "@/utils/courseQualification";
 import { FieldError, errorInputClass } from "@/components/common/FieldError";
+import IncentiveAttributionFields, {
+  type IncentiveAttributionMeta,
+} from "@/components/forms/IncentiveAttributionFields";
 import {
   FieldErrors,
   cleanErrors,
@@ -357,6 +360,13 @@ const STEP_1_FIELDS = [
   "inquiry_date",
   "location",
   "branch",
+  "incentive_source",
+  "school",
+  "school_name_manual",
+  "tele_caller",
+  "counsellor",
+  "sales_person",
+  "front_desk",
 ];
 
 const STEP_2_FIELDS = [
@@ -821,6 +831,10 @@ export default function StudentAdmissionForm() {
   const [fieldErrors, setFieldErrors] = useState<FieldErrors<string>>({});
   const [resumeError, setResumeError] = useState<string | undefined>(undefined);
   const [autoFetchError, setAutoFetchError] = useState<string | undefined>(undefined);
+  const [incentiveMeta, setIncentiveMeta] = useState<IncentiveAttributionMeta>({
+    requiresSchool: false,
+    hasDefaultSchool: false,
+  });
 
   const isStep2Completed = Boolean(isSetupCompleted);
 
@@ -1112,6 +1126,49 @@ export default function StudentAdmissionForm() {
       reference: data.reference || cached?.reference || prev.reference,
       reference_name: (data.reference_name || cached?.reference_name || "") ? String(data.reference_name || cached?.reference_name).toUpperCase() : "",
       inquiry_date: formatToISODate(data.inquiry_date || cached?.inquiry_date) || prev.inquiry_date,
+      incentive_source: data.incentive_source
+        ? typeof data.incentive_source === "object"
+          ? String(data.incentive_source.id || "")
+          : String(data.incentive_source)
+        : cached?.incentive_source
+          ? String(cached.incentive_source)
+          : prev.incentive_source,
+      school: data.school
+        ? typeof data.school === "object"
+          ? String(data.school.id || "")
+          : String(data.school)
+        : cached?.school
+          ? String(cached.school)
+          : prev.school,
+      school_name_manual: data.school_name_manual || cached?.school_name_manual || prev.school_name_manual,
+      tele_caller: data.tele_caller
+        ? typeof data.tele_caller === "object"
+          ? String(data.tele_caller.id || "")
+          : String(data.tele_caller)
+        : cached?.tele_caller
+          ? String(cached.tele_caller)
+          : prev.tele_caller,
+      counsellor: data.counsellor
+        ? typeof data.counsellor === "object"
+          ? String(data.counsellor.id || "")
+          : String(data.counsellor)
+        : cached?.counsellor
+          ? String(cached.counsellor)
+          : prev.counsellor,
+      sales_person: data.sales_person
+        ? typeof data.sales_person === "object"
+          ? String(data.sales_person.id || "")
+          : String(data.sales_person)
+        : cached?.sales_person
+          ? String(cached.sales_person)
+          : prev.sales_person,
+      front_desk: data.front_desk
+        ? typeof data.front_desk === "object"
+          ? String(data.front_desk.id || "")
+          : String(data.front_desk)
+        : cached?.front_desk
+          ? String(cached.front_desk)
+          : prev.front_desk,
       // location: (data.location || cached?.location || "")
       //   ? String(data.location || cached?.location).toUpperCase()
       //   : data.branch?.name
@@ -1563,6 +1620,13 @@ export default function StudentAdmissionForm() {
       reference: "google",
       reference_name: "",
       inquiry_date: new Date().toISOString().split("T")[0],
+      incentive_source: "",
+      school: "",
+      school_name_manual: "",
+      tele_caller: "",
+      counsellor: "",
+      sales_person: "",
+      front_desk: "",
       // location: "",
       // branch: "",
       consent: true,
@@ -1695,6 +1759,13 @@ export default function StudentAdmissionForm() {
     reference: "google",
     reference_name: "",
     inquiry_date: new Date().toISOString().split("T")[0],
+    incentive_source: "",
+    school: "",
+    school_name_manual: "",
+    tele_caller: "",
+    counsellor: "",
+    sales_person: "",
+    front_desk: "",
     // location: "",
     // branch: "",
     consent: true,
@@ -1738,7 +1809,8 @@ export default function StudentAdmissionForm() {
           "course", "group_module", "batch_attempt", "qualification",
           "tenth_medium", "tenth_board", "twelfth_medium", "twelfth_board", "category", "reference", "branch",
           "dob", "inquiry_date", "payment_type", "payment_mode", "icsi_fees_payment",
-          "fee_structure", "attempt_year"
+          "fee_structure", "attempt_year",
+          "incentive_source", "school", "school_name_manual", "tele_caller", "counsellor", "sales_person", "front_desk"
         ];
         if (!preserveCaseFields.includes(field)) {
           processedValue = value.toUpperCase();
@@ -1904,35 +1976,45 @@ export default function StudentAdmissionForm() {
     return Number(fee.total_amount || 0);
   };
 
-  const getIcsiRegFees = (
+  /** Applies the 50% ICSI fee concession in UI for SC/ST students. */
+  const applyIcsiCategoryConcession = (
+    amount: number,
+    category: string = formData.category
+  ): number => (category === "sc_st" ? Math.round(amount * 50) / 100 : amount);
+
+  const getRawIcsiRegFees = (
     fee: FeesStructure | null,
     qualification: string,
     course: string,
     candidates: FeesStructure[] = []
   ): number => {
     if (!fee) return 0;
-    if (course === "cseet" || course === "cs_professional") {
-      const val = Number(fee.icsi_registration_fees || 0);
-      if (val > 0) return val;
-      const fallback = candidates.find((c) => Number(c.icsi_registration_fees || 0) > 0);
-      return Number(fallback?.icsi_registration_fees || 0);
-    }
-    if (course === "cs_executive") {
-      if (qualification === "cseet_pass") {
-        const val = Number(fee.icsi_registration_fees_via_cseet || 0);
-        if (val > 0) return val;
-        const fallback = candidates.find((c) => Number(c.icsi_registration_fees_via_cseet || 0) > 0);
-        return Number(fallback?.icsi_registration_fees_via_cseet || 0);
-      }
-      if (["graduate", "post_graduate"].includes(qualification)) {
-        const val = Number(fee.icsi_registration_fees_direct || 0);
-        if (val > 0) return val;
-        const fallback = candidates.find((c) => Number(c.icsi_registration_fees_direct || 0) > 0);
-        return Number(fallback?.icsi_registration_fees_direct || 0);
-      }
-    }
-    return 0;
+    const field:
+      | "icsi_registration_fees"
+      | "icsi_registration_fees_via_cseet"
+      | "icsi_registration_fees_direct"
+      | null =
+      course === "cseet" || course === "cs_professional"
+        ? "icsi_registration_fees"
+        : course === "cs_executive" && qualification === "cseet_pass"
+          ? "icsi_registration_fees_via_cseet"
+          : course === "cs_executive" && ["graduate", "post_graduate"].includes(qualification)
+            ? "icsi_registration_fees_direct"
+            : null;
+    if (!field) return 0;
+    const val = Number(fee[field] || 0);
+    if (val > 0) return val;
+    const fallback = candidates.find((c) => Number(c[field] || 0) > 0);
+    return Number(fallback?.[field] || 0);
   };
+
+  const getIcsiRegFees = (
+    fee: FeesStructure | null,
+    qualification: string,
+    course: string,
+    candidates: FeesStructure[] = []
+  ): number =>
+    applyIcsiCategoryConcession(getRawIcsiRegFees(fee, qualification, course, candidates));
 
   const getIcsiExamFees = (
     fee: FeesStructure | null,
@@ -1940,9 +2022,11 @@ export default function StudentAdmissionForm() {
   ): number => {
     if (!fee) return 0;
     const val = Number(fee.icsi_exam_fees || 0);
-    if (val > 0) return val;
-    const fallback = candidates.find((c) => Number(c.icsi_exam_fees || 0) > 0);
-    return Number(fallback?.icsi_exam_fees || 0);
+    const baseFee =
+      val > 0
+        ? val
+        : Number(candidates.find((c) => Number(c.icsi_exam_fees || 0) > 0)?.icsi_exam_fees || 0);
+    return applyIcsiCategoryConcession(baseFee);
   };
 
   const [feeStructuresList, setFeeStructuresList] = useState<FeesStructure[]>([]);
@@ -2348,12 +2432,14 @@ interface ModuleOption {
         twelfth_coaching: validateRequired(formData.twelfth_coaching, "12th Coaching Institute"),
         twelfth_percentage: validatePercentage(formData.twelfth_percentage, false, "12th Percentage"),
         twelfth_percentile: validatePercentage(formData.twelfth_percentile, false, "12th Percentile"),
-        reference: validateRequired(formData.reference, "How did you hear about us?"),
-        reference_name:
-          formData.reference === "other"
-            ? validateRequired(formData.reference_name, "Reference details")
-            : undefined,
         inquiry_date: validateRequired(formData.inquiry_date, "Inquiry Date"),
+        incentive_source: validateRequired(formData.incentive_source, "How did you hear about us?"),
+        school:
+          incentiveMeta.requiresSchool &&
+          !formData.school &&
+          !formData.school_name_manual.trim()
+            ? "Please select a partner school or enter a school name."
+            : undefined,
       });
 
       if (hasErrors(errors)) {
@@ -2409,11 +2495,22 @@ interface ModuleOption {
       }
     }
 
-    if (currentStep === 4 && !formData.consent) {
-      const msg = "Please accept the consent to proceed.";
-      setFieldErrors((prev) => ({ ...prev, consent: msg }));
-      toast.error(msg);
-      return;
+    if (currentStep === 4) {
+      const step4Errors = cleanErrors({
+        doc_category_cert:
+          formData.category === "sc_st" &&
+          !docCategoryCertificate &&
+          !existingDocs.doc_category_cert
+            ? "Category Certificate is compulsory for SC/ST category."
+            : undefined,
+        consent: !formData.consent ? "Please accept the consent to proceed." : undefined,
+      });
+      if (hasErrors(step4Errors)) {
+        setFieldErrors(step4Errors);
+        toast.error(firstError(step4Errors) || "Please fix the highlighted fields.");
+        return;
+      }
+      setFieldErrors({});
     }
 
     submitData(currentStep);
@@ -2447,6 +2544,18 @@ interface ModuleOption {
           if (value) payload.append(key, String(parseFloat(value as string)));
         } else if (key === "reference_name") {
           if (value) payload.append(key, String(value));
+        } else if (
+          [
+            "incentive_source",
+            "school",
+            "school_name_manual",
+            "tele_caller",
+            "counsellor",
+            "sales_person",
+            "front_desk",
+          ].includes(key)
+        ) {
+          if (String(value).trim()) payload.append(key, String(value).trim());
         } else {
           payload.append(key, String(value));
         }
@@ -4306,50 +4415,7 @@ interface ModuleOption {
           {/*  OTHER DETAILS                                         */}
           {/* ════════════════════════════════════════════════════════ */}
           <SectionCard icon={Megaphone} title="Other Details">
-            <div className="grid grid-cols-1 sm:grid-cols-2 gap-4 sm:gap-6">
-              <div className="space-y-1.5">
-                <Label className="text-xs sm:text-sm font-medium" style={{ color: T.text }}>
-                  How did you hear about us? <span style={{ color: T.error }}>*</span>
-                </Label>
-                <Select
-                  value={formData.reference}
-                  onValueChange={(val) => handleChange("reference", val)}
-                  disabled={isFieldLocked("reference")}
-                >
-                  <SelectTrigger className="h-10 sm:h-11 text-sm">
-                    <SelectValue />
-                  </SelectTrigger>
-                  <SelectContent>
-                    <SelectItem value="seminar">Seminar</SelectItem>
-                    <SelectItem value="existing">Existing Student</SelectItem>
-                    <SelectItem value="google">Google</SelectItem>
-                    <SelectItem value="social_media">Social Media - Instagram / Whatsapp</SelectItem>
-                    <SelectItem value="offline_ad">Offline Ad</SelectItem>
-                    {/* <SelectItem value="none">None</SelectItem> */}
-                    <SelectItem value="other">Others</SelectItem>
-                  </SelectContent>
-                </Select>
-              </div>
-
-              {formData.reference === "other" && (
-                <div className="space-y-1.5">
-                  <Label className="text-xs sm:text-sm font-medium" style={{ color: T.text }}>
-                    Please specify <span style={{ color: T.error }}>*</span>
-                  </Label>
-                  <Input
-                    required
-                    maxLength={150}
-                    value={formData.reference_name}
-                    onChange={(e) => handleChange("reference_name", e.target.value)}
-                    disabled={isFieldLocked("reference_name")}
-                    className={errorInputClass(Boolean(fieldErrors.reference_name), "h-10 sm:h-11 text-sm bg-white uppercase")}
-                    style={{ textTransform: "uppercase" }}
-                    placeholder="E.G. FROM A FRIEND"
-                  />
-                  <FieldError message={fieldErrors.reference_name} />
-                </div>
-              )}
-
+            <div className="grid grid-cols-1 sm:grid-cols-1 gap-4 sm:gap-6">
               <div className="space-y-1.5">
                 <Label className="text-xs sm:text-sm font-medium" style={{ color: T.text }}>
                   Inquiry Date <span style={{ color: T.error }}>*</span>
@@ -4364,6 +4430,26 @@ interface ModuleOption {
                 />
                 <FieldError message={fieldErrors.inquiry_date} />
               </div>
+            </div>
+            <div className="mt-5 pt-5" style={{ borderTop: `1px solid ${T.border}` }}>
+              <IncentiveAttributionFields
+                incentiveSource={formData.incentive_source}
+                school={formData.school}
+                schoolNameManual={formData.school_name_manual}
+                teleCaller={formData.tele_caller}
+                counsellor={formData.counsellor}
+                salesPerson={formData.sales_person}
+                frontDesk={formData.front_desk}
+                onChange={(field, val) => handleChange(field, val)}
+                onMetaChange={setIncentiveMeta}
+                errors={{
+                  incentive_source: fieldErrors.incentive_source,
+                  school: fieldErrors.school,
+                  school_name_manual: fieldErrors.school_name_manual,
+                }}
+                disabled={isFieldLocked("incentive_source")}
+                accentColor={T.error}
+              />
             </div>
           </SectionCard>
               <div className="flex justify-end pt-4">
@@ -4778,6 +4864,12 @@ interface ModuleOption {
                       {/* ICSI fees included when paying through institute */}
                       {formData.icsi_fees_payment === "pay_through_institute" && (
                         <>
+                          {formData.category === "sc_st" && (
+                            <div className="flex items-center justify-between text-xs text-emerald-700 dark:text-emerald-300 bg-emerald-500/10 border border-emerald-500/20 rounded-md px-2.5 py-1.5">
+                              <span className="font-medium">SC / ST ICSI Fee Concession</span>
+                              <span className="font-semibold">50% Off Applied</span>
+                            </div>
+                          )}
                           {formData.course === "cseet" && (
                             <>
                               <div className="flex justify-between items-center text-sm">
@@ -4941,13 +5033,18 @@ interface ModuleOption {
                   {/* ── Pay by Yourself (ICSI) Section ── */}
                   {formData.icsi_fees_payment === "pay_yourself" && (
                     <div className="rounded-xl border border-amber-500/30 overflow-hidden bg-amber-50/30 dark:bg-amber-950/10 mt-4">
-                      <div className="px-4 py-2.5 bg-amber-100/50 dark:bg-amber-900/20 border-b border-amber-500/20">
+                      <div className="px-4 py-2.5 bg-amber-100/50 dark:bg-amber-900/20 border-b border-amber-500/20 flex items-center justify-between gap-2">
                         <div className="flex items-center gap-2">
                           <AlertCircle className="w-3.5 h-3.5 text-amber-600 dark:text-amber-400" />
                           <span className="text-xs font-semibold uppercase tracking-wider text-amber-700 dark:text-amber-400">
                             Pay by Yourself (Directly to ICSI)
                           </span>
                         </div>
+                        {formData.category === "sc_st" && (
+                          <span className="text-[11px] font-semibold px-2 py-0.5 rounded-full bg-emerald-500/15 text-emerald-700 dark:text-emerald-300">
+                            SC/ST 50% Concession
+                          </span>
+                        )}
                       </div>
                       <div className="p-4 space-y-2.5">
                         {formData.course === "cseet" && (
@@ -5175,11 +5272,16 @@ interface ModuleOption {
                     error={fieldErrors.doc_twelfth_marksheet}
                   />
                   <FileUploadField
-                    label="Category Certificate (if belonging to SC/ST or Physically Handicapped Category)"
+                    label={
+                      formData.category === "sc_st"
+                        ? "Category Certificate (Compulsory for SC/ST)"
+                        : "Category Certificate (if belonging to SC/ST or Physically Handicapped Category)"
+                    }
                     icon={BadgeCheck}
                     file={docCategoryCertificate}
                     onFileChange={(f) => handleValidatedFileSelect(setDocCategoryCertificate, "doc_category_cert", f)}
                     existingUrl={existingDocs.doc_category_cert}
+                    required={formData.category === "sc_st"}
                     disabled={Boolean(existingDocs.doc_category_cert)}
                     error={fieldErrors.doc_category_cert}
                   />

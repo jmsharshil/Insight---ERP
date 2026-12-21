@@ -28,6 +28,9 @@ import {
   GraduationCap,
   ClipboardCheck,
   Timer,
+  Award,
+  MessageCircle,
+  Loader2,
 } from "lucide-react";
 
 import type { RootState, AppDispatch } from "@/store";
@@ -40,6 +43,8 @@ import { Button } from "@/components/ui/button";
 import { Badge } from "@/components/ui/badge";
 import PayslipAdjustSheet from "./components/PayslipAdjustSheet";
 import PageHeader from "@/components/layout/PageHeader";
+import { incentiveService } from "@/service/incentiveService";
+import { ENTRY_STATUS_META, extractApiError } from "@/pages/incentives/components/incentiveUtils";
 
 const MONTH_NAMES: Record<number, string> = {
   1: "January", 2: "February", 3: "March", 4: "April",
@@ -82,6 +87,7 @@ export default function PayslipDetailPage() {
   const [run, setRun] = useState<PayrollRun | null>(stateRun || selectedRun || null);
   const [loading, setLoading] = useState<boolean>(!payslip);
   const [isAdjustOpen, setIsAdjustOpen] = useState(false);
+  const [sendingIncentiveWa, setSendingIncentiveWa] = useState(false);
   const [expandedDays, setExpandedDays] = useState<Record<string, boolean>>({});
 
   const toggleDay = (key: string) => {
@@ -172,6 +178,7 @@ export default function PayslipDetailPage() {
     const leaveEncashment = Number(payslip.leave_encashment || 0);
     const reimbursements = Number(payslip.reimbursements_amount || 0);
     const odometer = Number(payslip.odometer_amount || 0);
+    const incentive = Number(payslip.incentive_amount || 0);
 
     const grossEarnings =
       basicSalary +
@@ -181,7 +188,8 @@ export default function PayslipDetailPage() {
       attendanceBonus +
       leaveEncashment +
       reimbursements +
-      odometer;
+      odometer +
+      incentive;
 
     const absenceDeductions = Number(payslip.absence_deductions || 0);
     const retentionDeduction = Number(payslip.retention_deduction || 0);
@@ -207,6 +215,7 @@ export default function PayslipDetailPage() {
       leaveEncashment,
       reimbursements,
       odometer,
+      incentive,
       grossEarnings,
       absenceDeductions,
       retentionDeduction,
@@ -329,6 +338,19 @@ export default function PayslipDetailPage() {
       q.set("to_date", note.date);
     }
     navigate(`/payroll?${q.toString()}`);
+  };
+
+  const handleSendIncentiveWhatsapp = async () => {
+    if (!payslip?.id) return;
+    setSendingIncentiveWa(true);
+    try {
+      const res = await incentiveService.notifyWhatsapp({ payslip_id: payslip.id });
+      toast.success(res.message || "WhatsApp incentive notification dispatched.");
+    } catch (err) {
+      toast.error(extractApiError(err, "Failed to dispatch WhatsApp incentive notification."));
+    } finally {
+      setSendingIncentiveWa(false);
+    }
   };
 
   const handleNavigateToReimbursements = (reimb?: any) => {
@@ -539,6 +561,22 @@ export default function PayslipDetailPage() {
         </div>
 
         <div className="flex items-center gap-2.5">
+          {role === "super_admin" && (calculations?.incentive || 0) > 0 && (
+            <Button
+              variant="outline"
+              size="sm"
+              disabled={sendingIncentiveWa}
+              onClick={handleSendIncentiveWhatsapp}
+              className="h-9 text-xs gap-1.5 border-emerald-300 text-emerald-700 hover:bg-emerald-50"
+            >
+              {sendingIncentiveWa ? (
+                <Loader2 className="w-3.5 h-3.5 animate-spin" />
+              ) : (
+                <MessageCircle className="w-3.5 h-3.5" />
+              )}
+              Send WhatsApp Incentive Alert
+            </Button>
+          )}
           {canAdjust && !isDisbursed && (
             <Button
               variant="outline"
@@ -906,6 +944,33 @@ export default function PayslipDetailPage() {
                 </div>
                 <span className="font-mono text-sm font-semibold text-emerald-600">
                   + ₹{calculations?.reimbursements.toLocaleString("en-IN", { minimumFractionDigits: 2, maximumFractionDigits: 2 })}
+                </span>
+              </div>
+            )}
+
+            {/* Annual Incentives (13th-month payout) */}
+            {(calculations?.incentive || 0) > 0 && (
+              <div
+                onClick={role === "super_admin" ? () => navigate("/incentives") : undefined}
+                className={`flex items-center justify-between py-2 border-b border-border/40 px-1.5 -mx-1.5 rounded transition-colors ${
+                  role === "super_admin" ? "cursor-pointer hover:bg-muted/30 group" : ""
+                }`}
+                title={role === "super_admin" ? "Click to view Incentives" : undefined}
+              >
+                <div>
+                  <div className="flex items-center gap-1.5">
+                    <p className={`text-sm font-medium text-foreground ${role === "super_admin" ? "group-hover:text-primary transition-colors" : ""}`}>Annual Incentive (13th Month)</p>
+                    <Badge variant="outline" className="text-[10px] bg-amber-50 text-amber-800 border-amber-200">
+                      {(payslip.incentive_notes || []).length} admission(s)
+                    </Badge>
+                    {role === "super_admin" && (
+                      <ExternalLink className="w-3.5 h-3.5 text-muted-foreground opacity-60 group-hover:opacity-100 group-hover:text-primary transition-all shrink-0" />
+                    )}
+                  </div>
+                  <p className="text-xs text-muted-foreground">Annual cycle enrollment incentives credited to payslip</p>
+                </div>
+                <span className="font-mono text-sm font-semibold text-emerald-600">
+                  + ₹{calculations?.incentive.toLocaleString("en-IN", { minimumFractionDigits: 2, maximumFractionDigits: 2 })}
                 </span>
               </div>
             )}
@@ -1288,6 +1353,82 @@ export default function PayslipDetailPage() {
                 </div>
               </div>
             ))}
+          </div>
+        </div>
+      )}
+
+      {/* ── Annual Incentives Breakdown (if notes present) ── */}
+      {(payslip.incentive_notes?.length ?? 0) > 0 && (
+        <div className="bg-white rounded-2xl border border-border p-6 shadow-sm space-y-4">
+          <div className="flex flex-wrap items-center justify-between gap-3 border-b border-border/70 pb-3">
+            <div>
+              <h3 className="font-semibold text-base text-foreground flex items-center gap-2">
+                <Award className="w-4 h-4 text-amber-600" />
+                Annual Incentives Breakdown
+              </h3>
+              <p className="text-xs text-muted-foreground mt-0.5">
+                13th-month enrollment incentives credited in this payslip
+              </p>
+            </div>
+            {role === "super_admin" && (
+              <Button
+                variant="outline"
+                size="sm"
+                onClick={() => navigate("/incentives")}
+                className="text-xs h-8 gap-1.5 text-primary border-primary/30 hover:bg-primary/5"
+              >
+                Open Incentives <ExternalLink className="w-3.5 h-3.5" />
+              </Button>
+            )}
+          </div>
+
+          <div className="overflow-x-auto">
+            <table className="w-full text-sm">
+              <thead>
+                <tr className="border-b border-border text-left text-xs text-muted-foreground">
+                  <th className="py-2 pr-4">Earned Date</th>
+                  <th className="py-2 pr-4">Student & Admission</th>
+                  <th className="py-2 pr-4">Source</th>
+                  <th className="py-2 pr-4">Role / Split</th>
+                  <th className="py-2 pr-4">Annual Cycle</th>
+                  <th className="py-2 pr-4">Status</th>
+                  <th className="py-2 text-right">Amount</th>
+                </tr>
+              </thead>
+              <tbody className="divide-y divide-border/60">
+                {(payslip.incentive_notes || []).map((inc) => {
+                  const meta = ENTRY_STATUS_META[inc.status];
+                  return (
+                    <tr key={inc.id}>
+                      <td className="py-2.5 pr-4 text-xs font-mono">{inc.earned_date}</td>
+                      <td className="py-2.5 pr-4">
+                        <div className="font-medium text-foreground">{inc.student_name}</div>
+                        <div className="text-xs text-muted-foreground font-mono">
+                          {inc.admission_number || "—"}
+                        </div>
+                      </td>
+                      <td className="py-2.5 pr-4 text-xs">{inc.source_name}</td>
+                      <td className="py-2.5 pr-4 text-xs">
+                        {inc.role_display} ({inc.percentage}%)
+                      </td>
+                      <td className="py-2.5 pr-4 text-xs text-muted-foreground">
+                        {inc.cycle_start_date && inc.cycle_end_date
+                          ? `${inc.cycle_start_date} → ${inc.cycle_end_date}`
+                          : "—"}
+                      </td>
+                      <td className="py-2.5 pr-4">
+                        <Badge variant="outline" className={`text-[10px] ${meta?.badgeClass || ""}`}>
+                          {meta?.label || inc.status}
+                        </Badge>
+                      </td>
+                      <td className="py-2.5 text-right font-mono font-semibold text-emerald-700">
+                        ₹{Number(inc.amount || 0).toLocaleString("en-IN", { minimumFractionDigits: 2, maximumFractionDigits: 2 })}
+                      </td>
+                    </tr>
+                  );
+                })}
+              </tbody>
+            </table>
           </div>
         </div>
       )}
@@ -2239,6 +2380,12 @@ export default function PayslipDetailPage() {
                     <span className="font-mono">{calculations?.reimbursements.toLocaleString("en-IN", { minimumFractionDigits: 2 })}</span>
                   </div>
                 )}
+                {(calculations?.incentive || 0) > 0 && (
+                  <div className="px-3 py-1.5 flex justify-between">
+                    <span>Annual Incentive</span>
+                    <span className="font-mono">{calculations?.incentive.toLocaleString("en-IN", { minimumFractionDigits: 2 })}</span>
+                  </div>
+                )}
               </div>
               <div className="bg-slate-100 px-3 py-2 font-bold text-xs flex justify-between border-t border-slate-300">
                 <span>Gross Earnings</span>
@@ -2280,6 +2427,28 @@ export default function PayslipDetailPage() {
               </div>
             </div>
           </div>
+
+          {/* Leaves Breakdown (if records present) */}
+          {(payslip.incentive_notes?.length ?? 0) > 0 && (
+            <div className="border border-slate-300 rounded overflow-hidden mt-4">
+              <div className="bg-slate-200 px-3 py-1.5 font-bold text-xs text-slate-800 flex justify-between">
+                <span>Annual Incentives Breakdown ({payslip.incentive_notes?.length ?? 0})</span>
+                <span>Amount (₹)</span>
+              </div>
+              <div className="divide-y divide-slate-200 text-xs">
+                {(payslip.incentive_notes || []).map((inc) => (
+                  <div key={inc.id} className="px-3 py-1.5 flex justify-between gap-4">
+                    <span>
+                      {inc.student_name} {inc.admission_number ? `(${inc.admission_number})` : ""} · {inc.source_name} · {inc.role_display} ({inc.percentage}%)
+                    </span>
+                    <span className="font-mono shrink-0">
+                      {Number(inc.amount || 0).toLocaleString("en-IN", { minimumFractionDigits: 2 })}
+                    </span>
+                  </div>
+                ))}
+              </div>
+            </div>
+          )}
 
           {/* Leaves Breakdown (if records present) */}
           {(payslip.leave_notes?.length ?? 0) > 0 && (
