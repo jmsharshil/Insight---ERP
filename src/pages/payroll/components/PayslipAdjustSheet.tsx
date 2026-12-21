@@ -112,7 +112,8 @@ export default function PayslipAdjustSheet({ open, onClose, payslip, runId, onSu
                           Number(payslip.hour_based_amount || 0) +
                           Number(payslip.bonus ?? payslip.extra_shift_allowance ?? 0) +
                           Number(payslip.reimbursements_amount || 0) +
-                          Number(payslip.odometer_amount || 0) -
+                          Number(payslip.odometer_amount || 0) +
+                          Number(payslip.incentive_amount || 0) -
                           deductions;
   }
 

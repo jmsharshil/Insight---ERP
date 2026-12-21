@@ -86,7 +86,16 @@ export default function Sidebar({ mobile = false }: { mobile?: boolean }) {
   }
   if (!Array.isArray(rawModules)) rawModules = [];
   
-  let modules = rawModules.filter((m) => m !== "support" && m !== "dashboard");
+  let modules = rawModules.filter((m) => m !== "support" && m !== "dashboard" && m !== "incentives");
+
+  if (user?.role === "super_admin") {
+    const payrollIdx = modules.indexOf("payroll");
+    if (payrollIdx >= 0) {
+      modules.splice(payrollIdx + 1, 0, "incentives");
+    } else {
+      modules.push("incentives");
+    }
+  }
   
   // Force dashboard at the top, support at the bottom
   modules = ["dashboard", ...modules, "support"];

@@ -48,6 +48,9 @@ import {
   getDefaultCourseForQualification,
 } from "@/utils/courseQualification";
 import { FieldError, errorInputClass } from "@/components/common/FieldError";
+import IncentiveAttributionFields, {
+  type IncentiveAttributionMeta,
+} from "@/components/forms/IncentiveAttributionFields";
 import {
   FieldErrors,
   cleanErrors,
@@ -141,6 +144,10 @@ export default function LeadsInquiryForm() {
   const [formType, setFormType] = useState<"contact" | "inquiry">("contact");
   const [submittedLeadId, setSubmittedLeadId] = useState<string | null>(null);
   const [fieldErrors, setFieldErrors] = useState<FieldErrors<string>>({});
+  const [incentiveMeta, setIncentiveMeta] = useState<IncentiveAttributionMeta>({
+    requiresSchool: false,
+    hasDefaultSchool: false,
+  });
 
   // Fetch branches
   const {
@@ -190,6 +197,13 @@ export default function LeadsInquiryForm() {
     reference: "google",
     reference_name: "",
     inquiry_date: new Date().toISOString().split("T")[0],
+    incentive_source: "",
+    school: "",
+    school_name_manual: "",
+    tele_caller: "",
+    counsellor: "",
+    sales_person: "",
+    front_desk: "",
     // location: "",
     consent: true,
     // branch: "",
@@ -202,6 +216,13 @@ export default function LeadsInquiryForm() {
     phone_student: "",
     qualification: "appearing_12",
     course: "cseet",
+    incentive_source: "",
+    school: "",
+    school_name_manual: "",
+    tele_caller: "",
+    counsellor: "",
+    sales_person: "",
+    front_desk: "",
     consent: true,
     // branch: "",
   });
@@ -226,7 +247,8 @@ export default function LeadsInquiryForm() {
       } else {
         const preserveCaseFields = [
           "course", "group_module", "batch_attempt", "qualification",
-          "tenth_medium", "tenth_board", "twelfth_medium", "twelfth_board", "category", "reference", "branch", "dob", "inquiry_date"
+          "tenth_medium", "tenth_board", "twelfth_medium", "twelfth_board", "category", "reference", "branch", "dob", "inquiry_date",
+          "incentive_source", "school", "school_name_manual", "tele_caller", "counsellor", "sales_person", "front_desk"
         ];
         if (!preserveCaseFields.includes(field)) {
           processedValue = value.toUpperCase();
@@ -284,7 +306,20 @@ export default function LeadsInquiryForm() {
         processedValue = sanitizePhone(value);
       } else if (field === "email") {
         processedValue = value.toLowerCase();
-      } else if (field !== "course" && field !== "branch" && field !== "qualification") {
+      } else if (
+        ![
+          "course",
+          "branch",
+          "qualification",
+          "incentive_source",
+          "school",
+          "school_name_manual",
+          "tele_caller",
+          "counsellor",
+          "sales_person",
+          "front_desk",
+        ].includes(field)
+      ) {
         processedValue = value.toUpperCase();
       }
     }
@@ -309,11 +344,17 @@ export default function LeadsInquiryForm() {
     e.preventDefault();
 
     if (formType === "contact") {
+      const needsSchool =
+        incentiveMeta.requiresSchool &&
+        !contactData.school &&
+        !contactData.school_name_manual.trim();
       const errors = cleanErrors({
         first_name: validateRequired(contactData.first_name, "Full Name"),
         phone_student: validatePhone(contactData.phone_student, true, "Student Phone"),
         qualification: validateRequired(contactData.qualification, "Current Qualification"),
         course: validateRequired(contactData.course, "Level"),
+        incentive_source: validateRequired(contactData.incentive_source, "How did you hear about us?"),
+        school: needsSchool ? "Please select a partner school or enter a school name." : undefined,
       });
       if (hasErrors(errors)) {
         setFieldErrors(errors);
@@ -378,12 +419,14 @@ export default function LeadsInquiryForm() {
         twelfth_coaching: validateRequired(inquiryData.twelfth_coaching, "12th Coaching Institute"),
         twelfth_percentage: validatePercentage(inquiryData.twelfth_percentage, false, "12th Percentage"),
         twelfth_percentile: validatePercentage(inquiryData.twelfth_percentile, false, "12th Percentile"),
-        reference: validateRequired(inquiryData.reference, "How did you hear about us?"),
-        reference_name:
-          inquiryData.reference === "other"
-            ? validateRequired(inquiryData.reference_name, "Reference details")
-            : undefined,
         inquiry_date: validateRequired(inquiryData.inquiry_date, "Inquiry Date"),
+        incentive_source: validateRequired(inquiryData.incentive_source, "How did you hear about us?"),
+        school:
+          incentiveMeta.requiresSchool &&
+          !inquiryData.school &&
+          !inquiryData.school_name_manual.trim()
+            ? "Please select a partner school or enter a school name."
+            : undefined,
       });
 
       if (hasErrors(errors)) {
@@ -405,6 +448,15 @@ export default function LeadsInquiryForm() {
         qualification: contactData.qualification,
         course: contactData.course,
         consent: contactData.consent,
+        ...(contactData.incentive_source ? { incentive_source: contactData.incentive_source } : {}),
+        ...(contactData.school ? { school: contactData.school } : {}),
+        ...(contactData.school_name_manual.trim()
+          ? { school_name_manual: contactData.school_name_manual.trim() }
+          : {}),
+        ...(contactData.tele_caller ? { tele_caller: contactData.tele_caller } : {}),
+        ...(contactData.counsellor ? { counsellor: contactData.counsellor } : {}),
+        ...(contactData.sales_person ? { sales_person: contactData.sales_person } : {}),
+        ...(contactData.front_desk ? { front_desk: contactData.front_desk } : {}),
         // branch: contactData.branch,
       };
     } else {
@@ -453,6 +505,15 @@ export default function LeadsInquiryForm() {
         reference: inquiryData.reference,
         reference_name: inquiryData.reference === "other" ? inquiryData.reference_name : "",
         inquiry_date: inquiryData.inquiry_date,
+        ...(inquiryData.incentive_source ? { incentive_source: inquiryData.incentive_source } : {}),
+        ...(inquiryData.school ? { school: inquiryData.school } : {}),
+        ...(inquiryData.school_name_manual.trim()
+          ? { school_name_manual: inquiryData.school_name_manual.trim() }
+          : {}),
+        ...(inquiryData.tele_caller ? { tele_caller: inquiryData.tele_caller } : {}),
+        ...(inquiryData.counsellor ? { counsellor: inquiryData.counsellor } : {}),
+        ...(inquiryData.sales_person ? { sales_person: inquiryData.sales_person } : {}),
+        ...(inquiryData.front_desk ? { front_desk: inquiryData.front_desk } : {}),
         // location: inquiryData.location,
         consent: inquiryData.consent,
         // branch: inquiryData.branch,
@@ -799,6 +860,25 @@ export default function LeadsInquiryForm() {
                   </Select>
                   <FieldError message={fieldErrors.course} />
                 </div>
+              </div>
+              <div className="mt-5 pt-5" style={{ borderTop: `1px solid ${T.border}` }}>
+                <IncentiveAttributionFields
+                  incentiveSource={contactData.incentive_source}
+                  school={contactData.school}
+                  schoolNameManual={contactData.school_name_manual}
+                  teleCaller={contactData.tele_caller}
+                  counsellor={contactData.counsellor}
+                  salesPerson={contactData.sales_person}
+                  frontDesk={contactData.front_desk}
+                  onChange={(field, val) => handleContactChange(field, val)}
+                  onMetaChange={setIncentiveMeta}
+                  errors={{
+                    incentive_source: fieldErrors.incentive_source,
+                    school: fieldErrors.school,
+                    school_name_manual: fieldErrors.school_name_manual,
+                  }}
+                  accentColor={T.error}
+                />
               </div>
             </SectionCard>
           )}
@@ -1423,46 +1503,6 @@ export default function LeadsInquiryForm() {
                 <div className="grid grid-cols-1 sm:grid-cols-2 gap-4 sm:gap-6">
                   <div className="space-y-1.5">
                     <Label className="text-xs sm:text-sm font-medium" style={{ color: T.text }}>
-                      How did you hear about us? <span style={{ color: T.error }}>*</span>
-                    </Label>
-                    <Select
-                      value={inquiryData.reference}
-                      onValueChange={(val) => handleInquiryChange("reference", val)}
-                    >
-                      <SelectTrigger className="h-10 sm:h-11 text-sm">
-                        <SelectValue />
-                      </SelectTrigger>
-                      <SelectContent>
-                        <SelectItem value="seminar">Seminar</SelectItem>
-                        <SelectItem value="existing">Existing Student</SelectItem>
-                        <SelectItem value="google">Google</SelectItem>
-                        <SelectItem value="social_media">Social Media</SelectItem>
-                        <SelectItem value="offline_ad">Offline Ad</SelectItem>
-                        {/* <SelectItem value="none">None</SelectItem> */}
-                        <SelectItem value="other">Others</SelectItem>
-                      </SelectContent>
-                    </Select>
-                  </div>
-                  {inquiryData.reference === "other" && (
-                    <div className="space-y-1.5">
-                      <Label className="text-xs sm:text-sm font-medium" style={{ color: T.text }}>
-                        Please specify <span style={{ color: T.error }}>*</span>
-                      </Label>
-                      <Input
-                        required
-                        maxLength={150}
-                        value={inquiryData.reference_name}
-                        onChange={(e) => handleInquiryChange("reference_name", e.target.value)}
-                        className={errorInputClass(Boolean(fieldErrors.reference_name), "h-10 sm:h-11 text-sm bg-white uppercase")}
-                        style={{ textTransform: "uppercase" }}
-                        placeholder="e.g. FROM A FRIEND"
-                      />
-                      <FieldError message={fieldErrors.reference_name} />
-                    </div>
-                  )}
-
-                  <div className="space-y-1.5">
-                    <Label className="text-xs sm:text-sm font-medium" style={{ color: T.text }}>
                       Inquiry Date <span style={{ color: T.error }}>*</span>
                     </Label>
                     <Input
@@ -1474,6 +1514,25 @@ export default function LeadsInquiryForm() {
                     />
                     <FieldError message={fieldErrors.inquiry_date} />
                   </div>
+                </div>
+                <div className="mt-5 pt-5" style={{ borderTop: `1px solid ${T.border}` }}>
+                  <IncentiveAttributionFields
+                    incentiveSource={inquiryData.incentive_source}
+                    school={inquiryData.school}
+                    schoolNameManual={inquiryData.school_name_manual}
+                    teleCaller={inquiryData.tele_caller}
+                    counsellor={inquiryData.counsellor}
+                    salesPerson={inquiryData.sales_person}
+                    frontDesk={inquiryData.front_desk}
+                    onChange={(field, val) => handleInquiryChange(field, val)}
+                    onMetaChange={setIncentiveMeta}
+                    errors={{
+                      incentive_source: fieldErrors.incentive_source,
+                      school: fieldErrors.school,
+                      school_name_manual: fieldErrors.school_name_manual,
+                    }}
+                    accentColor={T.error}
+                  />
                 </div>
               </SectionCard>
             </>

@@ -1,4 +1,5 @@
 import { createSlice, PayloadAction } from "@reduxjs/toolkit";
+import type { IncentivePayslipNote } from "@/types/incentives";
 
 // ─── Types ────────────────────────────────────────────────────────────────────
 
@@ -66,6 +67,10 @@ export interface PaySlip {
   // Odometer / Travel
   odometer_amount?: number | string;
   odometer_notes?: any[];
+
+  // Annual Incentives (13th-month payout)
+  incentive_amount?: number | string;
+  incentive_notes?: IncentivePayslipNote[];
 
   // Final Salary
   net_salary: number | string;

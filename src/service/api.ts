@@ -475,4 +475,28 @@ BATCHES: {
     SUBMISSION_STATUS: (pk: string | number, submissionId: string) =>
       `/api/v1/finance/applications/${pk}/submissions/${submissionId}/`,
   },
+
+  /** Incentive Module endpoints */
+  INCENTIVES: {
+    PUBLIC_SOURCES: "/api/v1/incentives/public/sources/",
+    PUBLIC_SCHOOLS: "/api/v1/incentives/public/schools/",
+    SCHOOLS: "/api/v1/incentives/schools/",
+    SCHOOL_DETAIL: (id: string) => `/api/v1/incentives/schools/${id}/`,
+    SOURCES: "/api/v1/incentives/sources/",
+    SOURCE_DETAIL: (id: string) => `/api/v1/incentives/sources/${id}/`,
+    LEADS_EXCEL_TEMPLATE: "/api/v1/incentives/leads/excel-template/",
+    LEADS_EXCEL_UPLOAD: "/api/v1/incentives/leads/excel-upload/",
+    ENTRIES: "/api/v1/incentives/entries/",
+    ENTRY_DETAIL: (id: string) => `/api/v1/incentives/entries/${id}/`,
+    ENTRY_APPROVE: (id: string) => `/api/v1/incentives/entries/${id}/approve/`,
+    ENTRY_REJECT: (id: string) => `/api/v1/incentives/entries/${id}/reject/`,
+    ENTRIES_BULK_REVIEW: "/api/v1/incentives/entries/bulk-review/",
+    CALCULATE: (studentId: string) => `/api/v1/incentives/calculate/${studentId}/`,
+    RELEASE_DUE: "/api/v1/incentives/release-due/",
+    SCHOOL_PAYOUTS: "/api/v1/incentives/school-payouts/",
+    SCHOOL_PAYOUT_MARK_PAID: (id: string) => `/api/v1/incentives/school-payouts/${id}/mark-paid/`,
+    NOTIFY_WHATSAPP: "/api/v1/incentives/notify-whatsapp/",
+    DASHBOARD: "/api/v1/incentives/dashboard/",
+    MY_INCENTIVES: "/api/v1/incentives/my-incentives/",
+  },
 } as const;
