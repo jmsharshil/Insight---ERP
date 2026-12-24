@@ -2,8 +2,10 @@ import { useCallback, useEffect, useState } from "react";
 import {
   Building2,
   Edit3,
+  ExternalLink,
   FileSpreadsheet,
   Loader2,
+  MapPin,
   Plus,
   RefreshCw,
   Search,
@@ -87,10 +89,22 @@ const normalizeSchoolContacts = (sch: IncentiveSchool): SchoolContactPerson[] =>
   return rows.length > 0 ? rows : [{ ...EMPTY_CONTACT }];
 };
 
+interface InternalUserOption {
+  id: string;
+  full_name?: string;
+  name?: string;
+  email?: string;
+  employee_id?: string;
+  role?: string;
+}
+
+const EXCLUDED_USER_ROLES = new Set(["student", "parent", "parents"]);
+
 const EMPTY_SCHOOL: IncentiveSchoolPayload = {
   name: "",
   city: "",
   address: "",
+  google_map_link: "",
   branch: null,
   contact_person: "",
   contact_phone: "",
@@ -98,10 +112,13 @@ const EMPTY_SCHOOL: IncentiveSchoolPayload = {
   payout_to: "school",
   agent_name: "",
   agent_contact: "",
+  seminar_taken_by: null,
+  seminar_reference_by: null,
   commission_slab_1_to_5: "0",
   commission_slab_6_to_10: "0",
   commission_slab_above_10: "0",
   bonus_pct_twelfth_90_plus: "0",
+  bonus_pct_twelfth_80_to_90: "0",
   bonus_pct_cbse: "0",
   bonus_pct_english_medium: "0",
   is_active: true,
@@ -119,6 +136,7 @@ export default function IncentiveSchoolsTab({
   const [search, setSearch] = useState("");
   const [activeFilter, setActiveFilter] = useState("all");
   const [branches, setBranches] = useState<{ id: string; name: string }[]>([]);
+  const [internalUsers, setInternalUsers] = useState<InternalUserOption[]>([]);
 
   const [dialogOpen, setDialogOpen] = useState(false);
   const [excelOpen, setExcelOpen] = useState(false);
@@ -149,21 +167,51 @@ export default function IncentiveSchoolsTab({
   }, [loadSchools]);
 
   useEffect(() => {
-    if (!dialogOpen || branches.length > 0) return;
+    if (!dialogOpen) return;
     const raw = localStorage.getItem("Insight_Login_Data");
     const token = raw ? JSON.parse(raw)?.access : "";
-    axiosRequest({
-      baseURL: import.meta.env.VITE_APP_BASE_URL || "",
-      method: "GET",
-      url: API.DROPDOWNS.AUTH({ type: "branches" }),
-      headers: token ? { Authorization: `Bearer ${token}` } : {},
-    })
-      .then((res) => {
-        const list = res.data?.branches || res.data?.data || res.data || [];
-        setBranches(Array.isArray(list) ? list : []);
-      })
-      .catch(() => {});
-  }, [dialogOpen, branches.length]);
+    const headers = token ? { Authorization: `Bearer ${token}` } : {};
+    const baseURL = import.meta.env.VITE_APP_BASE_URL || "";
+
+    const requests: Promise<unknown>[] = [];
+    if (branches.length === 0) {
+      requests.push(
+        axiosRequest({
+          baseURL,
+          method: "GET",
+          url: API.DROPDOWNS.AUTH({ type: "branches" }),
+          headers,
+        })
+          .then((res) => {
+            const list = res.data?.branches || res.data?.data || res.data || [];
+            setBranches(Array.isArray(list) ? list : []);
+          })
+          .catch(() => {})
+      );
+    }
+    if (internalUsers.length === 0) {
+      requests.push(
+        axiosRequest({
+          baseURL,
+          method: "GET",
+          url: `${API.USERS.LIST}?page_size=200`,
+          headers,
+        })
+          .then((res) => {
+            const rawList = res.data?.results || res.data?.data || res.data || [];
+            const filtered = (Array.isArray(rawList) ? rawList : []).filter((u: any) => {
+              const role = String(u?.role || "").toLowerCase();
+              return u?.id && !EXCLUDED_USER_ROLES.has(role);
+            });
+            setInternalUsers(filtered);
+          })
+          .catch(() => {})
+      );
+    }
+    if (requests.length > 0) {
+      Promise.all(requests).catch(() => {});
+    }
+  }, [dialogOpen, branches.length, internalUsers.length]);
 
   const openCreate = () => {
     setEditing(null);
@@ -179,6 +227,7 @@ export default function IncentiveSchoolsTab({
       name: sch.name,
       city: sch.city || "",
       address: sch.address || "",
+      google_map_link: sch.google_map_link || "",
       branch: sch.branch || null,
       contact_person: sch.contact_person || "",
       contact_phone: sch.contact_phone || "",
@@ -186,10 +235,13 @@ export default function IncentiveSchoolsTab({
       payout_to: sch.payout_to || "school",
       agent_name: sch.agent_name || "",
       agent_contact: sch.agent_contact || "",
+      seminar_taken_by: sch.seminar_taken_by || null,
+      seminar_reference_by: sch.seminar_reference_by || null,
       commission_slab_1_to_5: String(sch.commission_slab_1_to_5 ?? "0"),
       commission_slab_6_to_10: String(sch.commission_slab_6_to_10 ?? "0"),
       commission_slab_above_10: String(sch.commission_slab_above_10 ?? "0"),
       bonus_pct_twelfth_90_plus: String(sch.bonus_pct_twelfth_90_plus ?? "0"),
+      bonus_pct_twelfth_80_to_90: String(sch.bonus_pct_twelfth_80_to_90 ?? "0"),
       bonus_pct_cbse: String(sch.bonus_pct_cbse ?? "0"),
       bonus_pct_english_medium: String(sch.bonus_pct_english_medium ?? "0"),
       is_active: sch.is_active,
@@ -204,6 +256,11 @@ export default function IncentiveSchoolsTab({
     }
     if (form.payout_to === "agent" && !form.agent_name?.trim()) {
       toast.error("Reference name is required when payout destination is Agent.");
+      return;
+    }
+    const mapUrl = form.google_map_link?.trim() || "";
+    if (mapUrl && !/^https?:\/\/\S+$/i.test(mapUrl)) {
+      toast.error("Please enter a valid Google Maps URL starting with http:// or https://.");
       return;
     }
     for (let i = 0; i < contacts.length; i += 1) {
@@ -234,6 +291,7 @@ export default function IncentiveSchoolsTab({
       name: form.name.trim(),
       city: form.city?.trim() || "",
       address: form.address?.trim() || "",
+      google_map_link: mapUrl,
       branch: form.branch || null,
       contact_person: c1?.name || "",
       contact_phone: c1?.phone || "",
@@ -248,10 +306,13 @@ export default function IncentiveSchoolsTab({
       payout_to: form.payout_to || "school",
       agent_name: form.agent_name?.trim() || "",
       agent_contact: form.agent_contact?.trim() || "",
+      seminar_taken_by: form.seminar_taken_by || null,
+      seminar_reference_by: form.seminar_reference_by || null,
       commission_slab_1_to_5: toFixed2(form.commission_slab_1_to_5),
       commission_slab_6_to_10: toFixed2(form.commission_slab_6_to_10),
       commission_slab_above_10: toFixed2(form.commission_slab_above_10),
       bonus_pct_twelfth_90_plus: toFixed2(form.bonus_pct_twelfth_90_plus),
+      bonus_pct_twelfth_80_to_90: toFixed2(form.bonus_pct_twelfth_80_to_90),
       bonus_pct_cbse: toFixed2(form.bonus_pct_cbse),
       bonus_pct_english_medium: toFixed2(form.bonus_pct_english_medium),
       is_active: form.is_active,
@@ -373,6 +434,18 @@ export default function IncentiveSchoolsTab({
                         <div className="text-xs text-muted-foreground">
                           {[sch.city, sch.branch_name || "All Branches"].filter(Boolean).join(" · ")}
                         </div>
+                        {sch.google_map_link && (
+                          <a
+                            href={sch.google_map_link}
+                            target="_blank"
+                            rel="noopener noreferrer"
+                            className="inline-flex items-center gap-1 text-[11px] text-primary hover:underline mt-0.5"
+                          >
+                            <MapPin className="w-3 h-3 shrink-0" />
+                            View on Map
+                            <ExternalLink className="w-2.5 h-2.5 shrink-0" />
+                          </a>
+                        )}
                         {normalizeSchoolContacts(sch)
                           .filter((c) => c.name || c.phone || c.email)
                           .map((c, idx) => (
@@ -398,6 +471,20 @@ export default function IncentiveSchoolsTab({
                         {sch.agent_contact && (
                           <div className="text-[11px] text-muted-foreground">{sch.agent_contact}</div>
                         )}
+                        {(sch.seminar_taken_by_name || sch.seminar_reference_by_name) && (
+                          <div className="mt-1.5 pt-1.5 border-t border-border/50 space-y-0.5 text-[11px]">
+                            {sch.seminar_taken_by_name && (
+                              <div className="text-muted-foreground">
+                                Taken by: <span className="text-foreground font-medium">{sch.seminar_taken_by_name}</span>
+                              </div>
+                            )}
+                            {sch.seminar_reference_by_name && (
+                              <div className="text-muted-foreground">
+                                Ref by: <span className="text-foreground font-medium">{sch.seminar_reference_by_name}</span>
+                              </div>
+                            )}
+                          </div>
+                        )}
                       </td>
                       <td className="py-3 pr-4 text-xs font-mono align-top space-y-0.5">
                         <div>1–5: {formatINR(sch.commission_slab_1_to_5 || 0)}</div>
@@ -406,8 +493,9 @@ export default function IncentiveSchoolsTab({
                       </td>
                       <td className="py-3 pr-4 text-xs align-top space-y-0.5">
                         <div>1. 12th ≥90%: {sch.bonus_pct_twelfth_90_plus ?? "0"}%</div>
-                        <div>2. CBSE: {sch.bonus_pct_cbse ?? "0"}%</div>
-                        <div>3. English: {sch.bonus_pct_english_medium ?? "0"}%</div>
+                        <div>2. 12th 80–90%: {sch.bonus_pct_twelfth_80_to_90 ?? "0"}%</div>
+                        <div>3. CBSE: {sch.bonus_pct_cbse ?? "0"}%</div>
+                        <div>4. English: {sch.bonus_pct_english_medium ?? "0"}%</div>
                       </td>
                       <td className="py-3 pr-4 align-top">
                         <Badge
@@ -507,6 +595,16 @@ export default function IncentiveSchoolsTab({
                   value={form.address || ""}
                   onChange={(e) => setForm((p) => ({ ...p, address: e.target.value }))}
                   placeholder="e.g. Bopal, Ahmedabad"
+                />
+              </div>
+
+              <div className="space-y-1.5 sm:col-span-2">
+                <Label>Google Maps Link (Optional)</Label>
+                <Input
+                  type="url"
+                  value={form.google_map_link || ""}
+                  onChange={(e) => setForm((p) => ({ ...p, google_map_link: e.target.value }))}
+                  placeholder="https://maps.google.com/?q=..."
                 />
               </div>
             </div>
@@ -617,7 +715,7 @@ export default function IncentiveSchoolsTab({
 
             {/* Payout Destination & Agent */}
             <div className="p-3.5 rounded-xl bg-muted/30 border border-border space-y-3">
-              <Label className="text-sm font-semibold">Payout Destination & Agent</Label>
+              <Label className="text-sm font-semibold">Payout Destination & Reference</Label>
               <div className="grid grid-cols-1 sm:grid-cols-3 gap-3">
                 <div className="space-y-1.5">
                   <Label className="text-xs">Payout To *</Label>
@@ -632,7 +730,7 @@ export default function IncentiveSchoolsTab({
                     </SelectTrigger>
                     <SelectContent>
                       <SelectItem value="school">School</SelectItem>
-                      <SelectItem value="agent">Agent</SelectItem>
+                      <SelectItem value="agent">Reference</SelectItem>
                     </SelectContent>
                   </Select>
                 </div>
@@ -642,17 +740,96 @@ export default function IncentiveSchoolsTab({
                   </Label>
                   <Input
                     value={form.agent_name || ""}
+                    required={form.payout_to === "agent" ? true : false}
                     onChange={(e) => setForm((p) => ({ ...p, agent_name: e.target.value }))}
                     placeholder="e.g. Ramesh Bhai"
                   />
                 </div>
                 <div className="space-y-1.5">
-                  <Label className="text-xs">Reference Contact</Label>
+                  <Label className="text-xs">Reference Contact {form.payout_to === "agent" && "*"}</Label>
                   <Input
                     value={form.agent_contact || ""}
+                    required={form.payout_to === "agent" ? true : false}
                     onChange={(e) => setForm((p) => ({ ...p, agent_contact: e.target.value }))}
                     placeholder="e.g. 9898001122"
                   />
+                </div>
+              </div>
+            </div>
+
+            {/* Seminar Attribution (Internal ERP Users) */}
+            <div className="p-3.5 rounded-xl bg-muted/30 border border-border space-y-3">
+              <div>
+                <Label className="text-sm font-semibold">Seminar Attribution (Optional)</Label>
+                <p className="text-[11px] text-muted-foreground">
+                  Assign internal ERP staff users who receive Seminar Taken By / Seminar Reference By incentive splits.
+                </p>
+              </div>
+              <div className="grid grid-cols-1 sm:grid-cols-2 gap-3">
+                <div className="space-y-1.5">
+                  <Label className="text-xs">Seminar Taken By</Label>
+                  <Select
+                    value={form.seminar_taken_by || "none"}
+                    onValueChange={(v) =>
+                      setForm((p) => ({ ...p, seminar_taken_by: v === "none" ? null : v }))
+                    }
+                  >
+                    <SelectTrigger>
+                      <SelectValue placeholder="Select ERP User" />
+                    </SelectTrigger>
+                    <SelectContent>
+                      <SelectItem value="none">None</SelectItem>
+                      {internalUsers.map((u) => {
+                        const label = u.full_name || u.name || u.email || u.id;
+                        const roleSuffix = u.role ? ` (${u.role.replace(/_/g, " ")})` : "";
+                        return (
+                          <SelectItem key={u.id} value={u.id}>
+                            {label}
+                            {roleSuffix}
+                          </SelectItem>
+                        );
+                      })}
+                      {form.seminar_taken_by &&
+                        !internalUsers.some((u) => u.id === form.seminar_taken_by) && (
+                          <SelectItem value={form.seminar_taken_by}>
+                            {editing?.seminar_taken_by_name || form.seminar_taken_by}
+                          </SelectItem>
+                        )}
+                    </SelectContent>
+                  </Select>
+                </div>
+
+                <div className="space-y-1.5">
+                  <Label className="text-xs">Seminar Reference By</Label>
+                  <Select
+                    value={form.seminar_reference_by || "none"}
+                    onValueChange={(v) =>
+                      setForm((p) => ({ ...p, seminar_reference_by: v === "none" ? null : v }))
+                    }
+                  >
+                    <SelectTrigger>
+                      <SelectValue placeholder="Select ERP User" />
+                    </SelectTrigger>
+                    <SelectContent>
+                      <SelectItem value="none">None</SelectItem>
+                      {internalUsers.map((u) => {
+                        const label = u.full_name || u.name || u.email || u.id;
+                        const roleSuffix = u.role ? ` (${u.role.replace(/_/g, " ")})` : "";
+                        return (
+                          <SelectItem key={u.id} value={u.id}>
+                            {label}
+                            {roleSuffix}
+                          </SelectItem>
+                        );
+                      })}
+                      {form.seminar_reference_by &&
+                        !internalUsers.some((u) => u.id === form.seminar_reference_by) && (
+                          <SelectItem value={form.seminar_reference_by}>
+                            {editing?.seminar_reference_by_name || form.seminar_reference_by}
+                          </SelectItem>
+                        )}
+                    </SelectContent>
+                  </Select>
                 </div>
               </div>
             </div>
@@ -709,10 +886,10 @@ export default function IncentiveSchoolsTab({
                   Priority Bonus Percentages (First Match Wins)
                 </Label>
                 <p className="text-[11px] text-muted-foreground">
-                  Priority order: 1. 12th ≥ 90% → 2. CBSE → 3. English Medium.
+                  Priority order: 1. 12th ≥ 90% → 2. 12th 80–90% → 3. CBSE → 4. English Medium.
                 </p>
               </div>
-              <div className="grid grid-cols-1 sm:grid-cols-3 gap-3">
+              <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-4 gap-3">
                 <div className="space-y-1">
                   <Label className="text-xs">1. 12th ≥ 90% (%)</Label>
                   <Input
@@ -727,7 +904,20 @@ export default function IncentiveSchoolsTab({
                   />
                 </div>
                 <div className="space-y-1">
-                  <Label className="text-xs">2. CBSE Board (%)</Label>
+                  <Label className="text-xs">2. 12th 80–90% (%)</Label>
+                  <Input
+                    type="number"
+                    min={0}
+                    max={100}
+                    step="0.01"
+                    value={form.bonus_pct_twelfth_80_to_90 ?? ""}
+                    onChange={(e) =>
+                      setForm((p) => ({ ...p, bonus_pct_twelfth_80_to_90: e.target.value }))
+                    }
+                  />
+                </div>
+                <div className="space-y-1">
+                  <Label className="text-xs">3. CBSE Board (%)</Label>
                   <Input
                     type="number"
                     min={0}
@@ -740,7 +930,7 @@ export default function IncentiveSchoolsTab({
                   />
                 </div>
                 <div className="space-y-1">
-                  <Label className="text-xs">3. English Medium (%)</Label>
+                  <Label className="text-xs">4. English Medium (%)</Label>
                   <Input
                     type="number"
                     min={0}

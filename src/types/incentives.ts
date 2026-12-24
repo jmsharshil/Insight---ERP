@@ -10,7 +10,9 @@ export type IncentiveRoleType =
   | "tele_caller"
   | "counsellor"
   | "sales_person"
-  | "front_desk";
+  | "front_desk"
+  | "seminar_taken_by"
+  | "seminar_reference_by";
 
 export type IncentiveEntryStatus =
   | "pending_approval"
@@ -75,6 +77,7 @@ export interface IncentiveSchool {
   name: string;
   city: string;
   address?: string;
+  google_map_link?: string;
   contact_person?: string;
   contact_phone?: string;
   contact_email?: string;
@@ -89,10 +92,15 @@ export interface IncentiveSchool {
   agent_contact?: string;
   payout_to?: SchoolPayoutDestination;
   payout_to_display?: string;
+  seminar_taken_by?: string | null;
+  seminar_taken_by_name?: string | null;
+  seminar_reference_by?: string | null;
+  seminar_reference_by_name?: string | null;
   commission_slab_1_to_5?: string | number;
   commission_slab_6_to_10?: string | number;
   commission_slab_above_10?: string | number;
   bonus_pct_twelfth_90_plus?: string | number;
+  bonus_pct_twelfth_80_to_90?: string | number;
   bonus_pct_cbse?: string | number;
   bonus_pct_english_medium?: string | number;
   is_active: boolean;
@@ -106,6 +114,7 @@ export interface IncentiveSchoolPayload {
   name: string;
   city?: string;
   address?: string;
+  google_map_link?: string;
   branch?: string | null;
   contact_person?: string;
   contact_phone?: string;
@@ -120,10 +129,13 @@ export interface IncentiveSchoolPayload {
   agent_name?: string;
   agent_contact?: string;
   payout_to?: SchoolPayoutDestination;
+  seminar_taken_by?: string | null;
+  seminar_reference_by?: string | null;
   commission_slab_1_to_5?: string | number;
   commission_slab_6_to_10?: string | number;
   commission_slab_above_10?: string | number;
   bonus_pct_twelfth_90_plus?: string | number;
+  bonus_pct_twelfth_80_to_90?: string | number;
   bonus_pct_cbse?: string | number;
   bonus_pct_english_medium?: string | number;
   is_active?: boolean;

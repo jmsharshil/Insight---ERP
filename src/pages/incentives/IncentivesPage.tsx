@@ -55,7 +55,7 @@ export default function IncentivesPage() {
           </TabsTrigger>
           <TabsTrigger value="school-payouts" className="gap-1.5 text-xs">
             <Wallet className="w-3.5 h-3.5" />
-            School Payouts
+            Reference Payouts
           </TabsTrigger>
           <TabsTrigger value="breakdowns" className="gap-1.5 text-xs">
             <CalendarRange className="w-3.5 h-3.5" />

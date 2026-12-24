@@ -45,6 +45,8 @@ export const ROLE_TYPE_LABELS: Record<IncentiveRoleType, string> = {
   counsellor: "Counsellor",
   sales_person: "Sales Person",
   front_desk: "Front Desk",
+  seminar_taken_by: "Seminar Taken By",
+  seminar_reference_by: "Seminar Reference By",
 };
 
 export const SOURCE_TYPE_OPTIONS: { value: IncentiveSourceType; label: string }[] = [

@@ -50,7 +50,7 @@ export default function SeminarSchoolsPage() {
   return (
     <div className="space-y-6 pb-10">
       <PageHeader
-        title={source ? `${source.name} — Schools` : "Seminar Schools"}
+        title={source ? `${source.name} — Schools / Institutes` : "Seminar Schools"}
         subtitle="Manage partner schools, agents, tiered commission slabs, priority bonus %, and bulk Excel uploads linked to this Seminar source"
         actions={
           <Button

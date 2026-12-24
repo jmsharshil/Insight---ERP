@@ -1,71 +1,24 @@
-import { useEffect, useState } from "react";
 import { Plus, Trash2 } from "lucide-react";
 import { Button } from "@/components/ui/button";
 import { Input } from "@/components/ui/input";
 import { Label } from "@/components/ui/label";
 import { Badge } from "@/components/ui/badge";
-import {
-  Select,
-  SelectContent,
-  SelectItem,
-  SelectTrigger,
-  SelectValue,
-} from "@/components/ui/select";
-import { axiosRequest } from "@/service/axiosRequest";
-import { API } from "@/service/api";
 import type { IncentiveRoleDistributionPayload } from "@/types/incentives";
-import { formatINR } from "./incentiveUtils";
 
 export interface StaffRoleOption {
   value: string;
   label: string;
 }
 
-const EXCLUDED_ROLES = new Set(["student", "parents", "parent"]);
+const ALLOWED_INCENTIVE_ROLES: StaffRoleOption[] = [
+  { value: "tele_caller", label: "Tele Caller" },
+  { value: "counsellor", label: "Counsellor" },
+  { value: "seminar_taken_by", label: "Seminar Taken By" },
+  { value: "seminar_reference_by", label: "Seminar Reference By" },
+];
 
 export function useStaffRoles(): StaffRoleOption[] {
-  const [roles, setRoles] = useState<StaffRoleOption[]>([]);
-
-  useEffect(() => {
-    let mounted = true;
-    const raw = localStorage.getItem("Insight_Login_Data");
-    const token = raw ? JSON.parse(raw)?.access : "";
-    axiosRequest({
-      baseURL: import.meta.env.VITE_APP_BASE_URL || "",
-      method: "GET",
-      url: API.DROPDOWNS.AUTH(),
-      headers: token ? { Authorization: `Bearer ${token}` } : {},
-    })
-      .then((res) => {
-        if (!mounted) return;
-        const rawRoles = res.data?.data?.roles || res.data?.roles || [];
-        const normalized: StaffRoleOption[] = (Array.isArray(rawRoles) ? rawRoles : [])
-          .map((item: any) => {
-            if (typeof item === "string") {
-              return {
-                value: item,
-                label: item.replace(/_/g, " ").replace(/\b\w/g, (c) => c.toUpperCase()),
-              };
-            }
-            const value = String(item?.value ?? item?.id ?? item?.code ?? "").trim();
-            const label = String(
-              item?.label ??
-                item?.name ??
-                value.replace(/_/g, " ").replace(/\b\w/g, (c) => c.toUpperCase())
-            ).trim();
-            return { value, label };
-          })
-          .filter((r) => r.value && !EXCLUDED_ROLES.has(r.value.toLowerCase()));
-        setRoles(normalized);
-      })
-      .catch(() => {});
-
-    return () => {
-      mounted = false;
-    };
-  }, []);
-
-  return roles;
+  return ALLOWED_INCENTIVE_ROLES;
 }
 
 interface RoleDistributionsEditorProps {
@@ -92,9 +45,11 @@ export default function RoleDistributionsEditor({
   const isOverLimit = grandTotal > 100;
 
   const usedRoles = new Set(value.map((r) => r.role).filter(Boolean));
+  const missingRoles = roles.filter((r) => !usedRoles.has(r.value));
 
-  const handleAddRow = () => {
-    const nextAvailable = roles.find((r) => !usedRoles.has(r.value))?.value || "";
+  const handleAddRole = (roleValue?: string) => {
+    const nextAvailable = roleValue || missingRoles[0]?.value || "";
+    if (!nextAvailable) return;
     onChange([...value, { role: nextAvailable, percentage: "0" }]);
   };
 
@@ -108,6 +63,10 @@ export default function RoleDistributionsEditor({
   const handleRemoveRow = (idx: number) => {
     onChange(value.filter((_, i) => i !== idx));
   };
+
+  const getRoleLabel = (roleCode: string) =>
+    roles.find((r) => r.value === roleCode)?.label ||
+    roleCode.replace(/_/g, " ").replace(/\b\w/g, (c) => c.toUpperCase());
 
   return (
     <div className="space-y-3 p-3.5 rounded-xl bg-muted/20 border border-border">
@@ -124,102 +83,78 @@ export default function RoleDistributionsEditor({
           <Badge variant={isOverLimit ? "destructive" : "secondary"}>
             Total: {grandTotal.toFixed(2)}% / 100%
           </Badge>
-          {!disabled && (
-            <Button
-              type="button"
-              size="sm"
-              variant="outline"
-              onClick={handleAddRow}
-              className="h-7 px-2.5 text-xs gap-1"
-            >
-              <Plus className="w-3.5 h-3.5" />
-              Add Role
-            </Button>
-          )}
         </div>
       </div>
 
       {value.length === 0 ? (
         <div className="text-xs text-muted-foreground py-3 text-center border border-dashed border-border rounded-lg">
-          No staff role distributions added yet. Click &quot;Add Role&quot; to configure splits.
+          No role distributions added yet. Select a role below to add it.
         </div>
       ) : (
         <div className="space-y-2">
-          {value.map((row, idx) => {
-            const pct = Number(row.percentage || 0);
-            const calcAmt =
-              distributableAmount !== undefined && Number.isFinite(distributableAmount)
-                ? (Math.max(0, distributableAmount) * pct) / 100
-                : null;
-            return (
-              <div
-                key={`${idx}-${row.role}`}
-                className="grid grid-cols-10 gap-2 items-center"
-              >
-                <div className={calcAmt !== null ? "col-span-6" : "col-span-7"}>
-                  <Select
-                    value={row.role}
+          {value.map((row, idx) => (
+            <div
+              key={`${idx}-${row.role}`}
+              className="grid grid-cols-10 gap-2 items-center"
+            >
+              <div className="col-span-6 h-9 px-3 rounded-md border border-border bg-background flex items-center text-xs font-medium text-foreground truncate">
+                {getRoleLabel(row.role)}
+              </div>
+
+              <div className={disabled ? "col-span-4" : "col-span-3"}>
+                <div className="relative">
+                  <Input
+                    type="number"
+                    min={0}
+                    max={100}
+                    step="0.01"
                     disabled={disabled}
-                    onValueChange={(nextRole) => handleUpdateRow(idx, { role: nextRole })}
-                  >
-                    <SelectTrigger className="h-9 text-xs bg-background">
-                      <SelectValue placeholder="Select staff role..." />
-                    </SelectTrigger>
-                    <SelectContent>
-                      {roles.map((r) => (
-                        <SelectItem
-                          key={r.value}
-                          value={r.value}
-                          disabled={r.value !== row.role && usedRoles.has(r.value)}
-                        >
-                          {r.label}
-                        </SelectItem>
-                      ))}
-                      {row.role && !roles.some((r) => r.value === row.role) && (
-                        <SelectItem value={row.role}>
-                          {row.role.replace(/_/g, " ")}
-                        </SelectItem>
-                      )}
-                    </SelectContent>
-                  </Select>
-                </div>
-
-                <div className={calcAmt !== null ? "col-span-3" : "col-span-4"}>
-                  <div className="relative">
-                    <Input
-                      type="number"
-                      min={0}
-                      max={100}
-                      step="0.01"
-                      disabled={disabled}
-                      value={row.percentage}
-                      onChange={(e) => handleUpdateRow(idx, { percentage: e.target.value })}
-                      className="h-9 text-xs pr-6 bg-background"
-                      placeholder="0.00"
-                    />
-                    <span className="text-xs text-muted-foreground absolute right-2.5 top-1/2 -translate-y-1/2">
-                      %
-                    </span>
-                  </div>
-                </div>
-
-                <div className="col-span-1 flex justify-end">
-                  {!disabled && (
-                    <Button
-                      type="button"
-                      size="icon"
-                      variant="ghost"
-                      className="h-8 w-8 text-destructive hover:bg-red-50"
-                      onClick={() => handleRemoveRow(idx)}
-                      title="Remove role"
-                    >
-                      <Trash2 className="w-3.5 h-3.5" />
-                    </Button>
-                  )}
+                    value={row.percentage}
+                    onChange={(e) => handleUpdateRow(idx, { percentage: e.target.value })}
+                    className="h-9 text-xs pr-6 bg-background"
+                    placeholder="0.00"
+                  />
+                  <span className="text-xs text-muted-foreground absolute right-2.5 top-1/2 -translate-y-1/2">
+                    %
+                  </span>
                 </div>
               </div>
-            );
-          })}
+
+              {!disabled && (
+                <div className="col-span-1 flex justify-end">
+                  <Button
+                    type="button"
+                    size="icon"
+                    variant="ghost"
+                    className="h-8 w-8 text-destructive hover:bg-red-50"
+                    onClick={() => handleRemoveRow(idx)}
+                    title="Remove role"
+                  >
+                    <Trash2 className="w-3.5 h-3.5" />
+                  </Button>
+                </div>
+              )}
+            </div>
+          ))}
+        </div>
+      )}
+
+      {!disabled && missingRoles.length > 0 && (
+        <div className="flex flex-wrap items-center gap-1.5 pt-1">
+          <span className="text-[11px] text-muted-foreground mr-1">Add role:</span>
+          {missingRoles.map((r) => (
+            <Button
+              key={r.value}
+              type="button"
+              size="sm"
+              variant="outline"
+              onClick={() => handleAddRole(r.value)}
+              className="h-7 px-2.5 text-xs gap-1"
+            >
+              <Plus className="w-3 h-3" />
+              {r.label}
+            </Button>
+          ))}
         </div>
       )}
     </div>

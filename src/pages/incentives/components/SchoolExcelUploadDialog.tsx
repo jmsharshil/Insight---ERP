@@ -111,7 +111,7 @@ export default function SchoolExcelUploadDialog({
 
     const formData = new FormData();
     formData.append("file", file);
-    if (branchId !== "none") formData.append("branch_id", branchId);
+    if (branchId !== "none") formData.append("branch", branchId);
     if (sourceId !== "none") formData.append("source_id", sourceId);
     formData.append("update_existing", String(updateExisting));
 
@@ -144,9 +144,9 @@ export default function SchoolExcelUploadDialog({
         <div className="space-y-4 py-2">
           <div className="flex items-center justify-between p-3.5 rounded-xl bg-muted/40 border border-border">
             <div className="text-xs space-y-0.5 pr-3">
-              <p className="font-semibold text-foreground">Fixed Excel Template</p>
+              <p className="font-semibold text-foreground">Fixed Excel Template (26 Columns)</p>
               <p className="text-muted-foreground">
-                Includes payout_to, agent details, slab_1_to_5, slab_6_to_10, slab_above_10, and priority bonus % columns.
+                Includes google_map_link, contact_person_1–3, payout_to, agent details, seminar_taken_by, seminar_reference_by, commission slabs, and priority bonus % (incl. 12th 80–90%).
               </p>
             </div>
             <Button

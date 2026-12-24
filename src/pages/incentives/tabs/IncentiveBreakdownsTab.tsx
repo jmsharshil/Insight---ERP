@@ -51,8 +51,8 @@ interface IncentiveBreakdownsTabProps {
 const DEFAULT_ROLES: IncentiveRoleDistributionPayload[] = [
   { role: "tele_caller", percentage: "15.00" },
   { role: "counsellor", percentage: "35.00" },
-  { role: "sales_executive", percentage: "30.00" },
-  { role: "front_desk", percentage: "20.00" },
+  { role: "seminar_taken_by", percentage: "30.00" },
+  { role: "seminar_reference_by", percentage: "20.00" },
 ];
 
 export default function IncentiveBreakdownsTab({

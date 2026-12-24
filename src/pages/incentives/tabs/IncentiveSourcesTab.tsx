@@ -528,7 +528,7 @@ export default function IncentiveSourcesTab({
 
               {!isSeminarType && (
                 <div className="space-y-1.5">
-                  <Label>Commission Amount (₹)</Label>
+                  <Label>Reference Amount (₹)</Label>
                   <Input
                     type="number"
                     min={0}
