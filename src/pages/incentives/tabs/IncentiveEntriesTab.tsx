@@ -633,8 +633,18 @@ export default function IncentiveEntriesTab({
                             </>
                           )}
                         </td>
-                        <td className="py-3 pr-4 align-top font-mono font-semibold text-foreground">
-                          {formatINR(entry.amount)}
+                        <td className="py-3 pr-4 align-top font-mono">
+                          <div className="font-semibold text-foreground">{formatINR(entry.amount)}</div>
+                          {(entry.commission_amount !== undefined || entry.distributable_amount !== undefined) && (
+                            <div className="text-[10px] text-muted-foreground mt-0.5 space-y-0.5">
+                              {entry.commission_amount !== undefined && (
+                                <div>Comm: {formatINR(entry.commission_amount)}</div>
+                              )}
+                              {entry.distributable_amount !== undefined && (
+                                <div>Dist: {formatINR(entry.distributable_amount)}</div>
+                              )}
+                            </div>
+                          )}
                         </td>
                         <td className="py-3 pr-4 align-top">
                           <Badge variant="outline" className={`text-[11px] ${meta?.badgeClass || ""}`}>

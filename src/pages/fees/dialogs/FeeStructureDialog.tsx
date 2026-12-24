@@ -79,10 +79,9 @@ export function FeeStructureDialog({
   const [totalAmount, setTotalAmount] = useState("");
   const [tokenAmount, setTokenAmount] = useState("");
   const [after24HoursTill15DaysAmount, setAfter24HoursTill15DaysAmount] = useState("");
-  const [installment1Amount, setInstallment1Amount] = useState("");
-  const [installment2Amount, setInstallment2Amount] = useState("");
-  const [installment3Amount, setInstallment3Amount] = useState("");
-  const [installment4Amount, setInstallment4Amount] = useState("");
+  const [installmentMonths, setInstallmentMonths] = useState<number[]>([]);
+  const [monthInput, setMonthInput] = useState("");
+  const [installmentChargePercent, setInstallmentChargePercent] = useState("1.00");
   const [localErrors, setLocalErrors] = useState<Record<string, string>>({});
   const [instituteFeesModule1, setInstituteFeesModule1] = useState("");
   const [instituteFeesModule2, setInstituteFeesModule2] = useState("");
@@ -343,10 +342,24 @@ export function FeeStructureDialog({
           : ""
       );
       setAfter24HoursTill15DaysAmount(toOptionalInput(structure.after_24_hours_till_15_days_amount));
-      setInstallment1Amount(toOptionalInput(structure.installment_1_amount));
-      setInstallment2Amount(toOptionalInput(structure.installment_2_amount));
-      setInstallment3Amount(toOptionalInput(structure.installment_3_amount));
-      setInstallment4Amount(toOptionalInput(structure.installment_4_amount));
+      const existingMonths = Array.isArray(structure.installment_months)
+        ? Array.from(
+            new Set(
+              structure.installment_months
+                .map((m) => Math.trunc(Number(m)))
+                .filter((m) => Number.isFinite(m) && m > 0)
+            )
+          ).sort((a, b) => a - b)
+        : [];
+      setInstallmentMonths(existingMonths);
+      setMonthInput("");
+      setInstallmentChargePercent(
+        structure.installment_charge_percent !== undefined &&
+          structure.installment_charge_percent !== null &&
+          structure.installment_charge_percent !== ""
+          ? String(structure.installment_charge_percent)
+          : "1.00"
+      );
       setAttempt(structure.attempt || "june");
       setYear(structure.year ? String(structure.year) : getAvailableYears("other", "june")[0]);
       setDescription(structure.description || "");
@@ -367,10 +380,9 @@ export function FeeStructureDialog({
       setManualModuleCount(2);
       setTokenAmount("");
       setAfter24HoursTill15DaysAmount("");
-      setInstallment1Amount("");
-      setInstallment2Amount("");
-      setInstallment3Amount("");
-      setInstallment4Amount("");
+      setInstallmentMonths([]);
+      setMonthInput("");
+      setInstallmentChargePercent("1.00");
       setIcsiRegistrationFees("");
       setIcsiExamFees("");
       setIcsiRegistrationFeesViaCseet("");
@@ -462,10 +474,11 @@ export function FeeStructureDialog({
     const finalTotalAmount = enteredTotal;
 
     const after24Val = parseOptionalAmount(after24HoursTill15DaysAmount);
-    const inst1Val = parseOptionalAmount(installment1Amount);
-    const inst2Val = parseOptionalAmount(installment2Amount);
-    const inst3Val = parseOptionalAmount(installment3Amount);
-    const inst4Val = parseOptionalAmount(installment4Amount);
+    const sortedUniqueMonths = Array.from(
+      new Set(installmentMonths.map((m) => Math.trunc(Number(m))).filter((m) => Number.isFinite(m) && m > 0))
+    ).sort((a, b) => a - b);
+    const chargePctVal =
+      installmentChargePercent.trim() === "" ? 1 : Number(installmentChargePercent);
 
     let tokenErr = validateNonNegativeNumber(tokenAmount, false, "Token amount");
     if (!tokenErr && tokenAmount.trim() && finalTotalAmount > 0 && Number(tokenAmount) > finalTotalAmount) {
@@ -515,25 +528,10 @@ export function FeeStructureDialog({
         false,
         "After 24 hours till 15 days amount",
       ),
-      installment_1_amount: validateNonNegativeNumber(
-        installment1Amount,
+      installment_charge_percent: validateNonNegativeNumber(
+        installmentChargePercent,
         false,
-        "1st installment amount",
-      ),
-      installment_2_amount: validateNonNegativeNumber(
-        installment2Amount,
-        false,
-        "2nd installment amount",
-      ),
-      installment_3_amount: validateNonNegativeNumber(
-        installment3Amount,
-        false,
-        "3rd installment amount",
-      ),
-      installment_4_amount: validateNonNegativeNumber(
-        installment4Amount,
-        false,
-        "4th installment amount",
+        "Installment charge percentage",
       ),
     };
 
@@ -564,10 +562,8 @@ export function FeeStructureDialog({
       institute_fees_module_4: mod4,
       institute_fees_module_5: mod5,
       after_24_hours_till_15_days_amount: after24Val,
-      installment_1_amount: inst1Val,
-      installment_2_amount: inst2Val,
-      installment_3_amount: inst3Val,
-      installment_4_amount: inst4Val,
+      installment_months: sortedUniqueMonths,
+      installment_charge_percent: (Number.isFinite(chargePctVal) ? chargePctVal : 1).toFixed(2),
       group_module: null,
       attempt,
       year,
@@ -1006,59 +1002,129 @@ export function FeeStructureDialog({
           <div className="space-y-3 p-3 bg-muted/20 rounded-lg border border-border/60">
             <div>
               <h4 className="text-xs font-semibold uppercase tracking-wider text-muted-foreground">
-                Installment Amounts (Optional)
+                Installment Plan Options (Month-Based)
               </h4>
               <p className="text-[11px] text-muted-foreground">
-                Optional installment schedule amounts. Leave blank if not applicable.
+                Configure available installment month options (e.g. 2, 4, 6) and the per-installment surcharge percentage (default 1.00%).
               </p>
             </div>
-            <div className="grid grid-cols-2 gap-3">
-              {[
-                {
-                  key: "installment_1_amount",
-                  label: "1st Installment",
-                  value: installment1Amount,
-                  setter: setInstallment1Amount,
-                },
-                {
-                  key: "installment_2_amount",
-                  label: "2nd Installment",
-                  value: installment2Amount,
-                  setter: setInstallment2Amount,
-                },
-                {
-                  key: "installment_3_amount",
-                  label: "3rd Installment",
-                  value: installment3Amount,
-                  setter: setInstallment3Amount,
-                },
-                {
-                  key: "installment_4_amount",
-                  label: "4th Installment",
-                  value: installment4Amount,
-                  setter: setInstallment4Amount,
-                },
-              ].map((inst) => {
-                const errMsg = getFieldError(inst.key);
-                return (
-                  <div key={inst.key}>
-                    <Label htmlFor={`fs-${inst.key}`}>{inst.label}</Label>
-                    <Input
-                      id={`fs-${inst.key}`}
-                      type="text"
-                      inputMode="decimal"
-                      value={inst.value}
-                      onChange={(e) => {
-                        inst.setter(sanitizeDecimal(e.target.value));
-                        clearFieldError(inst.key);
+
+            <div className="space-y-2">
+              <Label htmlFor="fs-inst-month-input">Installment Months</Label>
+              <div className="flex flex-wrap gap-1.5 mb-2">
+                {[2, 3, 4, 6, 9, 12].map((m) => {
+                  const selected = installmentMonths.includes(m);
+                  return (
+                    <button
+                      key={m}
+                      type="button"
+                      onClick={() => {
+                        setInstallmentMonths((prev) =>
+                          prev.includes(m)
+                            ? prev.filter((x) => x !== m)
+                            : [...prev, m].sort((a, b) => a - b)
+                        );
+                        clearFieldError("installment_months");
                       }}
-                      placeholder="0.00"
-                      className={errorInputClass(Boolean(errMsg), "mt-1")}
-                    />
-                    <FieldError message={errMsg} />
-                  </div>
-                );
-              })}
+                      className={`px-2.5 py-1 rounded-full text-xs font-medium border transition-colors ${
+                        selected
+                          ? "bg-primary text-primary-foreground border-primary"
+                          : "bg-background text-foreground border-border hover:bg-muted"
+                      }`}
+                    >
+                      {m} mo
+                    </button>
+                  );
+                })}
+              </div>
+              <div className="flex gap-2">
+                <Input
+                  id="fs-inst-month-input"
+                  type="text"
+                  inputMode="numeric"
+                  value={monthInput}
+                  onChange={(e) => {
+                    setMonthInput(e.target.value.replace(/\D/g, ""));
+                    clearFieldError("installment_months");
+                  }}
+                  onKeyDown={(e) => {
+                    if (e.key === "Enter") {
+                      e.preventDefault();
+                      const val = parseInt(monthInput, 10);
+                      if (Number.isFinite(val) && val > 0) {
+                        setInstallmentMonths((prev) =>
+                          Array.from(new Set([...prev, val])).sort((a, b) => a - b)
+                        );
+                        setMonthInput("");
+                      }
+                    }
+                  }}
+                  placeholder="Custom months (e.g. 5)"
+                  className="h-9"
+                />
+                <Button
+                  type="button"
+                  variant="outline"
+                  size="sm"
+                  className="h-9 shrink-0"
+                  onClick={() => {
+                    const val = parseInt(monthInput, 10);
+                    if (!Number.isFinite(val) || val <= 0) {
+                      toast.error("Enter a positive whole number of months.");
+                      return;
+                    }
+                    setInstallmentMonths((prev) =>
+                      Array.from(new Set([...prev, val])).sort((a, b) => a - b)
+                    );
+                    setMonthInput("");
+                  }}
+                >
+                  Add
+                </Button>
+              </div>
+              {installmentMonths.length > 0 && (
+                <div className="flex flex-wrap gap-1.5 pt-1">
+                  {installmentMonths.map((m) => (
+                    <span
+                      key={m}
+                      className="inline-flex items-center gap-1 px-2 py-0.5 rounded-md bg-primary/10 text-primary text-xs font-semibold border border-primary/20"
+                    >
+                      {m} Months
+                      <button
+                        type="button"
+                        className="hover:text-destructive ml-0.5"
+                        onClick={() =>
+                          setInstallmentMonths((prev) => prev.filter((x) => x !== m))
+                        }
+                        aria-label={`Remove ${m} months`}
+                      >
+                        ×
+                      </button>
+                    </span>
+                  ))}
+                </div>
+              )}
+              <FieldError message={getFieldError("installment_months")} />
+            </div>
+
+            <div>
+              <Label htmlFor="fs-inst-charge">Installment Charge (%) Per Installment</Label>
+              <Input
+                id="fs-inst-charge"
+                type="text"
+                inputMode="decimal"
+                value={installmentChargePercent}
+                onChange={(e) => {
+                  setInstallmentChargePercent(sanitizeDecimal(e.target.value));
+                  clearFieldError("installment_charge_percent");
+                }}
+                placeholder="1.00"
+                className={errorInputClass(Boolean(getFieldError("installment_charge_percent")), "mt-1")}
+              />
+              <FieldError message={getFieldError("installment_charge_percent")} />
+              <p className="text-[11px] text-muted-foreground mt-1">
+                Default is 1.00% added per installment (rounded to the nearest whole rupee).
+              </p>
             </div>
           </div>
 

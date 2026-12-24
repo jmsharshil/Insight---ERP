@@ -25,6 +25,7 @@ interface InstallmentsTabProps {
   handleApproveRejectInstallment: (id: string, status: string) => void;
   setRejectInstallment: (inst: any) => void;
   approveLoadingId: string | null;
+  isSuperAdmin: boolean;
   isAccountant: boolean;
   isAdmin: boolean;
   instStudentName: string;
@@ -40,6 +41,7 @@ export default function InstallmentsTab({
   handleApproveRejectInstallment,
   setRejectInstallment,
   approveLoadingId,
+  isSuperAdmin,
   isAccountant,
   isAdmin,
   instStudentName,
@@ -100,17 +102,28 @@ export default function InstallmentsTab({
           },
           {
             key: "total_amount",
-            header: "Total Amount",
+            header: "Plan Total",
             render: (item: any) => {
               const val =
+                item.total_amount_after_installment ??
                 item.total_amount ??
+                item.student_fee?.total_fees_after_installment ??
                 item.student_fee?.total_amount ??
                 item.items?.reduce(
                   (acc: number, curr: any) => acc + Number(curr.amount || 0),
                   0
                 ) ??
                 0;
-              return formatCurrency(Number(val));
+              return (
+                <div>
+                  <div className="font-semibold font-mono">{formatCurrency(Number(val))}</div>
+                  {item.installment_months && (
+                    <div className="text-[11px] text-muted-foreground">
+                      {item.installment_months} mo · +{Number(item.charge_percentage ?? 1).toFixed(2)}%
+                    </div>
+                  )}
+                </div>
+              );
             },
           },
           {
@@ -182,7 +195,7 @@ export default function InstallmentsTab({
               const displayStatus = item.status || "pending";
               const isPending =
                 displayStatus === "pending" || displayStatus === "pending_approval";
-              const canApprove = isPending && (isAccountant || isAdmin);
+              const canApprove = isPending && isSuperAdmin;
               if (!canApprove) return null;
               const isLoading = approveLoadingId === item.id;
               return (

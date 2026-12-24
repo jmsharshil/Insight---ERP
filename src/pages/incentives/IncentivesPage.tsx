@@ -1,7 +1,7 @@
 import { useEffect, useState } from "react";
 import { useSearchParams } from "react-router-dom";
 import {
-  Building2,
+  CalendarRange,
   LayoutDashboard,
   ListChecks,
   Settings2,
@@ -16,7 +16,7 @@ import IncentiveDashboardTab from "./tabs/IncentiveDashboardTab";
 import IncentiveEntriesTab from "./tabs/IncentiveEntriesTab";
 import SchoolPayoutsTab from "./tabs/SchoolPayoutsTab";
 import IncentiveSourcesTab from "./tabs/IncentiveSourcesTab";
-import IncentiveSchoolsTab from "./tabs/IncentiveSchoolsTab";
+import IncentiveBreakdownsTab from "./tabs/IncentiveBreakdownsTab";
 
 export default function IncentivesPage() {
   const { user } = useAuth();
@@ -44,7 +44,7 @@ export default function IncentivesPage() {
       />
 
       <Tabs value={activeTab} onValueChange={handleTabChange} className="space-y-5">
-        <TabsList className="flex flex-wrap h-auto gap-1 p-1">
+        <TabsList className="inline-flex flex-wrap h-auto w-fit max-w-full justify-start gap-1 p-1">
           <TabsTrigger value="dashboard" className="gap-1.5 text-xs">
             <LayoutDashboard className="w-3.5 h-3.5" />
             Overview
@@ -55,15 +55,15 @@ export default function IncentivesPage() {
           </TabsTrigger>
           <TabsTrigger value="school-payouts" className="gap-1.5 text-xs">
             <Wallet className="w-3.5 h-3.5" />
-            School Payouts
+            Reference Payouts
+          </TabsTrigger>
+          <TabsTrigger value="breakdowns" className="gap-1.5 text-xs">
+            <CalendarRange className="w-3.5 h-3.5" />
+            Yearly Breakdown
           </TabsTrigger>
           <TabsTrigger value="sources" className="gap-1.5 text-xs">
             <Settings2 className="w-3.5 h-3.5" />
             Sources & Rules
-          </TabsTrigger>
-          <TabsTrigger value="schools" className="gap-1.5 text-xs">
-            <Building2 className="w-3.5 h-3.5" />
-            Schools
           </TabsTrigger>
         </TabsList>
 
@@ -85,14 +85,14 @@ export default function IncentivesPage() {
             onDataChanged={() => setRefreshTick((t) => t + 1)}
           />
         </TabsContent>
-        <TabsContent value="sources" key={`src-${refreshTick}`}>
-          <IncentiveSourcesTab
+        <TabsContent value="breakdowns" key={`bd-${refreshTick}`}>
+          <IncentiveBreakdownsTab
             isSuperAdmin={isSuperAdmin}
             onDataChanged={() => setRefreshTick((t) => t + 1)}
           />
         </TabsContent>
-        <TabsContent value="schools" key={`sch-${refreshTick}`}>
-          <IncentiveSchoolsTab
+        <TabsContent value="sources" key={`src-${refreshTick}`}>
+          <IncentiveSourcesTab
             isSuperAdmin={isSuperAdmin}
             onDataChanged={() => setRefreshTick((t) => t + 1)}
           />

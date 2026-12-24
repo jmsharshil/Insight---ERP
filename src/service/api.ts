@@ -482,6 +482,11 @@ BATCHES: {
     PUBLIC_SCHOOLS: "/api/v1/incentives/public/schools/",
     SCHOOLS: "/api/v1/incentives/schools/",
     SCHOOL_DETAIL: (id: string) => `/api/v1/incentives/schools/${id}/`,
+    SCHOOLS_EXCEL_TEMPLATE: "/api/v1/incentives/schools/excel-template/",
+    SCHOOLS_EXCEL_UPLOAD: "/api/v1/incentives/schools/excel-upload/",
+    BREAKDOWNS: "/api/v1/incentives/breakdowns/",
+    BREAKDOWN_DETAIL: (id: string) => `/api/v1/incentives/breakdowns/${id}/`,
+    BREAKDOWN_APPLY: (id: string) => `/api/v1/incentives/breakdowns/${id}/apply/`,
     SOURCES: "/api/v1/incentives/sources/",
     SOURCE_DETAIL: (id: string) => `/api/v1/incentives/sources/${id}/`,
     LEADS_EXCEL_TEMPLATE: "/api/v1/incentives/leads/excel-template/",
@@ -498,5 +503,8 @@ BATCHES: {
     NOTIFY_WHATSAPP: "/api/v1/incentives/notify-whatsapp/",
     DASHBOARD: "/api/v1/incentives/dashboard/",
     MY_INCENTIVES: "/api/v1/incentives/my-incentives/",
+    USER_RETENTION_INCENTIVES: "/api/v1/incentives/user-retention-incentives/",
+    USER_RETENTION_INCENTIVE_DETAIL: (userId: string) =>
+      `/api/v1/incentives/user-retention-incentives/${userId}/`,
   },
 } as const;

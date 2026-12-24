@@ -1,5 +1,6 @@
 import { useCallback, useEffect, useState } from "react";
-import { Edit3, Loader2, Plus, RefreshCw, Search, Trash2 } from "lucide-react";
+import { useNavigate } from "react-router-dom";
+import { AlertCircle, Building2, Edit3, Info, Loader2, Plus, RefreshCw, Search, Trash2 } from "lucide-react";
 import { Card, CardContent, CardHeader, CardTitle } from "@/components/ui/card";
 import { Button } from "@/components/ui/button";
 import { Input } from "@/components/ui/input";
@@ -28,6 +29,7 @@ import { axiosRequest } from "@/service/axiosRequest";
 import { API } from "@/service/api";
 import { useToast } from "@/hooks/useToast";
 import type {
+  IncentiveBreakdown,
   IncentiveSchool,
   IncentiveSource,
   IncentiveSourcePayload,
@@ -54,10 +56,7 @@ const EMPTY_FORM: IncentiveSourcePayload = {
   total_incentive_amount: "",
   commission_amount: "0",
   school_percentage: "0",
-  tele_caller_percentage: "0",
-  counsellor_percentage: "0",
-  sales_person_percentage: "0",
-  front_desk_percentage: "0",
+  role_distributions: [],
   description: "",
   is_active: true,
 };
@@ -67,8 +66,10 @@ export default function IncentiveSourcesTab({
   onDataChanged,
 }: IncentiveSourcesTabProps) {
   const toast = useToast();
+  const navigate = useNavigate();
 
   const [sources, setSources] = useState<IncentiveSource[]>([]);
+  const [activeBreakdown, setActiveBreakdown] = useState<IncentiveBreakdown | null>(null);
   const [loading, setLoading] = useState(true);
   const [search, setSearch] = useState("");
   const [typeFilter, setTypeFilter] = useState("all");
@@ -85,12 +86,22 @@ export default function IncentiveSourcesTab({
   const loadSources = useCallback(async () => {
     setLoading(true);
     try {
-      const res = await incentiveService.listSources({
-        search: search.trim() || undefined,
-        source_type: typeFilter,
-        page_size: 100,
-      });
-      setSources(res.data || []);
+      const [srcRes, bdRes] = await Promise.all([
+        incentiveService.listSources({
+          search: search.trim() || undefined,
+          source_type: typeFilter,
+          page_size: 100,
+        }),
+        incentiveService.listBreakdowns({ is_active: true, page_size: 20 }).catch(() => null),
+      ]);
+      setSources(srcRes.data || []);
+      const bds = bdRes?.data || [];
+      const currentYear = new Date().getFullYear();
+      const matched =
+        bds.find((b) => b.year === currentYear && b.is_active) ||
+        bds.find((b) => b.is_active) ||
+        null;
+      setActiveBreakdown(matched);
     } catch (err) {
       toast.error(extractApiError(err, "Failed to load incentive sources."));
     } finally {
@@ -156,7 +167,14 @@ export default function IncentiveSourcesTab({
 
   const openCreate = () => {
     setEditingSource(null);
-    setForm(EMPTY_FORM);
+    setForm({
+      ...EMPTY_FORM,
+      total_incentive_amount: String(activeBreakdown?.total_incentive_amount ?? ""),
+      role_distributions: (activeBreakdown?.role_distributions || []).map((r) => ({
+        role: r.role,
+        percentage: String(r.percentage ?? "0"),
+      })),
+    });
     setDialogOpen(true);
   };
 
@@ -168,63 +186,60 @@ export default function IncentiveSourcesTab({
       requires_school: src.requires_school,
       school: src.school || null,
       branch: src.branch || null,
-      total_incentive_amount: String(src.total_incentive_amount ?? ""),
+      total_incentive_amount: String(
+        activeBreakdown?.total_incentive_amount ?? src.total_incentive_amount ?? ""
+      ),
       commission_amount: String(src.commission_amount ?? "0"),
       school_percentage: String(src.school_percentage ?? "0"),
-      tele_caller_percentage: String(src.tele_caller_percentage ?? "0"),
-      counsellor_percentage: String(src.counsellor_percentage ?? "0"),
-      sales_person_percentage: String(src.sales_person_percentage ?? "0"),
-      front_desk_percentage: String(src.front_desk_percentage ?? "0"),
+      role_distributions: (
+        activeBreakdown?.role_distributions ||
+        src.role_distributions ||
+        []
+      ).map((r) => ({
+        role: r.role,
+        percentage: String(r.percentage ?? "0"),
+      })),
       description: src.description || "",
       is_active: src.is_active,
     });
     setDialogOpen(true);
   };
 
-  const totalPct =
-    Number(form.school_percentage || 0) +
-    Number(form.tele_caller_percentage || 0) +
-    Number(form.counsellor_percentage || 0) +
-    Number(form.sales_person_percentage || 0) +
-    Number(form.front_desk_percentage || 0);
+  const isSeminarType = form.source_type === "seminar_workshop";
+  const resolvedSourceName =
+    SOURCE_TYPE_OPTIONS.find((t) => t.value === form.source_type)?.label || form.source_type;
+
+  const effectiveTotalAmount = activeBreakdown
+    ? Number(activeBreakdown.total_incentive_amount || 0)
+    : Number(editingSource?.total_incentive_amount || 0);
+  const effectiveCommissionAmount = isSeminarType ? 0 : Number(form.commission_amount || 0);
+  const distributablePreview = Math.max(0, effectiveTotalAmount - effectiveCommissionAmount);
+  const isCommissionExhausted =
+    !isSeminarType && effectiveTotalAmount > 0 && effectiveCommissionAmount >= effectiveTotalAmount;
 
   const handleSave = async () => {
-    if (!form.name.trim()) {
-      toast.error("Source name is required.");
+    if (!form.source_type) {
+      toast.error("Source type is required.");
       return;
     }
-    const amt = Number(form.total_incentive_amount);
-    if (form.total_incentive_amount === "" || Number.isNaN(amt) || amt <= 0) {
-      toast.error("Total incentive amount must be greater than 0.");
+    if (!editingSource && !activeBreakdown) {
+      toast.error(
+        `Please configure an active Yearly Breakdown for ${new Date().getFullYear()} first.`
+      );
       return;
     }
-    const commissionAmt = Number(form.commission_amount || 0);
-    if (Number.isNaN(commissionAmt) || commissionAmt < 0) {
+    if (!isSeminarType && (Number.isNaN(effectiveCommissionAmount) || effectiveCommissionAmount < 0)) {
       toast.error("Commission amount cannot be negative.");
-      return;
-    }
-    if (totalPct > 100) {
-      toast.error("Total percentage across roles cannot exceed 100%.");
-      return;
-    }
-    if (!form.requires_school && Number(form.school_percentage || 0) > 0) {
-      toast.error("School percentage must be 0 when this source does not require a school.");
       return;
     }
 
     const payload: IncentiveSourcePayload = {
-      name: form.name.trim(),
+      name: resolvedSourceName,
       source_type: form.source_type,
       requires_school: form.requires_school,
       school: form.requires_school ? form.school || null : null,
       branch: form.branch || null,
-      total_incentive_amount: amt.toFixed(2),
-      commission_amount: commissionAmt.toFixed(2),
-      school_percentage: form.requires_school ? Number(form.school_percentage || 0).toFixed(2) : "0.00",
-      tele_caller_percentage: Number(form.tele_caller_percentage || 0).toFixed(2),
-      counsellor_percentage: Number(form.counsellor_percentage || 0).toFixed(2),
-      sales_person_percentage: Number(form.sales_person_percentage || 0).toFixed(2),
-      front_desk_percentage: Number(form.front_desk_percentage || 0).toFixed(2),
+      commission_amount: isSeminarType ? "0.00" : effectiveCommissionAmount.toFixed(2),
       description: form.description?.trim() || "",
       is_active: form.is_active,
     };
@@ -266,6 +281,19 @@ export default function IncentiveSourcesTab({
 
   return (
     <div className="space-y-4">
+      {activeBreakdown && (
+        <div className="rounded-xl border border-primary/25 bg-primary/5 p-3.5 flex flex-wrap items-center justify-between gap-2 text-xs">
+          <div className="flex items-center gap-2">
+            <Info className="w-4 h-4 text-primary shrink-0" />
+            <span>
+              Active Yearly Breakdown <strong>({activeBreakdown.year})</strong>: Pool{" "}
+              <strong className="font-mono">{formatINR(activeBreakdown.total_incentive_amount)}</strong>{" "}
+              auto-applies to new sources. Each source sets its own <strong>Commission Amount</strong>.
+            </span>
+          </div>
+        </div>
+      )}
+
       <Card>
         <CardContent className="p-4 flex flex-wrap items-center justify-between gap-3">
           <div className="flex flex-wrap items-center gap-2.5 flex-1">
@@ -323,86 +351,140 @@ export default function IncentiveSourcesTab({
                   <tr className="border-b border-border text-left text-xs text-muted-foreground">
                     <th className="py-2.5 pr-4">Source</th>
                     <th className="py-2.5 pr-4">Type & School</th>
-                    <th className="py-2.5 pr-4">Total Incentive</th>
-                    <th className="py-2.5 pr-4">Commission Amount</th>
-                    <th className="py-2.5 pr-4">Role Split (%)</th>
+                    <th className="py-2.5 pr-4">Pool / Commission / Distributable</th>
+                    <th className="py-2.5 pr-4">Role Split</th>
                     <th className="py-2.5 pr-4">Status</th>
                     {isSuperAdmin && <th className="py-2.5 text-right">Actions</th>}
                   </tr>
                 </thead>
                 <tbody className="divide-y divide-border/60">
-                  {sources.map((src) => (
-                    <tr key={src.id} className="hover:bg-muted/30">
-                      <td className="py-3 pr-4">
-                        <div className="font-semibold text-foreground">{src.name}</div>
-                        <div className="text-xs text-muted-foreground">{src.branch_name || "All Branches"}</div>
-                      </td>
-                      <td className="py-3 pr-4 text-xs">
-                        <Badge variant="outline" className="mb-1">
-                          {src.source_type_display || src.source_type}
-                        </Badge>
-                        {src.requires_school && (
-                          <div className="text-muted-foreground">
-                            School: <strong className="text-foreground">{src.school_name || "Selected at lead capture"}</strong>
-                          </div>
-                        )}
-                      </td>
-                      <td className="py-3 pr-4 font-mono font-bold text-foreground">
-                        {formatINR(src.total_incentive_amount)}
-                      </td>
-                      <td className="py-3 pr-4 font-mono text-foreground">
-                        {formatINR(src.commission_amount)}
-                      </td>
-                      <td className="py-3 pr-4 text-xs">
-                        <div className="flex flex-wrap gap-1.5">
-                          {src.requires_school && (
-                            <Badge variant="secondary">School {src.school_percentage}%</Badge>
-                          )}
-                          <Badge variant="secondary">TC {src.tele_caller_percentage}%</Badge>
-                          <Badge variant="secondary">Counsellor {src.counsellor_percentage}%</Badge>
-                          <Badge variant="secondary">Sales {src.sales_person_percentage}%</Badge>
-                          <Badge variant="secondary">FD {src.front_desk_percentage}%</Badge>
-                        </div>
-                        <span className="text-[11px] text-muted-foreground mt-1 block">
-                          Total: {src.total_percentage ?? "100.00"}%
-                        </span>
-                      </td>
-                      <td className="py-3 pr-4">
-                        <Badge
-                          variant="outline"
-                          className={
-                            src.is_active
-                              ? "bg-emerald-50 text-emerald-700 border-emerald-200"
-                              : "bg-slate-100 text-slate-600"
-                          }
-                        >
-                          {src.is_active ? "Active" : "Inactive"}
-                        </Badge>
-                      </td>
-                      {isSuperAdmin && (
-                        <td className="py-3 text-right whitespace-nowrap">
-                          <div className="inline-flex items-center gap-1">
-                            <Button
-                              size="sm"
-                              variant="ghost"
-                              className="h-8 w-8 p-0"
-                              onClick={() => openEdit(src)}
-                            >
-                              <Edit3 className="w-3.5 h-3.5" />
-                            </Button>
-                            <Button
-                              size="sm"
-                              variant="ghost"
-                              className="h-8 w-8 p-0 text-destructive hover:bg-red-50"
-                              onClick={() => setDeleteTarget(src)}
-                            >
-                              <Trash2 className="w-3.5 h-3.5" />
-                            </Button>
-                          </div>
+                  {sources.map((src) => {
+                    const isSeminarRow = src.source_type === "seminar_workshop";
+                    const distributable = isSeminarRow
+                      ? Number(src.total_incentive_amount || 0)
+                      : src.distributable_incentive_amount !== undefined &&
+                          src.distributable_incentive_amount !== null
+                        ? Number(src.distributable_incentive_amount)
+                        : Math.max(0, Number(src.total_incentive_amount || 0) - Number(src.commission_amount || 0));
+                    return (
+                      <tr
+                        key={src.id}
+                        onClick={
+                          isSeminarRow
+                            ? () => navigate(`/incentives/sources/${src.id}/schools`)
+                            : undefined
+                        }
+                        className={`hover:bg-muted/30 ${isSeminarRow ? "cursor-pointer" : ""}`}
+                      >
+                        <td className="py-3 pr-4 align-top">
+                          <div className="font-semibold text-foreground">{src.name}</div>
+                          <div className="text-xs text-muted-foreground">{src.branch_name || "All Branches"}</div>
                         </td>
-                      )}
-                    </tr>
-                  ))}
+                        <td className="py-3 pr-4 text-xs align-top">
+                          <Badge variant="outline" className="mb-1">
+                            {src.source_type_display || src.source_type}
+                          </Badge>
+                          {src.requires_school && (
+                            <div className="text-muted-foreground">
+                              School: <strong className="text-foreground">{src.school_name || "Selected at lead capture"}</strong>
+                            </div>
+                          )}
+                        </td>
+                        <td className="py-3 pr-4 text-xs font-mono align-top space-y-0.5">
+                          <div>
+                            <span className="text-muted-foreground">Pool: </span>
+                            <span className="font-bold text-foreground">{formatINR(src.total_incentive_amount)}</span>
+                          </div>
+                          {isSeminarRow ? (
+                            <div className="text-[11px] font-sans text-muted-foreground">
+                              Comm: <span className="font-medium text-foreground">Per School Slabs</span>
+                            </div>
+                          ) : (
+                            <>
+                              <div>
+                                <span className="text-muted-foreground">Comm: </span>
+                                <span className="text-amber-700 font-semibold">{formatINR(src.commission_amount || 0)}</span>
+                              </div>
+                              <div>
+                                <span className="text-muted-foreground">Dist: </span>
+                                <span className="text-emerald-700 font-bold">{formatINR(distributable)}</span>
+                              </div>
+                            </>
+                          )}
+                        </td>
+                        <td className="py-3 pr-4 text-xs align-top">
+                          <div className="flex flex-wrap gap-1.5">
+                            {src.requires_school && Number(src.school_percentage || 0) > 0 && (
+                              <Badge variant="outline" className="bg-blue-50 text-blue-700 border-blue-200">
+                                School {src.school_percentage}%
+                              </Badge>
+                            )}
+                            {Array.isArray(src.role_distributions) && src.role_distributions.length > 0 ? (
+                              src.role_distributions.map((rd, idx) => (
+                                <Badge key={rd.id || `${rd.role}-${idx}`} variant="secondary">
+                                  {rd.role_label || rd.role.replace(/_/g, " ")} {rd.percentage}%
+                                  {rd.calculated_amount !== undefined ? ` (${formatINR(rd.calculated_amount)})` : ""}
+                                </Badge>
+                              ))
+                            ) : (
+                              <span className="text-muted-foreground">No dynamic role splits</span>
+                            )}
+                          </div>
+                          <span className="text-[11px] text-muted-foreground mt-1 block">
+                            Total: {src.total_percentage ?? "100.00"}%
+                          </span>
+                        </td>
+                        <td className="py-3 pr-4 align-top">
+                          <Badge
+                            variant="outline"
+                            className={
+                              src.is_active
+                                ? "bg-emerald-50 text-emerald-700 border-emerald-200"
+                                : "bg-slate-100 text-slate-600"
+                            }
+                          >
+                            {src.is_active ? "Active" : "Inactive"}
+                          </Badge>
+                        </td>
+                        {isSuperAdmin && (
+                          <td
+                            className="py-3 text-right whitespace-nowrap align-top"
+                            onClick={(e) => e.stopPropagation()}
+                          >
+                            <div className="inline-flex items-center gap-1">
+                              {isSeminarRow && (
+                                <Button
+                                  size="sm"
+                                  variant="outline"
+                                  className="h-8 text-xs gap-1 mr-1"
+                                  onClick={() => navigate(`/incentives/sources/${src.id}/schools`)}
+                                >
+                                  <Building2 className="w-3.5 h-3.5 text-primary" />
+                                  Schools
+                                </Button>
+                              )}
+                              <Button
+                                size="sm"
+                                variant="ghost"
+                                className="h-8 w-8 p-0"
+                                onClick={() => openEdit(src)}
+                              >
+                                <Edit3 className="w-3.5 h-3.5" />
+                              </Button>
+                              <Button
+                                size="sm"
+                                variant="ghost"
+                                className="h-8 w-8 p-0 text-destructive hover:bg-red-50"
+                                onClick={() => setDeleteTarget(src)}
+                              >
+                                <Trash2 className="w-3.5 h-3.5" />
+                              </Button>
+                            </div>
+                          </td>
+                        )}
+                      </tr>
+                    );
+                  })}
                 </tbody>
               </table>
             </div>
@@ -416,21 +498,12 @@ export default function IncentiveSourcesTab({
           <DialogHeader>
             <DialogTitle>{editingSource ? "Edit Incentive Source" : "Add Incentive Source & Rules"}</DialogTitle>
             <DialogDescription>
-              Configure total incentive payout and percentage splits across school and staff roles (total ≤ 100%).
+              Staff role splits are calculated on distributable amount = max(0, total incentive − commission amount).
             </DialogDescription>
           </DialogHeader>
 
           <div className="space-y-4 py-2">
             <div className="grid grid-cols-1 sm:grid-cols-2 gap-3.5">
-              <div className="space-y-1.5">
-                <Label>Source Name *</Label>
-                <Input
-                  value={form.name}
-                  onChange={(e) => setForm((p) => ({ ...p, name: e.target.value }))}
-                  placeholder="e.g. DPS Career Seminar 2026"
-                />
-              </div>
-
               <div className="space-y-1.5">
                 <Label>Source Type *</Label>
                 <Select
@@ -448,31 +521,24 @@ export default function IncentiveSourcesTab({
                     ))}
                   </SelectContent>
                 </Select>
+                <p className="text-[11px] text-muted-foreground">
+                  Source name will be saved as <strong>{resolvedSourceName}</strong>.
+                </p>
               </div>
 
-              <div className="space-y-1.5">
-                <Label>Total Incentive Amount (₹) *</Label>
-                <Input
-                  type="number"
-                  min={1}
-                  step="0.01"
-                  value={form.total_incentive_amount}
-                  onChange={(e) => setForm((p) => ({ ...p, total_incentive_amount: e.target.value }))}
-                  placeholder="e.g. 2000.00"
-                />
-              </div>
-
-              <div className="space-y-1.5">
-                <Label>Commission Amount (₹)</Label>
-                <Input
-                  type="number"
-                  min={0}
-                  step="0.01"
-                  value={form.commission_amount ?? ""}
-                  onChange={(e) => setForm((p) => ({ ...p, commission_amount: e.target.value }))}
-                  placeholder="e.g. 500.00"
-                />
-              </div>
+              {!isSeminarType && (
+                <div className="space-y-1.5">
+                  <Label>Reference Amount (₹)</Label>
+                  <Input
+                    type="number"
+                    min={0}
+                    step="0.01"
+                    value={form.commission_amount ?? ""}
+                    onChange={(e) => setForm((p) => ({ ...p, commission_amount: e.target.value }))}
+                    placeholder="e.g. 4000.00"
+                  />
+                </div>
+              )}
 
               <div className="space-y-1.5">
                 <Label>Branch (Optional)</Label>
@@ -495,116 +561,74 @@ export default function IncentiveSourcesTab({
               </div>
             </div>
 
-            {/* Requires School & Default School */}
-            <div className="p-3.5 rounded-xl bg-muted/30 border border-border space-y-3">
-              <div className="flex items-center justify-between">
+            {/* Yearly Breakdown (Always auto-applied) */}
+            {activeBreakdown ? (
+              <div className="p-3 rounded-xl bg-primary/5 border border-primary/20 flex items-start gap-2.5 text-xs">
+                <Info className="w-4 h-4 text-primary shrink-0 mt-0.5" />
                 <div>
-                  <p className="text-sm font-medium text-foreground">Requires School Attribution</p>
-                  <p className="text-xs text-muted-foreground">
-                    {NON_SCHOOL_SOURCE_TYPES.has(form.source_type)
-                      ? "Disabled for Social Media, Google Ads, and Existing Student sources."
-                      : form.source_type === "seminar_workshop"
-                        ? "Always enabled for Seminar / Workshop sources."
-                        : "Toggle whether leads from this source must specify a school."}
+                  <p className="font-semibold text-foreground">
+                    Auto-applied from {activeBreakdown.year} Yearly Breakdown
                   </p>
-                </div>
-                <Switch
-                  checked={Boolean(form.requires_school)}
-                  disabled={isSchoolToggleLocked}
-                  onCheckedChange={handleRequiresSchoolToggle}
-                />
-              </div>
-
-              {form.requires_school && (
-                <div className="space-y-1.5">
-                  <Label className="text-xs">Default School (Optional fallback)</Label>
-                  <Select
-                    value={form.school || "none"}
-                    onValueChange={(v) => setForm((p) => ({ ...p, school: v === "none" ? null : v }))}
-                  >
-                    <SelectTrigger>
-                      <SelectValue placeholder="Select default school (optional)" />
-                    </SelectTrigger>
-                    <SelectContent>
-                      <SelectItem value="none">None (User picks school on form)</SelectItem>
-                      {schools.map((s) => (
-                        <SelectItem key={s.id} value={s.id}>
-                          {s.name} ({s.city})
-                        </SelectItem>
+                  <p className="text-muted-foreground">
+                    Total Pool:{" "}
+                    <strong className="font-mono text-foreground">
+                      {formatINR(activeBreakdown.total_incentive_amount)}
+                    </strong>{" "}
+                    · {(activeBreakdown.role_distributions || []).length} staff role(s)
+                  </p>
+                  {(activeBreakdown.role_distributions || []).length > 0 && (
+                    <div className="flex flex-wrap gap-1.5 mt-1.5">
+                      {activeBreakdown.role_distributions.map((r, idx) => (
+                        <Badge key={r.id || `${r.role}-${idx}`} variant="secondary" className="text-[11px]">
+                          {r.role_label || r.role.replace(/_/g, " ")} {r.percentage}%
+                        </Badge>
                       ))}
-                    </SelectContent>
-                  </Select>
+                    </div>
+                  )}
                 </div>
+              </div>
+            ) : (
+              <div className="p-3 rounded-xl bg-amber-500/10 border border-amber-500/30 flex items-start gap-2 text-xs text-amber-800">
+                <AlertCircle className="w-4 h-4 shrink-0 mt-0.5" />
+                <span>
+                  No active Yearly Breakdown found for {new Date().getFullYear()}. Please configure it under the <strong>Yearly Breakdown</strong> tab first.
+                </span>
+              </div>
+            )}
+
+            {/* Distributable Preview */}
+            <div className={`grid gap-2 p-3 rounded-xl bg-muted/30 border border-border text-xs ${isSeminarType ? "grid-cols-2" : "grid-cols-3"}`}>
+              <div>
+                <span className="text-muted-foreground block">Total Pool</span>
+                <span className="font-bold font-mono">{formatINR(effectiveTotalAmount)}</span>
+              </div>
+              {isSeminarType ? (
+                <div>
+                  <span className="text-muted-foreground block">Commission</span>
+                  <span className="font-medium text-foreground">Per School Slabs & Bonus</span>
+                </div>
+              ) : (
+                <>
+                  <div>
+                    <span className="text-muted-foreground block">Commission Deducted</span>
+                    <span className="font-bold font-mono text-amber-700">-{formatINR(effectiveCommissionAmount)}</span>
+                  </div>
+                  <div>
+                    <span className="text-muted-foreground block">Distributable to Staff</span>
+                    <span className="font-bold font-mono text-emerald-700">{formatINR(distributablePreview)}</span>
+                  </div>
+                </>
               )}
             </div>
 
-            {/* 5-Role Percentage Split */}
-            <div className="space-y-2.5">
-              <div className="flex items-center justify-between">
-                <Label className="text-sm font-semibold">Percentage Split Across Roles</Label>
-                <Badge variant={totalPct > 100 ? "destructive" : "secondary"}>
-                  Total: {totalPct.toFixed(2)}% / 100%
-                </Badge>
+            {isCommissionExhausted && (
+              <div className="rounded-lg border border-amber-500/30 bg-amber-500/10 p-2.5 flex items-start gap-2 text-xs text-amber-800">
+                <AlertCircle className="w-4 h-4 shrink-0 mt-0.5" />
+                <span>
+                  Commission amount is greater than or equal to the total pool, and <strong>no staff entries</strong> will be created (0% distribution).
+                </span>
               </div>
-              <div className="grid grid-cols-2 sm:grid-cols-5 gap-3">
-                <div className="space-y-1">
-                  <Label className="text-xs">School %</Label>
-                  <Input
-                    type="number"
-                    min={0}
-                    max={100}
-                    step="0.01"
-                    disabled={!form.requires_school}
-                    value={form.requires_school ? form.school_percentage : "0"}
-                    onChange={(e) => setForm((p) => ({ ...p, school_percentage: e.target.value }))}
-                  />
-                </div>
-                <div className="space-y-1">
-                  <Label className="text-xs">Tele Caller %</Label>
-                  <Input
-                    type="number"
-                    min={0}
-                    max={100}
-                    step="0.01"
-                    value={form.tele_caller_percentage}
-                    onChange={(e) => setForm((p) => ({ ...p, tele_caller_percentage: e.target.value }))}
-                  />
-                </div>
-                <div className="space-y-1">
-                  <Label className="text-xs">Counsellor %</Label>
-                  <Input
-                    type="number"
-                    min={0}
-                    max={100}
-                    step="0.01"
-                    value={form.counsellor_percentage}
-                    onChange={(e) => setForm((p) => ({ ...p, counsellor_percentage: e.target.value }))}
-                  />
-                </div>
-                <div className="space-y-1">
-                  <Label className="text-xs">Sales Person %</Label>
-                  <Input
-                    type="number"
-                    min={0}
-                    max={100}
-                    step="0.01"
-                    value={form.sales_person_percentage}
-                    onChange={(e) => setForm((p) => ({ ...p, sales_person_percentage: e.target.value }))}
-                  />
-                </div>
-                <div className="space-y-1">
-                  <Label className="text-xs">Front Desk %</Label>
-                  <Input
-                    type="number"
-                    min={0}
-                    max={100}
-                    step="0.01"
-                    value={form.front_desk_percentage}
-                    onChange={(e) => setForm((p) => ({ ...p, front_desk_percentage: e.target.value }))}
-                  />
-                </div>
-              </div>
-            </div>
+            )}
 
             <div className="space-y-1.5">
               <Label>Description</Label>
@@ -629,7 +653,10 @@ export default function IncentiveSourcesTab({
             <Button variant="outline" onClick={() => setDialogOpen(false)}>
               Cancel
             </Button>
-            <Button onClick={handleSave} disabled={saving || totalPct > 100}>
+            <Button
+              onClick={handleSave}
+              disabled={saving || (!editingSource && !activeBreakdown)}
+            >
               {saving && <Loader2 className="w-4 h-4 animate-spin mr-1.5" />}
               {editingSource ? "Update Source" : "Save Source"}
             </Button>

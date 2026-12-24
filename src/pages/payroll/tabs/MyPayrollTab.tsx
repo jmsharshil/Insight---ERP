@@ -13,10 +13,19 @@ import {
   ChevronRight,
   GraduationCap,
   Clock,
+  ShieldCheck,
+  Award,
+  CheckCircle2,
+  Hourglass,
+  BadgeIndianRupee,
+  Banknote,
+  AlertCircle,
 } from "lucide-react";
 import { payrollActions } from "@/redux/actions";
 import { API } from "@/service/api";
 import { setMyPayroll, setMyPayrollLoading } from "@/redux/slices/payrollSlice";
+import { formatINR, ENTRY_STATUS_META } from "@/pages/incentives/components/incentiveUtils";
+import type { IncentiveEntryStatus } from "@/types/incentives";
 import type { RootState, AppDispatch } from "@/store";
 import { useToast } from "@/hooks/useToast";
 import { useAuth } from "@/hooks/useAuth";
@@ -27,6 +36,17 @@ import { Label } from "@/components/ui/label";
 import { Button } from "@/components/ui/button";
 import { Dialog, DialogContent, DialogHeader, DialogTitle, DialogFooter } from "@/components/ui/dialog";
 import { Tabs, TabsContent, TabsList, TabsTrigger } from "@/components/ui/tabs";
+
+const SHORT_MONTHS = [
+  "", "Jan", "Feb", "Mar", "Apr", "May", "Jun",
+  "Jul", "Aug", "Sep", "Oct", "Nov", "Dec",
+];
+
+const formatMonthYearLabel = (month?: number | null, year?: number | null) => {
+  if (!month || !year) return "—";
+  const m = SHORT_MONTHS[Number(month)] || String(month);
+  return `${m} ${year}`;
+};
 
 const formatDateStr = (dStr?: string) => {
   if (!dStr) return "—";
@@ -466,9 +486,14 @@ export default function MyPayrollTab({
   const [year,   setYear]   = useState(String(new Date().getFullYear()));
   const [status, setStatus] = useState("all");
   const [expandedDays, setExpandedDays] = useState<Record<string, boolean>>({});
+  const [collapsedIncentiveMonths, setCollapsedIncentiveMonths] = useState<Record<string, boolean>>({});
 
   const toggleDay = (key: string) => {
     setExpandedDays((prev) => ({ ...prev, [key]: !prev[key] }));
+  };
+
+  const toggleIncentiveMonth = (key: string) => {
+    setCollapsedIncentiveMonths((prev) => ({ ...prev, [key]: !prev[key] }));
   };
 
   const handleRowClick = (slip: any) => {
@@ -520,6 +545,10 @@ export default function MyPayrollTab({
   useEffect(() => { fetch(); }, []);
 
   const summary = myPayroll?.summary;
+  const retentionSummary = myPayroll?.retention_summary;
+  const incentiveSummary = myPayroll?.incentive_summary;
+  const retentionBreakdown = retentionSummary?.monthly_breakdown || [];
+  const incentiveBreakdown = incentiveSummary?.monthly_breakdown || [];
 
   const sessionInfoMap = useMemo(() => {
     const map = new Map<string, { date: string; batch_name?: string; subject_name?: string; chapter_covered?: string; duration_minutes?: number }>();
@@ -625,7 +654,7 @@ export default function MyPayrollTab({
         <TableSkeleton columns={11} rows={4} className="mt-0" />
       ) : (
         <Tabs defaultValue="deduction_logs" className="w-full space-y-4">
-          <TabsList className="bg-card border border-border h-11 p-1">
+          <TabsList className="bg-card border border-border h-auto min-h-11 p-1 inline-flex flex-wrap w-fit max-w-full justify-start">
             <TabsTrigger
               value="deduction_logs"
               className="data-[state=active]:bg-primary/10 data-[state=active]:text-primary px-6 h-full"
@@ -637,6 +666,12 @@ export default function MyPayrollTab({
               className="data-[state=active]:bg-primary/10 data-[state=active]:text-primary px-6 h-full"
             >
               Monthly Payslips
+            </TabsTrigger>
+            <TabsTrigger
+              value="retention_incentive"
+              className="data-[state=active]:bg-primary/10 data-[state=active]:text-primary px-6 h-full"
+            >
+              Retention/Incentive
             </TabsTrigger>
           </TabsList>
 
@@ -1241,6 +1276,419 @@ export default function MyPayrollTab({
                 </div>
               </div>
             )}
+          </TabsContent>
+
+          <TabsContent value="retention_incentive" className="outline-none space-y-6">
+            {/* 1. Retention Summary */}
+            <div className="bg-white rounded-xl border border-border p-5 space-y-4 shadow-xs">
+              <div className="flex flex-wrap items-center justify-between gap-3 border-b border-border/70 pb-3">
+                <div>
+                  <h3 className="font-semibold text-base text-foreground flex items-center gap-2">
+                    <ShieldCheck className="w-4 h-4 text-primary" />
+                    Retention Summary
+                  </h3>
+                  <p className="text-xs text-muted-foreground mt-0.5">
+                    Monthly salary retention deductions, refunds, and current balance held
+                  </p>
+                </div>
+                <Badge variant="outline" className="text-xs font-medium bg-muted/50">
+                  {retentionBreakdown.length} {retentionBreakdown.length === 1 ? "Month" : "Months"}
+                </Badge>
+              </div>
+
+              <div className="grid grid-cols-1 sm:grid-cols-3 gap-4">
+                {[
+                  {
+                    label: "Total Retention Deducted",
+                    value: formatINR(retentionSummary?.total_retention_deducted ?? summary?.total_retention_deducted ?? 0),
+                    icon: ShieldCheck,
+                    cls: "bg-amber-50 text-amber-600",
+                  },
+                  {
+                    label: "Total Retention Refunded",
+                    value: formatINR(retentionSummary?.total_retention_refunded ?? summary?.total_retention_refunded ?? 0),
+                    icon: CheckCircle2,
+                    cls: "bg-emerald-50 text-emerald-600",
+                  },
+                  {
+                    label: "Balance Retention Amount",
+                    value: formatINR(retentionSummary?.balance_retention_amount ?? summary?.total_retention_balance ?? 0),
+                    icon: Wallet,
+                    cls: "bg-blue-50 text-blue-600",
+                  },
+                ].map((card, i) => (
+                  <motion.div
+                    key={card.label}
+                    initial={{ opacity: 0, y: 10 }}
+                    animate={{ opacity: 1, y: 0 }}
+                    transition={{ delay: i * 0.05 }}
+                    className="bg-muted/20 rounded-xl border border-border p-4 flex items-center gap-3"
+                  >
+                    <div
+                      className={`w-10 h-10 rounded-lg flex items-center justify-center shrink-0 ${card.cls}`}
+                    >
+                      <card.icon className="w-5 h-5" />
+                    </div>
+                    <div className="min-w-0">
+                      <div className="text-lg font-bold text-foreground font-mono truncate">{card.value}</div>
+                      <div className="text-xs text-muted-foreground">{card.label}</div>
+                    </div>
+                  </motion.div>
+                ))}
+              </div>
+
+              <div className="overflow-x-auto rounded-lg border border-border">
+                <table className="w-full text-xs text-left">
+                  <thead className="bg-muted/50 border-b border-border">
+                    <tr>
+                      <th className="px-4 py-2.5 font-medium text-muted-foreground whitespace-nowrap">Month</th>
+                      <th className="px-4 py-2.5 font-medium text-muted-foreground whitespace-nowrap">Retention %</th>
+                      <th className="px-4 py-2.5 font-medium text-muted-foreground whitespace-nowrap">Retention Deducted</th>
+                      <th className="px-4 py-2.5 font-medium text-muted-foreground whitespace-nowrap">Retention Refunded</th>
+                      <th className="px-4 py-2.5 font-medium text-muted-foreground whitespace-nowrap text-right">Disbursement Status</th>
+                    </tr>
+                  </thead>
+                  <tbody className="divide-y divide-border/50">
+                    {!retentionBreakdown.length ? (
+                      <tr>
+                        <td colSpan={5} className="text-center py-10 text-muted-foreground text-sm">
+                          No retention records found.
+                        </td>
+                      </tr>
+                    ) : (
+                      retentionBreakdown.map((item, idx) => {
+                        const retAmt = Number(item.retention_amount ?? 0);
+                        const refAmt = Number(item.retention_refund_amount ?? 0);
+                        const pct = Number(item.retention_percentage ?? 0);
+                        return (
+                          <tr
+                            key={`ret-${item.year}-${item.month}-${idx}`}
+                            className="hover:bg-muted/20 transition-colors"
+                          >
+                            <td className="px-4 py-3 font-medium text-foreground whitespace-nowrap">
+                              <div className="flex items-center gap-2">
+                                <CalendarDays className="w-3.5 h-3.5 text-muted-foreground/70 shrink-0" />
+                                <span>{item.month_label || formatMonthYearLabel(item.month, item.year)}</span>
+                              </div>
+                            </td>
+                            <td className="px-4 py-3 font-mono whitespace-nowrap">
+                              {pct.toFixed(2)}%
+                            </td>
+                            <td className="px-4 py-3 font-mono whitespace-nowrap">
+                              <span className={retAmt > 0 ? "text-amber-700 font-semibold" : "text-muted-foreground"}>
+                                {formatINR(retAmt)}
+                              </span>
+                            </td>
+                            <td className="px-4 py-3 font-mono whitespace-nowrap">
+                              <span className={refAmt > 0 ? "text-emerald-600 font-semibold" : "text-muted-foreground"}>
+                                {formatINR(refAmt)}
+                              </span>
+                            </td>
+                            <td className="px-4 py-3 text-right whitespace-nowrap">
+                              <Badge
+                                variant="outline"
+                                className={
+                                  item.is_disbursed
+                                    ? "bg-emerald-50 text-emerald-700 border-emerald-200 text-[11px]"
+                                    : "bg-amber-50 text-amber-700 border-amber-200 text-[11px]"
+                                }
+                              >
+                                {item.is_disbursed ? "Disbursed" : "Not Disbursed"}
+                              </Badge>
+                            </td>
+                          </tr>
+                        );
+                      })
+                    )}
+                  </tbody>
+                </table>
+              </div>
+            </div>
+
+            {/* 2. Incentive Summary */}
+            <div className="bg-white rounded-xl border border-border p-5 space-y-4 shadow-xs">
+              <div className="flex flex-wrap items-center justify-between gap-3 border-b border-border/70 pb-3">
+                <div>
+                  <h3 className="font-semibold text-base text-foreground flex items-center gap-2">
+                    <Award className="w-4 h-4 text-primary" />
+                    Incentive Summary
+                  </h3>
+                  <p className="text-xs text-muted-foreground mt-0.5">
+                    Monthly incentive earnings, approval lifecycle, and scheduled annual payout details
+                  </p>
+                </div>
+                <div className="flex items-center gap-3">
+                  <Badge variant="outline" className="text-xs font-medium bg-muted/50">
+                    {incentiveSummary?.total_entries ?? 0} {(incentiveSummary?.total_entries ?? 0) === 1 ? "Entry" : "Entries"}
+                  </Badge>
+                  {incentiveBreakdown.some((m) => (m.entries || []).length > 0) && (
+                    <button
+                      type="button"
+                      onClick={() => {
+                        const keysWithEntries = incentiveBreakdown
+                          .filter((m) => (m.entries || []).length > 0)
+                          .map((m) => `${m.year}-${m.month}`);
+                        const allCollapsed = keysWithEntries.every((k) => collapsedIncentiveMonths[k]);
+                        if (allCollapsed) {
+                          setCollapsedIncentiveMonths({});
+                        } else {
+                          const next: Record<string, boolean> = {};
+                          keysWithEntries.forEach((k) => { next[k] = true; });
+                          setCollapsedIncentiveMonths(next);
+                        }
+                      }}
+                      className="text-xs text-primary font-medium hover:underline cursor-pointer"
+                    >
+                      {incentiveBreakdown
+                        .filter((m) => (m.entries || []).length > 0)
+                        .every((m) => collapsedIncentiveMonths[`${m.year}-${m.month}`])
+                        ? "Expand All Entries"
+                        : "Collapse All Entries"}
+                    </button>
+                  )}
+                </div>
+              </div>
+
+              <div className="grid grid-cols-2 sm:grid-cols-3 lg:grid-cols-6 gap-3">
+                {[
+                  {
+                    label: "Total Earned",
+                    value: formatINR(incentiveSummary?.total_incentive_amount ?? summary?.total_incentive_earned ?? 0),
+                    icon: Award,
+                    cls: "bg-primary/10 text-primary",
+                  },
+                  {
+                    label: "Pending Approval",
+                    value: formatINR(incentiveSummary?.pending_approval_amount ?? summary?.total_incentive_pending_approval ?? 0),
+                    icon: Hourglass,
+                    cls: "bg-amber-50 text-amber-600",
+                  },
+                  {
+                    label: "Approved",
+                    value: formatINR(incentiveSummary?.approved_amount ?? summary?.total_incentive_approved ?? 0),
+                    icon: CheckCircle2,
+                    cls: "bg-blue-50 text-blue-600",
+                  },
+                  {
+                    label: "Payable",
+                    value: formatINR(incentiveSummary?.payable_amount ?? summary?.total_incentive_payable ?? 0),
+                    icon: BadgeIndianRupee,
+                    cls: "bg-purple-50 text-purple-600",
+                  },
+                  {
+                    label: "Paid",
+                    value: formatINR(incentiveSummary?.paid_amount ?? summary?.total_incentive_paid ?? 0),
+                    icon: Banknote,
+                    cls: "bg-emerald-50 text-emerald-600",
+                  },
+                  {
+                    label: "Unpaid",
+                    value: formatINR(incentiveSummary?.unpaid_amount ?? summary?.total_incentive_unpaid ?? 0),
+                    icon: AlertCircle,
+                    cls: "bg-slate-100 text-slate-700",
+                  },
+                ].map((card, i) => (
+                  <motion.div
+                    key={card.label}
+                    initial={{ opacity: 0, y: 10 }}
+                    animate={{ opacity: 1, y: 0 }}
+                    transition={{ delay: i * 0.04 }}
+                    className="bg-muted/20 rounded-xl border border-border p-3.5 space-y-2"
+                  >
+                    <div className="flex items-center justify-between gap-2">
+                      <span className="text-[11px] font-medium text-muted-foreground leading-tight">
+                        {card.label}
+                      </span>
+                      <div
+                        className={`w-7 h-7 rounded-md flex items-center justify-center shrink-0 ${card.cls}`}
+                      >
+                        <card.icon className="w-3.5 h-3.5" />
+                      </div>
+                    </div>
+                    <div className="text-sm sm:text-base font-bold text-foreground font-mono truncate">
+                      {card.value}
+                    </div>
+                  </motion.div>
+                ))}
+              </div>
+
+              <div className="overflow-x-auto rounded-lg border border-border">
+                <table className="w-full text-xs text-left">
+                  <thead className="bg-muted/50 border-b border-border">
+                    <tr>
+                      <th className="px-4 py-2.5 font-medium text-muted-foreground whitespace-nowrap">Month</th>
+                      <th className="px-4 py-2.5 font-medium text-muted-foreground whitespace-nowrap">Entries</th>
+                      <th className="px-4 py-2.5 font-medium text-muted-foreground whitespace-nowrap">Pending</th>
+                      <th className="px-4 py-2.5 font-medium text-muted-foreground whitespace-nowrap">Approved</th>
+                      <th className="px-4 py-2.5 font-medium text-muted-foreground whitespace-nowrap">Payable</th>
+                      <th className="px-4 py-2.5 font-medium text-muted-foreground whitespace-nowrap">Paid</th>
+                      <th className="px-4 py-2.5 font-medium text-muted-foreground whitespace-nowrap text-right">Total Incentive</th>
+                    </tr>
+                  </thead>
+                  <tbody className="divide-y divide-border/50">
+                    {!incentiveBreakdown.length ? (
+                      <tr>
+                        <td colSpan={7} className="text-center py-10 text-muted-foreground text-sm">
+                          No incentive records found.
+                        </td>
+                      </tr>
+                    ) : (
+                      incentiveBreakdown.map((m, idx) => {
+                        const rowKey = `${m.year}-${m.month}`;
+                        const entries = m.entries || [];
+                        const isExpanded = !collapsedIncentiveMonths[rowKey];
+                        return (
+                          <Fragment key={`inc-month-${rowKey}-${idx}`}>
+                            <tr
+                              onClick={() => entries.length > 0 && toggleIncentiveMonth(rowKey)}
+                              className={`transition-colors ${
+                                entries.length > 0 ? "cursor-pointer hover:bg-muted/30" : "hover:bg-muted/20"
+                              }`}
+                            >
+                              <td className="px-4 py-3 font-medium text-foreground whitespace-nowrap">
+                                <div className="flex items-center gap-2">
+                                  {entries.length > 0 ? (
+                                    <button
+                                      type="button"
+                                      onClick={(e) => {
+                                        e.stopPropagation();
+                                        toggleIncentiveMonth(rowKey);
+                                      }}
+                                      className="p-0.5 rounded hover:bg-muted text-muted-foreground cursor-pointer"
+                                    >
+                                      {isExpanded ? (
+                                        <ChevronDown className="w-3.5 h-3.5 text-foreground" />
+                                      ) : (
+                                        <ChevronRight className="w-3.5 h-3.5 text-muted-foreground" />
+                                      )}
+                                    </button>
+                                  ) : (
+                                    <span className="w-3.5" />
+                                  )}
+                                  <CalendarDays className="w-3.5 h-3.5 text-muted-foreground/70 shrink-0" />
+                                  <span className="font-semibold">
+                                    {m.month_label || formatMonthYearLabel(m.month, m.year)}
+                                  </span>
+                                </div>
+                              </td>
+                              <td className="px-4 py-3 whitespace-nowrap">
+                                <Badge variant="outline" className="text-[10px] py-0 px-1.5 h-5 bg-muted/60 text-muted-foreground">
+                                  {m.entries_count ?? entries.length} {(m.entries_count ?? entries.length) === 1 ? "entry" : "entries"}
+                                </Badge>
+                              </td>
+                              <td className="px-4 py-3 font-mono whitespace-nowrap text-amber-700">
+                                {formatINR(m.pending_approval_amount)}
+                              </td>
+                              <td className="px-4 py-3 font-mono whitespace-nowrap text-blue-700">
+                                {formatINR(m.approved_amount)}
+                              </td>
+                              <td className="px-4 py-3 font-mono whitespace-nowrap text-purple-700">
+                                {formatINR(m.payable_amount)}
+                              </td>
+                              <td className="px-4 py-3 font-mono whitespace-nowrap text-emerald-700">
+                                {formatINR(m.paid_amount)}
+                              </td>
+                              <td className="px-4 py-3 font-mono font-bold text-foreground text-right whitespace-nowrap">
+                                {formatINR(m.incentive_amount)}
+                              </td>
+                            </tr>
+
+                            {isExpanded && entries.length > 0 && (
+                              <tr className="bg-slate-50/70">
+                                <td colSpan={7} className="px-4 py-3 pl-6 sm:pl-10">
+                                  <div className="border-l-2 border-primary/40 pl-3 space-y-2">
+                                    <div className="text-[11px] font-semibold text-slate-700 uppercase tracking-wide">
+                                      Incentive Entries — {m.month_label || formatMonthYearLabel(m.month, m.year)} ({entries.length})
+                                    </div>
+                                    <div className="overflow-x-auto rounded-lg border border-border bg-white">
+                                      <table className="w-full text-xs text-left min-w-[780px]">
+                                        <thead className="bg-muted/40 border-b border-border">
+                                          <tr>
+                                            <th className="px-3 py-2 font-medium text-muted-foreground whitespace-nowrap">Earned Date</th>
+                                            <th className="px-3 py-2 font-medium text-muted-foreground whitespace-nowrap">Student & Admission No.</th>
+                                            <th className="px-3 py-2 font-medium text-muted-foreground whitespace-nowrap">Source</th>
+                                            <th className="px-3 py-2 font-medium text-muted-foreground whitespace-nowrap">Role</th>
+                                            <th className="px-3 py-2 font-medium text-muted-foreground whitespace-nowrap">Share %</th>
+                                            <th className="px-3 py-2 font-medium text-muted-foreground whitespace-nowrap">Payout Schedule</th>
+                                            <th className="px-3 py-2 font-medium text-muted-foreground whitespace-nowrap">Status</th>
+                                            <th className="px-3 py-2 font-medium text-muted-foreground whitespace-nowrap text-right">Amount</th>
+                                          </tr>
+                                        </thead>
+                                        <tbody className="divide-y divide-border/50">
+                                          {entries.map((entry) => {
+                                            const statusMeta =
+                                              ENTRY_STATUS_META[entry.status as IncentiveEntryStatus];
+                                            return (
+                                              <tr key={entry.id} className="hover:bg-muted/20 transition-colors">
+                                                <td className="px-3 py-2.5 whitespace-nowrap font-mono text-[11px] text-slate-700">
+                                                  {formatDateStr(entry.earned_date)}
+                                                </td>
+                                                <td className="px-3 py-2.5">
+                                                  <div className="font-semibold text-foreground">
+                                                    {entry.student_name || "—"}
+                                                  </div>
+                                                  {entry.admission_number && (
+                                                    <div className="text-[10px] font-mono text-muted-foreground">
+                                                      {entry.admission_number}
+                                                    </div>
+                                                  )}
+                                                </td>
+                                                <td className="px-3 py-2.5 whitespace-nowrap text-slate-700">
+                                                  {entry.source_name || "—"}
+                                                </td>
+                                                <td className="px-3 py-2.5 whitespace-nowrap">
+                                                  <Badge variant="outline" className="text-[10px] py-0 bg-slate-50 text-slate-700 border-slate-200">
+                                                    {entry.role_display || entry.role_type?.replace(/_/g, " ") || "—"}
+                                                  </Badge>
+                                                </td>
+                                                <td className="px-3 py-2.5 font-mono whitespace-nowrap">
+                                                  {Number(entry.percentage ?? 0).toFixed(2)}%
+                                                </td>
+                                                <td className="px-3 py-2.5 whitespace-nowrap font-mono text-[11px] text-slate-700">
+                                                  {formatMonthYearLabel(entry.payout_month, entry.payout_year)}
+                                                </td>
+                                                <td className="px-3 py-2.5 whitespace-nowrap">
+                                                  <div className="flex items-center gap-1.5">
+                                                    <Badge
+                                                      variant="outline"
+                                                      className={`text-[10px] py-0 capitalize ${
+                                                        statusMeta?.badgeClass ||
+                                                        "bg-slate-100 text-slate-700 border-slate-200"
+                                                      }`}
+                                                    >
+                                                      {statusMeta?.label || entry.status?.replace(/_/g, " ") || "—"}
+                                                    </Badge>
+                                                    {entry.is_paid && entry.status !== "paid" && (
+                                                      <Badge
+                                                        variant="outline"
+                                                        className="text-[10px] py-0 bg-emerald-50 text-emerald-700 border-emerald-200"
+                                                      >
+                                                        Paid
+                                                      </Badge>
+                                                    )}
+                                                  </div>
+                                                </td>
+                                                <td className="px-3 py-2.5 font-mono font-semibold text-emerald-700 text-right whitespace-nowrap">
+                                                  {formatINR(entry.amount)}
+                                                </td>
+                                              </tr>
+                                            );
+                                          })}
+                                        </tbody>
+                                      </table>
+                                    </div>
+                                  </div>
+                                </td>
+                              </tr>
+                            )}
+                          </Fragment>
+                        );
+                      })
+                    )}
+                  </tbody>
+                </table>
+              </div>
+            </div>
           </TabsContent>
         </Tabs>
       )}

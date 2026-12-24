@@ -152,7 +152,19 @@ export function ViewStudentFeeOverviewDialog({
                         return (
                           <tr key={item.id} className="hover:bg-muted/10 transition-colors">
                             <td className="p-3 font-medium">{fs?.name || item.fee_name || "—"}</td>
-                            <td className="p-3">{formatCurrency(toNumber(item.total_amount))}</td>
+                            <td className="p-3">
+                              <div className="font-medium">{formatCurrency(toNumber(item.total_amount))}</div>
+                              {item.total_fees_after_installment && (
+                                <div className="text-[10px] text-primary font-medium">
+                                  After Inst.: {formatCurrency(toNumber(item.total_fees_after_installment))}
+                                  {item.original_total_amount && (
+                                    <span className="text-muted-foreground block">
+                                      Orig.: {formatCurrency(toNumber(item.original_total_amount))}
+                                    </span>
+                                  )}
+                                </div>
+                              )}
+                            </td>
                             <td className="p-3">
                               {Number(item.discount) > 0 ? (
                                 <div>

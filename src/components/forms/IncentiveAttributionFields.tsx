@@ -108,18 +108,15 @@ export default function IncentiveAttributionFields({
   const [staffUsers, setStaffUsers] = useState<StaffOption[]>([]);
   const [manualSchoolSelected, setManualSchoolSelected] = useState(false);
 
-  // Load public incentive sources & schools (AllowAny)
+  // Load public incentive sources (AllowAny)
   useEffect(() => {
     let mounted = true;
     const params = branchId ? { branch_id: branchId } : undefined;
-    Promise.all([
-      incentiveService.getPublicSources(params),
-      incentiveService.getPublicSchools(params),
-    ])
-      .then(([srcRes, schRes]) => {
+    incentiveService
+      .getPublicSources(params)
+      .then((srcRes) => {
         if (!mounted) return;
         setSources(srcRes?.data || []);
-        setSchools(Array.isArray(schRes) ? schRes : []);
       })
       .catch(() => {
         // Ignore non-blocking load errors on public form
@@ -128,6 +125,26 @@ export default function IncentiveAttributionFields({
       mounted = false;
     };
   }, [branchId]);
+
+  // Load public schools filtered by source_id (when chosen) and/or branch_id
+  useEffect(() => {
+    let mounted = true;
+    const params: { branch_id?: string; source_id?: string } = {};
+    if (branchId) params.branch_id = branchId;
+    if (incentiveSource) params.source_id = incentiveSource;
+    incentiveService
+      .getPublicSchools(Object.keys(params).length > 0 ? params : undefined)
+      .then((schRes) => {
+        if (!mounted) return;
+        setSchools(Array.isArray(schRes) ? schRes : []);
+      })
+      .catch(() => {
+        // Ignore non-blocking load errors on public form
+      });
+    return () => {
+      mounted = false;
+    };
+  }, [branchId, incentiveSource]);
 
   // Load staff options only when logged-in staff/admin views the form
   useEffect(() => {
@@ -284,6 +301,9 @@ export default function IncentiveAttributionFields({
                   <SelectItem key={sch.id} value={sch.id}>
                     {sch.name}
                     {sch.city ? ` (${sch.city})` : ""}
+                    {sch.payout_to === "agent" && sch.agent_name
+                      ? ` · Agent: ${sch.agent_name}`
+                      : ""}
                   </SelectItem>
                 ))}
                 <SelectItem value="__manual__">Other / Enter School Manually</SelectItem>
