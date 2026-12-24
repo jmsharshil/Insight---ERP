@@ -1,5 +1,14 @@
 import { useCallback, useEffect, useState } from "react";
-import { Building2, Edit3, Loader2, Plus, RefreshCw, Search, Trash2 } from "lucide-react";
+import {
+  Building2,
+  Edit3,
+  FileSpreadsheet,
+  Loader2,
+  Plus,
+  RefreshCw,
+  Search,
+  Trash2,
+} from "lucide-react";
 import { Card, CardContent, CardHeader, CardTitle } from "@/components/ui/card";
 import { Button } from "@/components/ui/button";
 import { Input } from "@/components/ui/input";
@@ -26,13 +35,57 @@ import { incentiveService } from "@/service/incentiveService";
 import { axiosRequest } from "@/service/axiosRequest";
 import { API } from "@/service/api";
 import { useToast } from "@/hooks/useToast";
-import type { IncentiveSchool, IncentiveSchoolPayload } from "@/types/incentives";
-import { extractApiError } from "../components/incentiveUtils";
+import type {
+  IncentiveSchool,
+  IncentiveSchoolPayload,
+  SchoolContactPerson,
+  SchoolPayoutDestination,
+} from "@/types/incentives";
+import { extractApiError, formatINR } from "../components/incentiveUtils";
+import SchoolExcelUploadDialog from "../components/SchoolExcelUploadDialog";
 
 interface IncentiveSchoolsTabProps {
   isSuperAdmin: boolean;
+  sourceId?: string;
   onDataChanged?: () => void;
 }
+
+const MAX_CONTACT_PERSONS = 3;
+
+const EMPTY_CONTACT: SchoolContactPerson = { name: "", phone: "", email: "" };
+
+const normalizeSchoolContacts = (sch: IncentiveSchool): SchoolContactPerson[] => {
+  if (Array.isArray(sch.contact_persons) && sch.contact_persons.length > 0) {
+    return sch.contact_persons.slice(0, MAX_CONTACT_PERSONS).map((c) => ({
+      name: c.name || "",
+      phone: c.phone || "",
+      email: c.email || "",
+    }));
+  }
+  const rows: SchoolContactPerson[] = [];
+  if (sch.contact_person || sch.contact_phone || sch.contact_email) {
+    rows.push({
+      name: sch.contact_person || "",
+      phone: sch.contact_phone || "",
+      email: sch.contact_email || "",
+    });
+  }
+  if (sch.contact_person_2 || sch.contact_phone_2 || sch.contact_email_2) {
+    rows.push({
+      name: sch.contact_person_2 || "",
+      phone: sch.contact_phone_2 || "",
+      email: sch.contact_email_2 || "",
+    });
+  }
+  if (sch.contact_person_3 || sch.contact_phone_3 || sch.contact_email_3) {
+    rows.push({
+      name: sch.contact_person_3 || "",
+      phone: sch.contact_phone_3 || "",
+      email: sch.contact_email_3 || "",
+    });
+  }
+  return rows.length > 0 ? rows : [{ ...EMPTY_CONTACT }];
+};
 
 const EMPTY_SCHOOL: IncentiveSchoolPayload = {
   name: "",
@@ -42,11 +95,21 @@ const EMPTY_SCHOOL: IncentiveSchoolPayload = {
   contact_person: "",
   contact_phone: "",
   contact_email: "",
+  payout_to: "school",
+  agent_name: "",
+  agent_contact: "",
+  commission_slab_1_to_5: "0",
+  commission_slab_6_to_10: "0",
+  commission_slab_above_10: "0",
+  bonus_pct_twelfth_90_plus: "0",
+  bonus_pct_cbse: "0",
+  bonus_pct_english_medium: "0",
   is_active: true,
 };
 
 export default function IncentiveSchoolsTab({
   isSuperAdmin,
+  sourceId,
   onDataChanged,
 }: IncentiveSchoolsTabProps) {
   const toast = useToast();
@@ -58,8 +121,10 @@ export default function IncentiveSchoolsTab({
   const [branches, setBranches] = useState<{ id: string; name: string }[]>([]);
 
   const [dialogOpen, setDialogOpen] = useState(false);
+  const [excelOpen, setExcelOpen] = useState(false);
   const [editing, setEditing] = useState<IncentiveSchool | null>(null);
   const [form, setForm] = useState<IncentiveSchoolPayload>(EMPTY_SCHOOL);
+  const [contacts, setContacts] = useState<SchoolContactPerson[]>([{ ...EMPTY_CONTACT }]);
   const [saving, setSaving] = useState(false);
   const [deleteTarget, setDeleteTarget] = useState<IncentiveSchool | null>(null);
 
@@ -103,11 +168,13 @@ export default function IncentiveSchoolsTab({
   const openCreate = () => {
     setEditing(null);
     setForm(EMPTY_SCHOOL);
+    setContacts([{ ...EMPTY_CONTACT }]);
     setDialogOpen(true);
   };
 
   const openEdit = (sch: IncentiveSchool) => {
     setEditing(sch);
+    setContacts(normalizeSchoolContacts(sch));
     setForm({
       name: sch.name,
       city: sch.city || "",
@@ -116,6 +183,15 @@ export default function IncentiveSchoolsTab({
       contact_person: sch.contact_person || "",
       contact_phone: sch.contact_phone || "",
       contact_email: sch.contact_email || "",
+      payout_to: sch.payout_to || "school",
+      agent_name: sch.agent_name || "",
+      agent_contact: sch.agent_contact || "",
+      commission_slab_1_to_5: String(sch.commission_slab_1_to_5 ?? "0"),
+      commission_slab_6_to_10: String(sch.commission_slab_6_to_10 ?? "0"),
+      commission_slab_above_10: String(sch.commission_slab_above_10 ?? "0"),
+      bonus_pct_twelfth_90_plus: String(sch.bonus_pct_twelfth_90_plus ?? "0"),
+      bonus_pct_cbse: String(sch.bonus_pct_cbse ?? "0"),
+      bonus_pct_english_medium: String(sch.bonus_pct_english_medium ?? "0"),
       is_active: sch.is_active,
     });
     setDialogOpen(true);
@@ -126,19 +202,58 @@ export default function IncentiveSchoolsTab({
       toast.error("School name is required.");
       return;
     }
-    if (form.contact_email && !/^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(form.contact_email.trim())) {
-      toast.error("Please enter a valid contact email.");
+    if (form.payout_to === "agent" && !form.agent_name?.trim()) {
+      toast.error("Reference name is required when payout destination is Agent.");
       return;
     }
+    for (let i = 0; i < contacts.length; i += 1) {
+      const email = contacts[i].email?.trim() || "";
+      if (email && !/^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(email)) {
+        toast.error(`Please enter a valid email for Contact Person ${i + 1}.`);
+        return;
+      }
+    }
+
+    const cleanedContacts = contacts
+      .slice(0, MAX_CONTACT_PERSONS)
+      .map((c) => ({
+        name: c.name.trim(),
+        phone: c.phone?.trim() || "",
+        email: c.email?.trim() || "",
+      }))
+      .filter((c) => c.name || c.phone || c.email);
+
+    const [c1, c2, c3] = cleanedContacts;
+
+    const toFixed2 = (val: string | number | undefined) => {
+      const n = Number(val || 0);
+      return Number.isFinite(n) && n >= 0 ? n.toFixed(2) : "0.00";
+    };
 
     const payload: IncentiveSchoolPayload = {
       name: form.name.trim(),
       city: form.city?.trim() || "",
       address: form.address?.trim() || "",
       branch: form.branch || null,
-      contact_person: form.contact_person?.trim() || "",
-      contact_phone: form.contact_phone?.trim() || "",
-      contact_email: form.contact_email?.trim() || "",
+      contact_person: c1?.name || "",
+      contact_phone: c1?.phone || "",
+      contact_email: c1?.email || "",
+      contact_person_2: c2?.name || "",
+      contact_phone_2: c2?.phone || "",
+      contact_email_2: c2?.email || "",
+      contact_person_3: c3?.name || "",
+      contact_phone_3: c3?.phone || "",
+      contact_email_3: c3?.email || "",
+      contact_persons: cleanedContacts,
+      payout_to: form.payout_to || "school",
+      agent_name: form.agent_name?.trim() || "",
+      agent_contact: form.agent_contact?.trim() || "",
+      commission_slab_1_to_5: toFixed2(form.commission_slab_1_to_5),
+      commission_slab_6_to_10: toFixed2(form.commission_slab_6_to_10),
+      commission_slab_above_10: toFixed2(form.commission_slab_above_10),
+      bonus_pct_twelfth_90_plus: toFixed2(form.bonus_pct_twelfth_90_plus),
+      bonus_pct_cbse: toFixed2(form.bonus_pct_cbse),
+      bonus_pct_english_medium: toFixed2(form.bonus_pct_english_medium),
       is_active: form.is_active,
     };
 
@@ -200,12 +315,23 @@ export default function IncentiveSchoolsTab({
             </Select>
           </div>
 
-          <div className="flex items-center gap-2">
+          <div className="flex flex-wrap items-center gap-2">
             {isSuperAdmin && (
-              <Button size="sm" onClick={openCreate} className="gap-1.5 h-9">
-                <Plus className="w-4 h-4" />
-                Add School
-              </Button>
+              <>
+                <Button
+                  size="sm"
+                  variant="outline"
+                  onClick={() => setExcelOpen(true)}
+                  className="gap-1.5 h-9"
+                >
+                  <FileSpreadsheet className="w-4 h-4 text-primary" />
+                  Bulk Upload Excel
+                </Button>
+                <Button size="sm" onClick={openCreate} className="gap-1.5 h-9">
+                  <Plus className="w-4 h-4" />
+                  Add School
+                </Button>
+              </>
             )}
             <Button variant="outline" size="sm" onClick={loadSchools} disabled={loading} className="h-9">
               {loading ? <Loader2 className="w-4 h-4 animate-spin" /> : <RefreshCw className="w-4 h-4" />}
@@ -232,8 +358,9 @@ export default function IncentiveSchoolsTab({
                 <thead>
                   <tr className="border-b border-border text-left text-xs text-muted-foreground">
                     <th className="py-2.5 pr-4">School Name</th>
-                    <th className="py-2.5 pr-4">City / Branch</th>
-                    <th className="py-2.5 pr-4">Contact</th>
+                    <th className="py-2.5 pr-4">Payout To / Agent</th>
+                    <th className="py-2.5 pr-4">Commission Slabs</th>
+                    <th className="py-2.5 pr-4">Priority Bonus (%)</th>
                     <th className="py-2.5 pr-4">Status</th>
                     {isSuperAdmin && <th className="py-2.5 text-right">Actions</th>}
                   </tr>
@@ -241,23 +368,48 @@ export default function IncentiveSchoolsTab({
                 <tbody className="divide-y divide-border/60">
                   {schools.map((sch) => (
                     <tr key={sch.id} className="hover:bg-muted/30">
-                      <td className="py-3 pr-4">
+                      <td className="py-3 pr-4 align-top">
                         <div className="font-semibold text-foreground">{sch.name}</div>
-                        {sch.address && (
-                          <div className="text-xs text-muted-foreground">{sch.address}</div>
+                        <div className="text-xs text-muted-foreground">
+                          {[sch.city, sch.branch_name || "All Branches"].filter(Boolean).join(" · ")}
+                        </div>
+                        {normalizeSchoolContacts(sch)
+                          .filter((c) => c.name || c.phone || c.email)
+                          .map((c, idx) => (
+                            <div key={idx} className="text-[11px] text-muted-foreground mt-0.5">
+                              {[c.name, c.phone].filter(Boolean).join(" · ")}
+                            </div>
+                          ))}
+                      </td>
+                      <td className="py-3 pr-4 text-xs align-top">
+                        <Badge
+                          variant="outline"
+                          className={
+                            sch.payout_to === "agent"
+                              ? "bg-purple-50 text-purple-700 border-purple-200"
+                              : "bg-blue-50 text-blue-700 border-blue-200"
+                          }
+                        >
+                          {sch.payout_to_display || (sch.payout_to === "agent" ? "Agent" : "School")}
+                        </Badge>
+                        {sch.agent_name && (
+                          <div className="mt-1 font-medium text-foreground">{sch.agent_name}</div>
+                        )}
+                        {sch.agent_contact && (
+                          <div className="text-[11px] text-muted-foreground">{sch.agent_contact}</div>
                         )}
                       </td>
-                      <td className="py-3 pr-4 text-xs">
-                        <div className="font-medium text-foreground">{sch.city || "—"}</div>
-                        <div className="text-muted-foreground">{sch.branch_name || "All Branches"}</div>
+                      <td className="py-3 pr-4 text-xs font-mono align-top space-y-0.5">
+                        <div>1–5: {formatINR(sch.commission_slab_1_to_5 || 0)}</div>
+                        <div>6–10: {formatINR(sch.commission_slab_6_to_10 || 0)}</div>
+                        <div>&gt;10: {formatINR(sch.commission_slab_above_10 || 0)}</div>
                       </td>
-                      <td className="py-3 pr-4 text-xs">
-                        <div className="font-medium text-foreground">{sch.contact_person || "—"}</div>
-                        <div className="text-muted-foreground">
-                          {[sch.contact_phone, sch.contact_email].filter(Boolean).join(" · ") || "—"}
-                        </div>
+                      <td className="py-3 pr-4 text-xs align-top space-y-0.5">
+                        <div>1. 12th ≥90%: {sch.bonus_pct_twelfth_90_plus ?? "0"}%</div>
+                        <div>2. CBSE: {sch.bonus_pct_cbse ?? "0"}%</div>
+                        <div>3. English: {sch.bonus_pct_english_medium ?? "0"}%</div>
                       </td>
-                      <td className="py-3 pr-4">
+                      <td className="py-3 pr-4 align-top">
                         <Badge
                           variant="outline"
                           className={
@@ -270,7 +422,7 @@ export default function IncentiveSchoolsTab({
                         </Badge>
                       </td>
                       {isSuperAdmin && (
-                        <td className="py-3 text-right whitespace-nowrap">
+                        <td className="py-3 text-right whitespace-nowrap align-top">
                           <div className="inline-flex items-center gap-1">
                             <Button
                               size="sm"
@@ -302,24 +454,24 @@ export default function IncentiveSchoolsTab({
 
       {/* Create / Edit School Dialog */}
       <Dialog open={dialogOpen} onOpenChange={setDialogOpen}>
-        <DialogContent className="max-w-lg max-h-[90vh] overflow-y-auto">
+        <DialogContent className="max-w-2xl max-h-[90vh] overflow-y-auto">
           <DialogHeader>
             <DialogTitle>{editing ? "Edit School" : "Add Partner School"}</DialogTitle>
             <DialogDescription>
-              Partner schools can be linked to Seminar/Workshop or Other incentive sources and tracked in the payout ledger.
+              Configure payout destination (School or Agent), tiered commission slabs, and priority bonus percentages (first match wins).
             </DialogDescription>
           </DialogHeader>
-          <div className="space-y-3.5 py-2">
-            <div className="space-y-1.5">
-              <Label>School Name *</Label>
-              <Input
-                value={form.name}
-                onChange={(e) => setForm((p) => ({ ...p, name: e.target.value }))}
-                placeholder="e.g. Delhi Public School"
-              />
-            </div>
-
+          <div className="space-y-4 py-2">
             <div className="grid grid-cols-1 sm:grid-cols-2 gap-3">
+              <div className="space-y-1.5">
+                <Label>School Name *</Label>
+                <Input
+                  value={form.name}
+                  onChange={(e) => setForm((p) => ({ ...p, name: e.target.value }))}
+                  placeholder="e.g. Delhi Public School"
+                />
+              </div>
+
               <div className="space-y-1.5">
                 <Label>City</Label>
                 <Input
@@ -348,44 +500,259 @@ export default function IncentiveSchoolsTab({
                   </SelectContent>
                 </Select>
               </div>
-            </div>
 
-            <div className="space-y-1.5">
-              <Label>Address</Label>
-              <Input
-                value={form.address || ""}
-                onChange={(e) => setForm((p) => ({ ...p, address: e.target.value }))}
-                placeholder="e.g. Bopal, Ahmedabad"
-              />
-            </div>
-
-            <div className="grid grid-cols-1 sm:grid-cols-2 gap-3">
               <div className="space-y-1.5">
-                <Label>Contact Person</Label>
+                <Label>Address</Label>
                 <Input
-                  value={form.contact_person || ""}
-                  onChange={(e) => setForm((p) => ({ ...p, contact_person: e.target.value }))}
-                  placeholder="e.g. Principal Verma"
-                />
-              </div>
-              <div className="space-y-1.5">
-                <Label>Contact Phone</Label>
-                <Input
-                  value={form.contact_phone || ""}
-                  onChange={(e) => setForm((p) => ({ ...p, contact_phone: e.target.value }))}
-                  placeholder="e.g. 9876543200"
+                  value={form.address || ""}
+                  onChange={(e) => setForm((p) => ({ ...p, address: e.target.value }))}
+                  placeholder="e.g. Bopal, Ahmedabad"
                 />
               </div>
             </div>
 
-            <div className="space-y-1.5">
-              <Label>Contact Email</Label>
-              <Input
-                type="email"
-                value={form.contact_email || ""}
-                onChange={(e) => setForm((p) => ({ ...p, contact_email: e.target.value }))}
-                placeholder="e.g. principal@dps.edu"
-              />
+            {/* Contact Persons (Up to 3) */}
+            <div className="p-3.5 rounded-xl bg-muted/30 border border-border space-y-3">
+              <div className="flex items-center justify-between gap-2">
+                <div>
+                  <Label className="text-sm font-semibold">Contact Persons</Label>
+                  <p className="text-[11px] text-muted-foreground">
+                    Add up to {MAX_CONTACT_PERSONS} school contact persons.
+                  </p>
+                </div>
+                {contacts.length < MAX_CONTACT_PERSONS && (
+                  <Button
+                    type="button"
+                    size="sm"
+                    variant="outline"
+                    className="h-7 px-2.5 text-xs gap-1"
+                    onClick={() =>
+                      setContacts((prev) =>
+                        prev.length < MAX_CONTACT_PERSONS
+                          ? [...prev, { ...EMPTY_CONTACT }]
+                          : prev
+                      )
+                    }
+                  >
+                    <Plus className="w-3.5 h-3.5" />
+                    Add Contact Person
+                  </Button>
+                )}
+              </div>
+
+              <div className="space-y-3">
+                {contacts.map((contact, idx) => (
+                  <div
+                    key={idx}
+                    className="p-3 rounded-lg bg-background border border-border space-y-2.5"
+                  >
+                    <div className="flex items-center justify-between">
+                      <span className="text-xs font-semibold text-foreground">
+                        Contact Person {idx + 1}
+                      </span>
+                      {contacts.length > 1 && (
+                        <Button
+                          type="button"
+                          size="sm"
+                          variant="ghost"
+                          className="h-7 w-7 p-0 text-destructive hover:bg-red-50"
+                          onClick={() =>
+                            setContacts((prev) => prev.filter((_, i) => i !== idx))
+                          }
+                          title={`Remove Contact Person ${idx + 1}`}
+                        >
+                          <Trash2 className="w-3.5 h-3.5" />
+                        </Button>
+                      )}
+                    </div>
+                    <div className="grid grid-cols-1 sm:grid-cols-2 gap-3">
+                      <div className="space-y-1.5">
+                        <Label className="text-xs">Contact Person</Label>
+                        <Input
+                          value={contact.name}
+                          onChange={(e) =>
+                            setContacts((prev) =>
+                              prev.map((row, i) =>
+                                i === idx ? { ...row, name: e.target.value } : row
+                              )
+                            )
+                          }
+                          placeholder={idx === 0 ? "e.g. Principal Verma" : "Full name"}
+                        />
+                      </div>
+                      <div className="space-y-1.5">
+                        <Label className="text-xs">Contact Phone</Label>
+                        <Input
+                          value={contact.phone || ""}
+                          onChange={(e) =>
+                            setContacts((prev) =>
+                              prev.map((row, i) =>
+                                i === idx ? { ...row, phone: e.target.value } : row
+                              )
+                            )
+                          }
+                          placeholder="e.g. 9876543200"
+                        />
+                      </div>
+                      <div className="space-y-1.5 sm:col-span-2">
+                        <Label className="text-xs">Contact Email</Label>
+                        <Input
+                          type="email"
+                          value={contact.email || ""}
+                          onChange={(e) =>
+                            setContacts((prev) =>
+                              prev.map((row, i) =>
+                                i === idx ? { ...row, email: e.target.value } : row
+                              )
+                            )
+                          }
+                          placeholder="e.g. principal@dps.edu"
+                        />
+                      </div>
+                    </div>
+                  </div>
+                ))}
+              </div>
+            </div>
+
+            {/* Payout Destination & Agent */}
+            <div className="p-3.5 rounded-xl bg-muted/30 border border-border space-y-3">
+              <Label className="text-sm font-semibold">Payout Destination & Agent</Label>
+              <div className="grid grid-cols-1 sm:grid-cols-3 gap-3">
+                <div className="space-y-1.5">
+                  <Label className="text-xs">Payout To *</Label>
+                  <Select
+                    value={form.payout_to || "school"}
+                    onValueChange={(v) =>
+                      setForm((p) => ({ ...p, payout_to: v as SchoolPayoutDestination }))
+                    }
+                  >
+                    <SelectTrigger>
+                      <SelectValue />
+                    </SelectTrigger>
+                    <SelectContent>
+                      <SelectItem value="school">School</SelectItem>
+                      <SelectItem value="agent">Agent</SelectItem>
+                    </SelectContent>
+                  </Select>
+                </div>
+                <div className="space-y-1.5">
+                  <Label className="text-xs">
+                    Reference Name {form.payout_to === "agent" && "*"}
+                  </Label>
+                  <Input
+                    value={form.agent_name || ""}
+                    onChange={(e) => setForm((p) => ({ ...p, agent_name: e.target.value }))}
+                    placeholder="e.g. Ramesh Bhai"
+                  />
+                </div>
+                <div className="space-y-1.5">
+                  <Label className="text-xs">Reference Contact</Label>
+                  <Input
+                    value={form.agent_contact || ""}
+                    onChange={(e) => setForm((p) => ({ ...p, agent_contact: e.target.value }))}
+                    placeholder="e.g. 9898001122"
+                  />
+                </div>
+              </div>
+            </div>
+
+            {/* Tiered Base Commission Slabs */}
+            <div className="p-3.5 rounded-xl bg-muted/30 border border-border space-y-3">
+              <Label className="text-sm font-semibold">
+                Tiered Base Referral Amount Slabs (Annual Enrolled Students)
+              </Label>
+              <div className="grid grid-cols-1 sm:grid-cols-3 gap-3">
+                <div className="space-y-1">
+                  <Label className="text-xs">1–5 Students (₹)</Label>
+                  <Input
+                    type="number"
+                    min={0}
+                    step="0.01"
+                    value={form.commission_slab_1_to_5 ?? ""}
+                    onChange={(e) =>
+                      setForm((p) => ({ ...p, commission_slab_1_to_5: e.target.value }))
+                    }
+                  />
+                </div>
+                <div className="space-y-1">
+                  <Label className="text-xs">6–10 Students (₹)</Label>
+                  <Input
+                    type="number"
+                    min={0}
+                    step="0.01"
+                    value={form.commission_slab_6_to_10 ?? ""}
+                    onChange={(e) =>
+                      setForm((p) => ({ ...p, commission_slab_6_to_10: e.target.value }))
+                    }
+                  />
+                </div>
+                <div className="space-y-1">
+                  <Label className="text-xs">&gt;10 Students (₹)</Label>
+                  <Input
+                    type="number"
+                    min={0}
+                    step="0.01"
+                    value={form.commission_slab_above_10 ?? ""}
+                    onChange={(e) =>
+                      setForm((p) => ({ ...p, commission_slab_above_10: e.target.value }))
+                    }
+                  />
+                </div>
+              </div>
+            </div>
+
+            {/* Priority Bonus Percentages */}
+            <div className="p-3.5 rounded-xl bg-muted/30 border border-border space-y-3">
+              <div>
+                <Label className="text-sm font-semibold">
+                  Priority Bonus Percentages (First Match Wins)
+                </Label>
+                <p className="text-[11px] text-muted-foreground">
+                  Priority order: 1. 12th ≥ 90% → 2. CBSE → 3. English Medium.
+                </p>
+              </div>
+              <div className="grid grid-cols-1 sm:grid-cols-3 gap-3">
+                <div className="space-y-1">
+                  <Label className="text-xs">1. 12th ≥ 90% (%)</Label>
+                  <Input
+                    type="number"
+                    min={0}
+                    max={100}
+                    step="0.01"
+                    value={form.bonus_pct_twelfth_90_plus ?? ""}
+                    onChange={(e) =>
+                      setForm((p) => ({ ...p, bonus_pct_twelfth_90_plus: e.target.value }))
+                    }
+                  />
+                </div>
+                <div className="space-y-1">
+                  <Label className="text-xs">2. CBSE Board (%)</Label>
+                  <Input
+                    type="number"
+                    min={0}
+                    max={100}
+                    step="0.01"
+                    value={form.bonus_pct_cbse ?? ""}
+                    onChange={(e) =>
+                      setForm((p) => ({ ...p, bonus_pct_cbse: e.target.value }))
+                    }
+                  />
+                </div>
+                <div className="space-y-1">
+                  <Label className="text-xs">3. English Medium (%)</Label>
+                  <Input
+                    type="number"
+                    min={0}
+                    max={100}
+                    step="0.01"
+                    value={form.bonus_pct_english_medium ?? ""}
+                    onChange={(e) =>
+                      setForm((p) => ({ ...p, bonus_pct_english_medium: e.target.value }))
+                    }
+                  />
+                </div>
+              </div>
             </div>
 
             <div className="flex items-center justify-between pt-1">
@@ -407,6 +774,16 @@ export default function IncentiveSchoolsTab({
           </DialogFooter>
         </DialogContent>
       </Dialog>
+
+      <SchoolExcelUploadDialog
+        open={excelOpen}
+        onOpenChange={setExcelOpen}
+        defaultSourceId={sourceId}
+        onSuccess={() => {
+          loadSchools();
+          onDataChanged?.();
+        }}
+      />
 
       <ConfirmDialog
         open={!!deleteTarget}

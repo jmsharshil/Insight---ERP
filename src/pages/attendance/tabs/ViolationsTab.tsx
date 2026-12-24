@@ -50,7 +50,7 @@ export default function ViolationsTab({ dropdowns }: { dropdowns?: any }) {
     return true;
   }) || [];
 
-  const [violationType, setViolationType] = useState<"student" | "employee">("student");
+  const [violationType, setViolationType] = useState<"student" | "employee">("employee");
 
   const filteredViolations = useMemo(() => {
     if (!isBranchManager) return violations;
@@ -181,8 +181,8 @@ export default function ViolationsTab({ dropdowns }: { dropdowns?: any }) {
         setF(prev => ({ ...prev, student_id: "", employee_id: "", search: "" }));
       }}>
         <TabsList>
-          <TabsTrigger value="student">Student Violations</TabsTrigger>
           <TabsTrigger value="employee">Employee Violations</TabsTrigger>
+          <TabsTrigger value="student">Student Violations</TabsTrigger>
         </TabsList>
       </Tabs>
 

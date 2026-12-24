@@ -243,7 +243,21 @@ export default function StudentFeesTab({
           {
             key: "total_amount",
             header: "Total Amount",
-            render: (item: StudentFee) => formatCurrency(Number(item.total_amount)),
+            render: (item: StudentFee) => (
+              <div>
+                <div className="font-medium">{formatCurrency(Number(item.total_amount))}</div>
+                {item.total_fees_after_installment && (
+                  <div className="text-[10px] text-primary font-medium">
+                    After Inst.: {formatCurrency(Number(item.total_fees_after_installment))}
+                    {item.original_total_amount && (
+                      <span className="text-muted-foreground block">
+                        Orig.: {formatCurrency(Number(item.original_total_amount))}
+                      </span>
+                    )}
+                  </div>
+                )}
+              </div>
+            ),
           },
           {
             key: "discount",

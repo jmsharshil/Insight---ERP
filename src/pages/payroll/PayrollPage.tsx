@@ -2,7 +2,7 @@ import { useEffect, useState } from "react";
 import { useDispatch, useSelector } from "react-redux";
 import { useSearchParams } from "react-router-dom";
 import { Tabs, TabsList, TabsTrigger, TabsContent } from "@/components/ui/tabs";
-import { Calculator, Wallet, Clock, Settings, FileText, View, Gauge } from "lucide-react";
+import { Calculator, Wallet, Clock, Settings, FileText, View, Gauge, Award } from "lucide-react";
 import { useAuth } from "@/hooks/useAuth";
 import { useToast } from "@/hooks/useToast";
 import { useUI } from "@/hooks/useUI";
@@ -17,6 +17,7 @@ import MyPayrollTab from "./tabs/MyPayrollTab";
 import SalaryPreviewTab from "./tabs/SalaryPreviewTab";
 import ReimbursementsTab from "./tabs/ReimbursementsTab";
 import OdometerReadingsTab from "./tabs/OdometerReadingsTab";
+import UserRetentionIncentivesTab from "./tabs/UserRetentionIncentivesTab";
 import { setSelectedRun } from "@/redux/slices/payrollSlice";
 
 export default function PayrollPage() {
@@ -126,7 +127,7 @@ export default function PayrollPage() {
         </h1>
         <p className="text-sm text-muted-foreground mt-1">
           {isAdmin || isAccount
-            ? "Manage payroll runs, payslips, late policies, extra hours, and travel odometer claims."
+            ? "Manage payroll runs, payslips, late policies, retention & incentives, and travel odometer claims."
             : "View your personal payslips, travel odometer claims, and track your salary history."}
         </p>
       </div>
@@ -162,9 +163,14 @@ export default function PayrollPage() {
 
             {/* Policy Tab - purely admin/manager */}
             {isAdmin && (
-              <TabsTrigger value="policy" className="data-[state=active]:bg-primary/10 data-[state=active]:text-primary rounded-md text-xs font-medium px-4 py-2 flex items-center gap-1.5 transition-all">
-                <Settings className="w-4 h-4" /> Late Policy
-              </TabsTrigger>
+              <>
+                <TabsTrigger value="retention-incentives" className="data-[state=active]:bg-primary/10 data-[state=active]:text-primary rounded-md text-xs font-medium px-4 py-2 flex items-center gap-1.5 transition-all">
+                  <Award className="w-4 h-4" /> Retention & Incentives
+                </TabsTrigger>
+                <TabsTrigger value="policy" className="data-[state=active]:bg-primary/10 data-[state=active]:text-primary rounded-md text-xs font-medium px-4 py-2 flex items-center gap-1.5 transition-all">
+                  <Settings className="w-4 h-4" /> Late Policy
+                </TabsTrigger>
+              </>
             )}
 
             {/* Common Tabs (Admins & Employees) */}
@@ -209,9 +215,14 @@ export default function PayrollPage() {
           )}
 
           {isAdmin && (
-            <TabsContent value="policy" className="outline-none border-none p-0 m-0">
-              <LatePolicyTab branches={branches} />
-            </TabsContent>
+            <>
+              <TabsContent value="retention-incentives" className="outline-none border-none p-0 m-0">
+                <UserRetentionIncentivesTab branches={branches} />
+              </TabsContent>
+              <TabsContent value="policy" className="outline-none border-none p-0 m-0">
+                <LatePolicyTab branches={branches} />
+              </TabsContent>
+            </>
           )}
         </div>
       </Tabs>

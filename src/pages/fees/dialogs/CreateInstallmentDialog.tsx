@@ -1,5 +1,5 @@
 import { useEffect, useMemo, useState } from "react";
-import { Calendar, CheckCircle2, Info, Plus, Sparkles, Trash2 } from "lucide-react";
+import { AlertCircle, Calendar, CheckCircle2, Info } from "lucide-react";
 import {
   Sheet,
   SheetContent,
@@ -22,9 +22,7 @@ import { useToast } from "@/hooks/useToast";
 import { FieldError, errorInputClass } from "@/components/common/FieldError";
 import {
   type FieldErrors,
-  sanitizeDecimal,
   validateRequired,
-  validatePositiveNumber,
   cleanErrors,
   hasErrors,
   firstError,
@@ -46,8 +44,6 @@ const addDaysISO = (baseDateStr: string, days: number): string => {
   dt.setDate(dt.getDate() + days);
   return dt.toISOString().split("T")[0];
 };
-
-type PlanMode = "fee_structure" | "custom";
 
 interface CreateInstallmentDialogProps {
   open: boolean;
@@ -75,10 +71,8 @@ export function CreateInstallmentDialog({
   const toast = useToast();
   const [instStudentId, setInstStudentId] = useState("");
   const [instStudentFeeId, setInstStudentFeeId] = useState("");
-  const [planMode, setPlanMode] = useState<PlanMode>("fee_structure");
+  const [selectedMonths, setSelectedMonths] = useState<string>("");
   const [startDate, setStartDate] = useState(getTodayISO());
-  const [instTotalAmount, setInstTotalAmount] = useState(0);
-  const [instItems, setInstItems] = useState<{ amount: string; due_date: string }[]>([]);
   const [fieldErrors, setFieldErrors] = useState<FieldErrors<string>>({});
 
   const clearError = (key: string) => {
@@ -99,60 +93,86 @@ export function CreateInstallmentDialog({
     );
   }, [feeStructure, selectedStudentFee]);
 
-  const configuredFeeSchedule = useMemo(() => {
-    if (!linkedFeeStructure) return [];
-    const amounts = [
-      linkedFeeStructure.installment_1_amount,
-      linkedFeeStructure.installment_2_amount,
-      linkedFeeStructure.installment_3_amount,
-      linkedFeeStructure.installment_4_amount,
-    ]
-      .map((val) => toNumber(val))
-      .filter((val) => val > 0);
+  const monthOptions = useMemo(() => {
+    if (!linkedFeeStructure || !Array.isArray(linkedFeeStructure.installment_months)) {
+      return [];
+    }
+    return Array.from(
+      new Set(
+        linkedFeeStructure.installment_months
+          .map((m) => Math.trunc(Number(m)))
+          .filter((m) => Number.isFinite(m) && m > 0),
+      ),
+    ).sort((a, b) => a - b);
+  }, [linkedFeeStructure]);
 
-    return amounts.map((amt, idx) => ({
-      index: idx + 1,
-      amount: amt,
-      due_date: addDaysISO(startDate, (idx + 1) * 30),
-    }));
-  }, [linkedFeeStructure, startDate]);
+  const chargePercent = useMemo(() => {
+    const raw = linkedFeeStructure?.installment_charge_percent;
+    if (raw === undefined || raw === null || raw === "") return 1;
+    const val = Number(raw);
+    return Number.isFinite(val) && val >= 0 ? val : 1;
+  }, [linkedFeeStructure]);
 
-  const hasFeeStructureInstallments = configuredFeeSchedule.length > 0;
+  // Base fee B = (original_total_amount || total_amount) - discount
+  const baseFeeAmount = useMemo(() => {
+    if (!selectedStudentFee) return 0;
+    const orig =
+      selectedStudentFee.original_total_amount !== undefined &&
+      selectedStudentFee.original_total_amount !== null &&
+      selectedStudentFee.original_total_amount !== ""
+        ? toNumber(selectedStudentFee.original_total_amount)
+        : toNumber(selectedStudentFee.total_amount);
+    const discount = toNumber(selectedStudentFee.discount);
+    return Math.max(0, orig - discount);
+  }, [selectedStudentFee]);
 
-  const isCseetLevel = useMemo(() => {
-    const selectedStudent = students.find((s) => String(s.id) === String(instStudentId));
-    const levelHint = [
-      linkedFeeStructure?.level_name,
-      linkedFeeStructure?.course_name,
-      (selectedStudentFee as any)?.course_name,
-      selectedStudent?.course,
-    ]
-      .filter(Boolean)
-      .join(" ")
-      .toLowerCase();
-    return levelHint.includes("cseet");
-  }, [students, instStudentId, linkedFeeStructure, selectedStudentFee]);
+  // Token paid already (deducted from installment 1 first, with overflow carryover)
+  const tokenPaidAmount = useMemo(() => {
+    if (!selectedStudentFee) return 0;
+    return Math.max(0, toNumber(selectedStudentFee.amount_paid));
+  }, [selectedStudentFee]);
 
-  const autoApproveThreshold = isCseetLevel ? 2 : 4;
-  const activeItemCount =
-    planMode === "fee_structure" ? configuredFeeSchedule.length : instItems.length;
-  const requiresApproval = activeItemCount > autoApproveThreshold;
+  const previewSchedule = useMemo(() => {
+    const n = parseInt(selectedMonths, 10);
+    if (!selectedStudentFee || !Number.isFinite(n) || n <= 0 || baseFeeAmount <= 0) {
+      return null;
+    }
+    const perInstallment = Math.round((baseFeeAmount / n) * (1 + chargePercent / 100));
+    const totalAfterInstallment = perInstallment * n;
+    let remainingToken = tokenPaidAmount;
 
-  const populateCustomDefaults = (totalDue: number) => {
-    const first = Math.floor(totalDue / 2);
-    const second = Number((totalDue - first).toFixed(2));
-    setInstItems([
-      { amount: String(first), due_date: addDaysISO(startDate, 30) },
-      { amount: String(second), due_date: addDaysISO(startDate, 60) },
-    ]);
-  };
+    const items = Array.from({ length: n }, (_, idx) => {
+      const deducted = Math.min(remainingToken, perInstallment);
+      remainingToken = Math.max(0, remainingToken - deducted);
+      const netAmount = Math.max(0, perInstallment - deducted);
+      return {
+        index: idx + 1,
+        original_amount: perInstallment,
+        token_deducted: deducted,
+        amount: netAmount,
+        due_date: addDaysISO(startDate, (idx + 1) * 30),
+        is_paid: netAmount === 0,
+      };
+    });
+
+    const netRemaining = items.reduce((sum, it) => sum + it.amount, 0);
+    const totalTokenDeducted = items.reduce((sum, it) => sum + it.token_deducted, 0);
+
+    return {
+      months: n,
+      chargePercent,
+      baseFeeAmount,
+      perInstallment,
+      totalAfterInstallment,
+      totalTokenDeducted,
+      netRemaining,
+      items,
+    };
+  }, [selectedStudentFee, selectedMonths, startDate, baseFeeAmount, chargePercent, tokenPaidAmount]);
 
   const handleSelectStudentFee = (val: string) => {
     setInstStudentFeeId(val);
     const sf = studentFees.find((item) => String(item.id) === String(val));
-    const totalDue = sf ? Number(sf.amount_due) : 0;
-    setInstTotalAmount(totalDue);
-
     const matchedFs = sf
       ? feeStructure.find(
           (fs) =>
@@ -160,17 +180,18 @@ export function CreateInstallmentDialog({
             (sf.fee_name && fs.name === sf.fee_name),
         )
       : undefined;
-    const hasDefaults = matchedFs
-      ? [
-          matchedFs.installment_1_amount,
-          matchedFs.installment_2_amount,
-          matchedFs.installment_3_amount,
-          matchedFs.installment_4_amount,
-        ].some((a) => toNumber(a) > 0)
-      : false;
 
-    setPlanMode(hasDefaults ? "fee_structure" : "custom");
-    populateCustomDefaults(totalDue);
+    const opts = Array.isArray(matchedFs?.installment_months)
+      ? Array.from(
+          new Set(
+            matchedFs!.installment_months
+              .map((m) => Math.trunc(Number(m)))
+              .filter((m) => Number.isFinite(m) && m > 0),
+          ),
+        ).sort((a, b) => a - b)
+      : [];
+
+    setSelectedMonths(opts.length > 0 ? String(opts[0]) : "");
     setFieldErrors({});
   };
 
@@ -184,15 +205,12 @@ export function CreateInstallmentDialog({
         handleSelectStudentFee(initialStudentFeeId);
       } else {
         setInstStudentFeeId("");
-        setInstTotalAmount(0);
-        setInstItems([]);
+        setSelectedMonths("");
       }
     } else {
       setInstStudentId("");
       setInstStudentFeeId("");
-      setPlanMode("fee_structure");
-      setInstTotalAmount(0);
-      setInstItems([]);
+      setSelectedMonths("");
     }
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [open, initialStudentId, initialStudentFeeId]);
@@ -203,37 +221,14 @@ export function CreateInstallmentDialog({
       instStudentFeeId: instStudentId
         ? validateRequired(instStudentFeeId, "Student fee record")
         : undefined,
+      startDate: instStudentFeeId ? validateRequired(startDate, "Start date") : undefined,
+      installment_months:
+        instStudentFeeId && monthOptions.length === 0
+          ? "No installment month options are configured on this Fee Structure."
+          : instStudentFeeId && !selectedMonths
+            ? "Please select an installment month option."
+            : undefined,
     };
-
-    if (instStudentFeeId) {
-      if (planMode === "fee_structure") {
-        rawErrors.startDate = validateRequired(startDate, "Start date");
-        if (!hasFeeStructureInstallments) {
-          rawErrors.items_total =
-            "The linked fee structure does not have installment amounts configured. Switch to Custom Schedule.";
-        }
-      } else {
-        if (instItems.length === 0) {
-          rawErrors.items_total = "Please add at least one installment.";
-        } else {
-          instItems.forEach((item, idx) => {
-            rawErrors[`item_amount_${idx}`] = validatePositiveNumber(
-              item.amount,
-              true,
-              `Installment ${idx + 1} amount`,
-            );
-            rawErrors[`item_due_${idx}`] = validateRequired(
-              item.due_date,
-              `Installment ${idx + 1} due date`,
-            );
-          });
-          const sum = instItems.reduce((acc, curr) => acc + toNumber(curr.amount), 0);
-          if (Math.abs(sum - instTotalAmount) >= 0.01) {
-            rawErrors.items_total = `Sum of installments (${formatCurrency(sum)}) must equal amount due (${formatCurrency(instTotalAmount)}).`;
-          }
-        }
-      }
-    }
 
     const errors = cleanErrors(rawErrors);
     if (hasErrors(errors)) {
@@ -243,23 +238,12 @@ export function CreateInstallmentDialog({
     }
 
     setFieldErrors({});
-    const payload =
-      planMode === "fee_structure"
-        ? {
-            student_fee_id: instStudentFeeId,
-            start_date: startDate,
-          }
-        : {
-            student_fee_id: instStudentFeeId,
-            items: instItems.map((it) => ({
-              amount: toNumber(it.amount).toFixed(2),
-              due_date: it.due_date,
-            })),
-          };
-    onSubmit(payload);
+    onSubmit({
+      student_fee_id: instStudentFeeId,
+      installment_months: parseInt(selectedMonths, 10),
+      start_date: startDate,
+    });
   };
-
-  const feeStructureTotal = configuredFeeSchedule.reduce((acc, item) => acc + item.amount, 0);
 
   return (
     <Sheet open={open} onOpenChange={(o) => !o && onClose()}>
@@ -267,29 +251,38 @@ export function CreateInstallmentDialog({
         <SheetHeader>
           <SheetTitle>Create Installment Plan</SheetTitle>
           <SheetDescription>
-            Use the fee structure&apos;s default installment schedule or build a custom schedule.
+            Choose a month option configured on the student&apos;s Fee Structure. Plans always start in Pending Approval for Super Admin review.
           </SheetDescription>
         </SheetHeader>
 
-        <div className="space-y-4 my-2 text-sm">
+        <div className="space-y-4 py-4">
+          {/* Student Selector */}
           <div>
-            <Label className="text-xs font-semibold">Select Student *</Label>
+            <Label>Select Student *</Label>
             <Select
               value={instStudentId}
               onValueChange={(val) => {
                 setInstStudentId(val);
                 setInstStudentFeeId("");
-                setInstItems([]);
+                setSelectedMonths("");
                 setFieldErrors({});
+                const matching = studentFees.filter(
+                  (sf) => String(sf.student) === String(val) && Number(sf.amount_due) > 0,
+                );
+                if (matching.length === 1) {
+                  handleSelectStudentFee(matching[0].id);
+                }
               }}
             >
-              <SelectTrigger className={errorInputClass(Boolean(fieldErrors.instStudentId), "mt-1")}>
-                <SelectValue placeholder="Select a student" />
+              <SelectTrigger
+                className={errorInputClass(Boolean(fieldErrors.instStudentId), "mt-1")}
+              >
+                <SelectValue placeholder="Choose a student..." />
               </SelectTrigger>
-              <SelectContent className="max-h-56 overflow-y-auto">
+              <SelectContent>
                 {students.map((s) => (
                   <SelectItem key={s.id} value={s.id}>
-                    {s.full_name} ({s.admission_number})
+                    {s.full_name} {s.admission_number ? `(${s.admission_number})` : ""}
                   </SelectItem>
                 ))}
               </SelectContent>
@@ -297,290 +290,207 @@ export function CreateInstallmentDialog({
             <FieldError message={fieldErrors.instStudentId} />
           </div>
 
+          {/* Student Fee Selector */}
           {instStudentId && (
             <div>
-              <Label className="text-xs font-semibold">Select Student Fee Record *</Label>
-              <Select value={instStudentFeeId} onValueChange={handleSelectStudentFee}>
-                <SelectTrigger className={errorInputClass(Boolean(fieldErrors.instStudentFeeId), "mt-1")}>
-                  <SelectValue placeholder="Select assigned fee" />
+              <Label>Select Student Fee Record *</Label>
+              <Select
+                value={instStudentFeeId}
+                onValueChange={(val) => {
+                  handleSelectStudentFee(val);
+                  clearError("instStudentFeeId");
+                }}
+              >
+                <SelectTrigger
+                  className={errorInputClass(Boolean(fieldErrors.instStudentFeeId), "mt-1")}
+                >
+                  <SelectValue placeholder="Choose fee record..." />
                 </SelectTrigger>
-                <SelectContent className="max-h-56 overflow-y-auto">
+                <SelectContent>
                   {studentFees
-                    .filter((sf) => sf.student === instStudentId)
+                    .filter((sf) => String(sf.student) === String(instStudentId))
                     .map((sf) => {
-                      const fs = feeStructure.find((x) => x.id === sf.fee_structure);
+                      const fs = feeStructure.find(
+                        (f) => String(f.id) === String(sf.fee_structure),
+                      );
                       return (
                         <SelectItem key={sf.id} value={sf.id}>
-                          {fs?.name || sf.fee_name || "Assigned Fee"} — Due:{" "}
-                          {formatCurrency(Number(sf.amount_due))}
+                          {fs?.name || sf.fee_name || "Fee"} — Due: {formatCurrency(Number(sf.amount_due))}
                         </SelectItem>
                       );
                     })}
+                  {studentFees.filter((sf) => String(sf.student) === String(instStudentId)).length === 0 && (
+                    <div className="p-2 text-xs text-muted-foreground">
+                      No fee records found for this student.
+                    </div>
+                  )}
                 </SelectContent>
               </Select>
               <FieldError message={fieldErrors.instStudentFeeId} />
             </div>
           )}
 
+          {/* Month Option + Start Date */}
           {instStudentFeeId && (
             <div className="space-y-4">
-              {/* Plan Mode Selector */}
-              <div className="grid grid-cols-2 gap-2 p-1 rounded-xl bg-muted/50 border border-border">
-                <button
-                  type="button"
-                  onClick={() => {
-                    setPlanMode("fee_structure");
-                    setFieldErrors({});
-                  }}
-                  className={cn(
-                    "px-3 py-2 rounded-lg text-xs font-semibold transition-all flex items-center justify-center gap-1.5",
-                    planMode === "fee_structure"
-                      ? "bg-background text-foreground shadow-sm border border-border"
-                      : "text-muted-foreground hover:text-foreground",
-                  )}
-                >
-                  <Sparkles className="w-3.5 h-3.5 text-primary" />
-                  Fee Structure Schedule
-                </button>
-                <button
-                  type="button"
-                  onClick={() => {
-                    setPlanMode("custom");
-                    if (instItems.length === 0) populateCustomDefaults(instTotalAmount);
-                    setFieldErrors({});
-                  }}
-                  className={cn(
-                    "px-3 py-2 rounded-lg text-xs font-semibold transition-all flex items-center justify-center gap-1.5",
-                    planMode === "custom"
-                      ? "bg-background text-foreground shadow-sm border border-border"
-                      : "text-muted-foreground hover:text-foreground",
-                  )}
-                >
-                  <Calendar className="w-3.5 h-3.5 text-primary" />
-                  Custom Schedule
-                </button>
-              </div>
-
-              {/* Approval Policy Hint */}
-              {activeItemCount > 0 && (
-                <div
-                  className={cn(
-                    "rounded-xl border px-3 py-2 text-xs flex items-start gap-2",
-                    requiresApproval
-                      ? "bg-amber-500/10 border-amber-500/25 text-amber-700 dark:text-amber-300"
-                      : "bg-emerald-500/10 border-emerald-500/25 text-emerald-700 dark:text-emerald-300",
-                  )}
-                >
-                  {requiresApproval ? (
-                    <Info className="w-4 h-4 shrink-0 mt-0.5" />
-                  ) : (
-                    <CheckCircle2 className="w-4 h-4 shrink-0 mt-0.5" />
-                  )}
-                  <span>
-                    {requiresApproval
-                      ? `${activeItemCount} installments exceeds the auto-approval threshold (${autoApproveThreshold} for ${isCseetLevel ? "CSEET" : "CS Executive / Professional"}). Plan will be created as Pending Approval.`
-                      : `${activeItemCount} installment${activeItemCount === 1 ? "" : "s"} is within the auto-approval threshold (up to ${autoApproveThreshold}). Plan will be Auto-Approved.`}
+              <div className="p-3 bg-muted/40 rounded-lg border border-border grid grid-cols-3 gap-2 text-xs">
+                <div>
+                  <span className="text-muted-foreground block">Base Fee</span>
+                  <span className="font-bold text-foreground">
+                    {formatCurrency(baseFeeAmount)}
                   </span>
                 </div>
-              )}
+                <div>
+                  <span className="text-muted-foreground block">Paid / Token</span>
+                  <span className="font-bold text-emerald-600">
+                    {formatCurrency(tokenPaidAmount)}
+                  </span>
+                </div>
+                <div>
+                  <span className="text-muted-foreground block">Surcharge Rate</span>
+                  <span className="font-bold text-primary">
+                    {chargePercent.toFixed(2)}% / inst.
+                  </span>
+                </div>
+              </div>
 
-              {planMode === "fee_structure" ? (
-                <div className="space-y-3">
+              {monthOptions.length === 0 ? (
+                <div className="rounded-lg border border-amber-500/30 bg-amber-500/10 p-3 flex items-start gap-2 text-xs text-amber-800 dark:text-amber-300">
+                  <AlertCircle className="w-4 h-4 shrink-0 mt-0.5" />
+                  <span>
+                    The linked fee structure (<strong>{linkedFeeStructure?.name || selectedStudentFee?.fee_name || "Fee Structure"}</strong>) does not have <code>installment_months</code> configured yet. Please edit the Fee Structure to add month options (e.g. 2, 4, 6).
+                  </span>
+                </div>
+              ) : (
+                <div className="grid grid-cols-1 sm:grid-cols-2 gap-3">
                   <div>
-                    <Label htmlFor="inst-start-date" className="text-xs font-semibold">
-                      Schedule Start Date *
+                    <Label>Installment Months *</Label>
+                    <Select
+                      value={selectedMonths}
+                      onValueChange={(val) => {
+                        setSelectedMonths(val);
+                        clearError("installment_months");
+                      }}
+                    >
+                      <SelectTrigger
+                        className={errorInputClass(Boolean(fieldErrors.installment_months), "mt-1")}
+                      >
+                        <SelectValue placeholder="Choose months..." />
+                      </SelectTrigger>
+                      <SelectContent>
+                        {monthOptions.map((m) => (
+                          <SelectItem key={m} value={String(m)}>
+                            {m} Months ({m} Installments)
+                          </SelectItem>
+                        ))}
+                      </SelectContent>
+                    </Select>
+                    <FieldError message={fieldErrors.installment_months} />
+                  </div>
+
+                  <div>
+                    <Label className="flex items-center gap-1.5">
+                      <Calendar className="w-3.5 h-3.5 text-muted-foreground" />
+                      Start Date *
                     </Label>
                     <Input
-                      id="inst-start-date"
                       type="date"
                       value={startDate}
                       onChange={(e) => {
                         setStartDate(e.target.value);
                         clearError("startDate");
                       }}
-                      className={errorInputClass(Boolean(fieldErrors.startDate), "h-9 text-xs mt-1")}
+                      className={errorInputClass(Boolean(fieldErrors.startDate), "mt-1")}
                     />
                     <FieldError message={fieldErrors.startDate} />
-                    <p className="text-[11px] text-muted-foreground mt-1">
-                      Installment due dates are scheduled automatically (+30, +60, +90, +120 days from start date).
-                    </p>
+                  </div>
+                </div>
+              )}
+
+              {/* Super Admin Approval Notice */}
+              <div className="rounded-lg border border-amber-500/30 bg-amber-500/10 p-2.5 flex items-start gap-2 text-xs text-amber-800 dark:text-amber-300">
+                <Info className="w-4 h-4 shrink-0 mt-0.5" />
+                <span>
+                  Every installment plan starts as <strong>Pending Approval</strong> and notifies <strong>Super Admin</strong>. Students will only see and pay installments after Super Admin approval.
+                </span>
+              </div>
+
+              {/* Live Calculated Preview */}
+              {previewSchedule && (
+                <div className="space-y-3">
+                  <div className="grid grid-cols-2 sm:grid-cols-4 gap-2 p-3 rounded-lg bg-primary/5 border border-primary/20 text-xs">
+                    <div>
+                      <span className="text-muted-foreground block">Per Installment</span>
+                      <span className="font-bold font-mono text-foreground">
+                        {formatCurrency(previewSchedule.perInstallment)}
+                      </span>
+                    </div>
+                    <div>
+                      <span className="text-muted-foreground block">Total After Inst.</span>
+                      <span className="font-bold font-mono text-primary">
+                        {formatCurrency(previewSchedule.totalAfterInstallment)}
+                      </span>
+                    </div>
+                    <div>
+                      <span className="text-muted-foreground block">Token Deducted</span>
+                      <span className="font-bold font-mono text-emerald-600">
+                        -{formatCurrency(previewSchedule.totalTokenDeducted)}
+                      </span>
+                    </div>
+                    <div>
+                      <span className="text-muted-foreground block">Net Payable</span>
+                      <span className="font-bold font-mono text-foreground">
+                        {formatCurrency(previewSchedule.netRemaining)}
+                      </span>
+                    </div>
                   </div>
 
-                  {hasFeeStructureInstallments ? (
-                    <div className="rounded-xl border border-border overflow-hidden bg-card">
-                      <div className="px-3 py-2 bg-muted/40 border-b border-border flex justify-between items-center text-xs">
-                        <span className="font-semibold text-foreground">
-                          {linkedFeeStructure?.name || "Fee Structure"} Installments
-                        </span>
-                        <span className="font-mono font-semibold text-primary">
-                          Total: {formatCurrency(feeStructureTotal)}
-                        </span>
-                      </div>
-                      <div className="divide-y divide-border text-xs">
-                        {configuredFeeSchedule.map((item) => (
-                          <div
-                            key={item.index}
-                            className="px-3 py-2 flex items-center justify-between"
-                          >
-                            <span className="text-muted-foreground font-medium">
-                              Installment {item.index}
-                            </span>
-                            <div className="flex items-center gap-3">
-                              <span className="text-muted-foreground">
-                                Due: {item.due_date ? formatDate(item.due_date) : "—"}
-                              </span>
-                              <span className="font-mono font-semibold text-foreground">
-                                {formatCurrency(item.amount)}
-                              </span>
+                  <div className="border border-border rounded-xl overflow-hidden bg-card">
+                    <div className="px-3 py-2 bg-muted/40 border-b border-border flex items-center justify-between text-xs">
+                      <span className="font-semibold">
+                        Schedule Preview ({previewSchedule.months} Monthly Installments)
+                      </span>
+                      <span className="text-[11px] text-muted-foreground">
+                        +30 days spacing
+                      </span>
+                    </div>
+                    <div className="divide-y divide-border">
+                      {previewSchedule.items.map((item) => (
+                        <div
+                          key={item.index}
+                          className="px-3 py-2.5 flex items-center justify-between gap-2 text-xs"
+                        >
+                          <div>
+                            <div className="font-semibold text-foreground flex items-center gap-1.5">
+                              <span>Installment {item.index}</span>
+                              {item.is_paid && (
+                                <span className="inline-flex items-center gap-1 px-1.5 py-0.5 rounded-full text-[10px] font-semibold bg-green-500/10 text-green-600 border border-green-500/20">
+                                  <CheckCircle2 className="w-3 h-3" /> Covered by Token
+                                </span>
+                              )}
+                            </div>
+                            <div className="text-muted-foreground">
+                              Due: {item.due_date ? formatDate(item.due_date) : "—"}
+                              {item.token_deducted > 0 && (
+                                <span className="ml-2 text-emerald-600">
+                                  (Gross {formatCurrency(item.original_amount)} − Token{" "}
+                                  {formatCurrency(item.token_deducted)})
+                                </span>
+                              )}
                             </div>
                           </div>
-                        ))}
-                      </div>
-                    </div>
-                  ) : (
-                    <div className="rounded-xl border border-dashed border-amber-400/60 bg-amber-500/5 p-3 text-xs text-amber-700 dark:text-amber-300 space-y-2">
-                      <p>
-                        The linked fee structure does not have <code>installment_1..4_amount</code> configured yet.
-                      </p>
-                      <Button
-                        type="button"
-                        size="sm"
-                        variant="outline"
-                        className="h-7 text-xs"
-                        onClick={() => {
-                          setPlanMode("custom");
-                          populateCustomDefaults(instTotalAmount);
-                        }}
-                      >
-                        Switch to Custom Schedule
-                      </Button>
-                    </div>
-                  )}
-                  <FieldError message={fieldErrors.items_total} />
-                </div>
-              ) : (
-                <div className="space-y-3">
-                  <div className="flex justify-between items-center border-b pb-2">
-                    <span className="text-xs font-semibold text-muted-foreground">
-                      Custom Breakdown (Due: {formatCurrency(instTotalAmount)})
-                    </span>
-                    <Button
-                      type="button"
-                      size="sm"
-                      variant="outline"
-                      className="h-7 px-2 text-xs"
-                      onClick={() => {
-                        setInstItems((prev) => {
-                          const newCount = prev.length + 1;
-                          const baseAmount = Math.floor(instTotalAmount / newCount);
-                          const remainder = Number((instTotalAmount - baseAmount * newCount).toFixed(2));
-                          const newItems = prev.map((item) => ({
-                            ...item,
-                            amount: String(baseAmount),
-                          }));
-                          newItems.push({
-                            amount: String(baseAmount + remainder),
-                            due_date: addDaysISO(startDate, newCount * 30),
-                          });
-                          return newItems;
-                        });
-                        clearError("items_total");
-                      }}
-                    >
-                      <Plus className="w-3 h-3 mr-1" /> Add Installment
-                    </Button>
-                  </div>
-
-                  <div className="space-y-2 overflow-y-auto pr-1">
-                    {instItems.map((item, idx) => (
-                      <div key={idx} className="space-y-1">
-                        <div className="flex gap-2 items-start">
-                          <div className="flex-1">
-                            <Label className="text-[10px] text-muted-foreground">
-                              Installment {idx + 1} Amount (₹) *
-                            </Label>
-                            <Input
-                              type="text"
-                              inputMode="decimal"
-                              placeholder="Amount"
-                              className={errorInputClass(Boolean(fieldErrors[`item_amount_${idx}`]), "h-8 text-xs mt-0.5")}
-                              value={item.amount}
-                              onChange={(e) => {
-                                const newItems = [...instItems];
-                                newItems[idx].amount = sanitizeDecimal(e.target.value);
-                                setInstItems(newItems);
-                                clearError(`item_amount_${idx}`);
-                                clearError("items_total");
-                              }}
-                            />
-                            <FieldError message={fieldErrors[`item_amount_${idx}`]} />
-                          </div>
-                          <div className="flex-1">
-                            <Label className="text-[10px] text-muted-foreground">Due Date *</Label>
-                            <Input
-                              type="date"
-                              className={errorInputClass(Boolean(fieldErrors[`item_due_${idx}`]), "h-8 text-xs mt-0.5")}
-                              value={item.due_date}
-                              onChange={(e) => {
-                                const newItems = [...instItems];
-                                newItems[idx].due_date = e.target.value;
-                                setInstItems(newItems);
-                                clearError(`item_due_${idx}`);
-                              }}
-                            />
-                            <FieldError message={fieldErrors[`item_due_${idx}`]} />
-                          </div>
-                          {instItems.length > 1 && (
-                            <Button
-                              type="button"
-                              size="icon"
-                              variant="ghost"
-                              className="h-8 w-8 text-destructive mt-5"
-                              onClick={() => {
-                                setInstItems((prev) => {
-                                  const newItems = prev.filter((_, i) => i !== idx);
-                                  const newCount = newItems.length;
-                                  if (newCount === 0) return newItems;
-                                  const baseAmount = Math.floor(instTotalAmount / newCount);
-                                  const remainder = Number((instTotalAmount - baseAmount * newCount).toFixed(2));
-                                  return newItems.map((it, i) => ({
-                                    ...it,
-                                    amount: String(
-                                      baseAmount + (i === newCount - 1 ? remainder : 0),
-                                    ),
-                                  }));
-                                });
-                                setFieldErrors({});
-                              }}
-                            >
-                              <Trash2 className="w-4 h-4" />
-                            </Button>
-                          )}
-                        </div>
-                      </div>
-                    ))}
-                  </div>
-
-                  {(() => {
-                    const sum = instItems.reduce((acc, curr) => acc + toNumber(curr.amount), 0);
-                    const isCorrect = Math.abs(sum - instTotalAmount) < 0.01;
-                    return (
-                      <div>
-                        <div className="flex justify-between items-center text-xs mt-2 border-t pt-2">
-                          <span className="text-muted-foreground">Sum of installments:</span>
-                          <span
+                          <div
                             className={cn(
-                              "font-bold",
-                              isCorrect ? "text-green-600" : "text-destructive",
+                              "font-mono font-bold text-sm",
+                              item.is_paid ? "text-emerald-600" : "text-foreground",
                             )}
                           >
-                            {formatCurrency(sum)} / {formatCurrency(instTotalAmount)}
-                          </span>
+                            {formatCurrency(item.amount)}
+                          </div>
                         </div>
-                        <FieldError message={fieldErrors.items_total} />
-                      </div>
-                    );
-                  })()}
+                      ))}
+                    </div>
+                  </div>
                 </div>
               )}
             </div>
@@ -591,7 +501,11 @@ export function CreateInstallmentDialog({
           <Button variant="outline" onClick={onClose}>
             Cancel
           </Button>
-          <Button disabled={loading} onClick={handleSubmit}>
+          <Button
+            onClick={handleSubmit}
+            disabled={loading || (Boolean(instStudentFeeId) && monthOptions.length === 0)}
+            className="bg-primary hover:bg-primary-dark text-primary-foreground"
+          >
             {loading ? "Creating..." : "Create Plan"}
           </Button>
         </SheetFooter>

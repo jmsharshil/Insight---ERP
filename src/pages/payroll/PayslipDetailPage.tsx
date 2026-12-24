@@ -309,6 +309,42 @@ export default function PayslipDetailPage() {
     return /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i.test(val.trim());
   };
 
+  const resolveMonthNumber = (rawMonth: unknown): number | null => {
+    if (rawMonth === null || rawMonth === undefined || rawMonth === "") return null;
+    const asNum = Number(rawMonth);
+    if (!Number.isNaN(asNum) && asNum >= 1 && asNum <= 12) return Math.trunc(asNum);
+    const lower = String(rawMonth).trim().toLowerCase();
+    for (const [numStr, name] of Object.entries(MONTH_NAMES)) {
+      const nLower = name.toLowerCase();
+      if (lower === nLower || lower === nLower.slice(0, 3)) {
+        return Number(numStr);
+      }
+    }
+    return null;
+  };
+
+  const getPayslipMonthDateRange = (fallbackDate?: string): { fromDate: string; toDate: string } | null => {
+    let monthNum = resolveMonthNumber(run?.month) ?? resolveMonthNumber(payslip?.payroll_month);
+    let yearNum = Number(run?.year || payslip?.payroll_year || 0);
+
+    if ((!monthNum || !yearNum) && fallbackDate) {
+      const d = new Date(fallbackDate);
+      if (!Number.isNaN(d.getTime())) {
+        monthNum = monthNum || d.getMonth() + 1;
+        yearNum = yearNum || d.getFullYear();
+      }
+    }
+
+    if (!monthNum || !yearNum || Number.isNaN(yearNum)) return null;
+
+    const pad = (n: number) => String(n).padStart(2, "0");
+    const lastDay = new Date(yearNum, monthNum, 0).getDate();
+    return {
+      fromDate: `${yearNum}-${pad(monthNum)}-01`,
+      toDate: `${yearNum}-${pad(monthNum)}-${pad(lastDay)}`,
+    };
+  };
+
   const handleNavigateToOdometer = (note?: any) => {
     const q = new URLSearchParams();
     q.set("tab", "odometer");
@@ -336,6 +372,12 @@ export default function PayslipDetailPage() {
     if (note?.date) {
       q.set("from_date", note.date);
       q.set("to_date", note.date);
+    } else {
+      const range = getPayslipMonthDateRange();
+      if (range) {
+        q.set("from_date", range.fromDate);
+        q.set("to_date", range.toDate);
+      }
     }
     navigate(`/payroll?${q.toString()}`);
   };
@@ -380,6 +422,12 @@ export default function PayslipDetailPage() {
     if (reimb?.date) {
       q.set("from_date", reimb.date);
       q.set("to_date", reimb.date);
+    } else {
+      const range = getPayslipMonthDateRange();
+      if (range) {
+        q.set("from_date", range.fromDate);
+        q.set("to_date", range.toDate);
+      }
     }
     navigate(`/payroll?${q.toString()}`);
   };

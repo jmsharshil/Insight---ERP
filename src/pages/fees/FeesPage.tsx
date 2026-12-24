@@ -240,6 +240,7 @@ export default function FeesPage() {
   const role = user?.role;
 
   const isStudentLike = role === "student" || role === "parent" || role === "parents";
+  const isSuperAdmin = role === "super_admin";
   const isAccountant = role === "accountant";
   const isBM = role === "branch_manager";
   const isAdmin = ["super_admin", "branch_manager"].includes(role as string);
@@ -1202,7 +1203,14 @@ export default function FeesPage() {
   }, [myFeeRoot]);
 
   const myInstallments = useMemo(() => {
-    return myApiInstallments.length > 0 ? myApiInstallments : (myFeeRoot?.installments ?? []);
+    const raw =
+      Array.isArray(myFeeRoot?.installments) && myFeeRoot.installments.length > 0
+        ? myFeeRoot.installments
+        : myApiInstallments;
+    return (raw || []).filter((plan: any) => {
+      const st = String(plan?.status || "").toLowerCase();
+      return st === "approved" || st === "completed";
+    });
   }, [myApiInstallments, myFeeRoot]);
 
   const myRefunds = useMemo(() => {
@@ -1267,7 +1275,7 @@ export default function FeesPage() {
   }, [isStudentLike, myFeesFetched, fetchMyInstallments]);
 
   const myInstallmentsEnabled = useMemo(() => {
-    return myInstallments.length > 0 || (myFeeRoot?.installments_enabled ?? false);
+    return Boolean(myFeeRoot?.installments_enabled) && myInstallments.length > 0;
   }, [myInstallments.length, myFeeRoot]);
 
   function handleRecordPayment(payload: any) {
@@ -1640,6 +1648,7 @@ export default function FeesPage() {
             handleApproveRejectInstallment={handleApproveRejectInstallment}
             setRejectInstallment={setRejectInstallment}
             setViewingInstallment={setViewingInstallment}
+            isSuperAdmin={isSuperAdmin}
             isAccountant={isAccountant}
             isAdmin={isAdmin}
           />
@@ -2282,7 +2291,7 @@ function StudentFeesView({
       )}
 
       {/* Installment Plans */}
-      {(installmentsEnabled || (installments && installments.length > 0)) &&
+      {installmentsEnabled &&
         installments &&
         installments.length > 0 && (
         <div className="mb-4">
@@ -2300,9 +2309,31 @@ function StudentFeesView({
                 className="rounded-xl bg-card border border-border p-4"
               >
                 <div className="flex justify-between items-start mb-2">
-                  <h4 className="font-heading font-semibold text-sm">
-                    {inst.student_name || "Installment Plan"}
-                  </h4>
+                  <div>
+                    <h4 className="font-heading font-semibold text-sm">
+                      {inst.installment_months
+                        ? `${inst.installment_months}-Month Installment Plan`
+                        : inst.student_name || "Installment Plan"}
+                    </h4>
+                    {(inst.total_amount_after_installment || inst.per_installment_amount) && (
+                      <p className="text-[11px] text-muted-foreground mt-0.5">
+                        {inst.per_installment_amount
+                          ? `${formatCurrency(Number(inst.per_installment_amount))} / inst.`
+                          : ""}
+                        {inst.charge_percentage
+                          ? ` (+${Number(inst.charge_percentage).toFixed(2)}%)`
+                          : ""}
+                        {inst.total_amount_after_installment
+                          ? ` · Total ${formatCurrency(Number(inst.total_amount_after_installment))}`
+                          : ""}
+                      </p>
+                    )}
+                    {Number(inst.token_deducted || 0) > 0 && (
+                      <p className="text-[11px] text-emerald-600 font-medium">
+                        Token Deducted: -{formatCurrency(Number(inst.token_deducted))}
+                      </p>
+                    )}
+                  </div>
                   <span
                     className={cn(
                       "px-2 py-0.5 rounded-full text-xs font-semibold border capitalize",
@@ -2329,6 +2360,12 @@ function StudentFeesView({
                             <span className="text-xs text-muted-foreground ml-2">
                               Due: {item.due_date ? formatDate(item.due_date) : "—"}
                             </span>
+                            {Number(item.token_deducted || 0) > 0 && (
+                              <span className="block text-[10px] text-emerald-600">
+                                Gross {formatCurrency(Number(item.original_amount ?? item.amount))} − Token{" "}
+                                {formatCurrency(Number(item.token_deducted))}
+                              </span>
+                            )}
                           </div>
                           <div className="flex items-center gap-2">
                             <span className="font-medium">{formatCurrency(Number(item.amount))}</span>

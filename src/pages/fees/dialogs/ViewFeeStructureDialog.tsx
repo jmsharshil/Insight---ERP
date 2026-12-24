@@ -165,22 +165,27 @@ export function ViewFeeStructureDialog({
                       </span>
                     </div>
                   )}
-                {[1, 2, 3, 4].map((num) => {
-                  const val = (structure as any)[`installment_${num}_amount`];
-                  if (val === null || val === undefined || val === "") return null;
-                  const ord = num === 1 ? "1st" : num === 2 ? "2nd" : num === 3 ? "3rd" : "4th";
-                  return (
-                    <div
-                      key={num}
-                      className="flex justify-between items-center pb-1.5 border-b border-border/50"
-                    >
-                      <span className="text-muted-foreground font-medium">
-                        {ord} Installment Amount
-                      </span>
-                      <span className="font-semibold">{formatCurrency(Number(val))}</span>
-                    </div>
-                  );
-                })}
+                {Array.isArray(structure.installment_months) &&
+                  structure.installment_months.length > 0 && (
+                    <>
+                      <div className="flex justify-between items-center pb-1.5 border-b border-border/50">
+                        <span className="text-muted-foreground font-medium">
+                          Installment Months
+                        </span>
+                        <span className="font-semibold">
+                          {structure.installment_months.join(", ")} Months
+                        </span>
+                      </div>
+                      <div className="flex justify-between items-center pb-1.5 border-b border-border/50">
+                        <span className="text-muted-foreground font-medium">
+                          Installment Charge (%)
+                        </span>
+                        <span className="font-semibold">
+                          {Number(structure.installment_charge_percent ?? 1).toFixed(2)}% per installment
+                        </span>
+                      </div>
+                    </>
+                  )}
               </>
             );
           })()}

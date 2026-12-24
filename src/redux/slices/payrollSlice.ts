@@ -111,6 +111,63 @@ export interface ExtraHour {
   created_at: string;
 }
 
+export interface RetentionMonthlyBreakdown {
+  month: number;
+  year: number;
+  month_label: string;
+  retention_percentage: string | number;
+  retention_amount: string | number;
+  retention_refund_amount: string | number;
+  is_disbursed: boolean;
+}
+
+export interface RetentionSummary {
+  total_retention_deducted: string | number;
+  total_retention_refunded: string | number;
+  balance_retention_amount: string | number;
+  monthly_breakdown: RetentionMonthlyBreakdown[];
+}
+
+export interface IncentiveSummaryEntry {
+  id: string;
+  earned_date: string;
+  student_name: string;
+  admission_number: string;
+  source_name: string;
+  role_type: string;
+  role_display: string;
+  percentage: string | number;
+  amount: string | number;
+  status: string;
+  payout_month: number | null;
+  payout_year: number | null;
+  is_paid: boolean;
+}
+
+export interface IncentiveMonthlyBreakdown {
+  month: number;
+  year: number;
+  month_label: string;
+  incentive_amount: string | number;
+  pending_approval_amount: string | number;
+  approved_amount: string | number;
+  payable_amount: string | number;
+  paid_amount: string | number;
+  entries_count: number;
+  entries: IncentiveSummaryEntry[];
+}
+
+export interface IncentiveSummary {
+  total_incentive_amount: string | number;
+  pending_approval_amount: string | number;
+  approved_amount: string | number;
+  payable_amount: string | number;
+  paid_amount: string | number;
+  unpaid_amount: string | number;
+  total_entries: number;
+  monthly_breakdown: IncentiveMonthlyBreakdown[];
+}
+
 export interface MyPayrollData {
   employee: {
     id: string;
@@ -127,7 +184,19 @@ export interface MyPayrollData {
     total_payslips: number;
     total_net_earned: string | number;
     total_disbursed: string | number;
+    total_retention_deducted?: string | number;
+    total_retention_refunded?: string | number;
+    total_retention_balance?: string | number;
+    total_incentive_earned?: string | number;
+    total_incentive_pending_approval?: string | number;
+    total_incentive_approved?: string | number;
+    total_incentive_payable?: string | number;
+    total_incentive_paid?: string | number;
+    total_incentive_unpaid?: string | number;
   };
+
+  retention_summary?: RetentionSummary;
+  incentive_summary?: IncentiveSummary;
 
   payslips: PaySlip[];
 }

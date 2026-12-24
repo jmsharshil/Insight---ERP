@@ -59,7 +59,15 @@ export function ViewInstallmentPlanDialog({
   if (!installment) return null;
 
   const items = installment.items || [];
-  const totalAmount = items.reduce((acc: number, curr: any) => acc + Number(curr.amount || 0), 0);
+  const totalAmount =
+    installment.total_amount_after_installment !== undefined &&
+    installment.total_amount_after_installment !== null
+      ? Number(installment.total_amount_after_installment)
+      : items.reduce((acc: number, curr: any) => acc + Number(curr.amount || 0), 0);
+  const netRemainingAmount = items.reduce(
+    (acc: number, curr: any) => acc + (curr.is_paid ? 0 : Number(curr.amount || 0)),
+    0,
+  );
   const studentFeeId = String(installment.student_fee?.id || installment.student_fee || "");
   const planStatus = String(installment.status || "").toLowerCase();
   const isApproved = planStatus === "approved";
@@ -120,7 +128,7 @@ export function ViewInstallmentPlanDialog({
             <div className="bg-amber-500/10 border border-amber-500/25 text-amber-700 dark:text-amber-300 rounded-xl p-3 flex items-start gap-2 text-xs">
               <AlertCircle className="w-4 h-4 shrink-0 mt-0.5" />
               <span>
-                This plan is currently <strong>Pending Approval</strong>. Payments linked to this plan cannot be verified or collected until the plan is approved.
+                This plan is currently <strong>Pending Super Admin Approval</strong>. Payments linked to this plan cannot be verified or collected until Super Admin approves it.
               </span>
             </div>
           )}
@@ -152,7 +160,9 @@ export function ViewInstallmentPlanDialog({
               </span>
             </div>
             <div className="mt-2">
-              <span className="text-xs text-muted-foreground block">Total Plan Amount</span>
+              <span className="text-xs text-muted-foreground block">
+                Total After Installment
+              </span>
               <span className="text-base font-bold text-primary">
                 {formatCurrency(totalAmount)}
               </span>
@@ -161,6 +171,45 @@ export function ViewInstallmentPlanDialog({
               <span className="text-xs text-muted-foreground block">Created At</span>
               <span className="font-medium text-foreground">
                 {installment.created_at ? formatDate(installment.created_at) : "—"}
+              </span>
+            </div>
+            {installment.installment_months && (
+              <div className="mt-1">
+                <span className="text-xs text-muted-foreground block">Plan Option</span>
+                <span className="font-semibold text-foreground">
+                  {installment.installment_months} Months (+{Number(installment.charge_percentage ?? 1).toFixed(2)}% / inst.)
+                </span>
+              </div>
+            )}
+            {installment.per_installment_amount !== undefined &&
+              installment.per_installment_amount !== null && (
+                <div className="mt-1">
+                  <span className="text-xs text-muted-foreground block">Per Installment (Gross)</span>
+                  <span className="font-semibold font-mono text-foreground">
+                    {formatCurrency(Number(installment.per_installment_amount))}
+                  </span>
+                </div>
+              )}
+            {installment.base_amount !== undefined && installment.base_amount !== null && (
+              <div className="mt-1">
+                <span className="text-xs text-muted-foreground block">Base Fee Amount</span>
+                <span className="font-semibold font-mono text-foreground">
+                  {formatCurrency(Number(installment.base_amount))}
+                </span>
+              </div>
+            )}
+            {Number(installment.token_deducted || 0) > 0 && (
+              <div className="mt-1">
+                <span className="text-xs text-muted-foreground block">Token Deducted</span>
+                <span className="font-semibold font-mono text-emerald-600">
+                  -{formatCurrency(Number(installment.token_deducted))}
+                </span>
+              </div>
+            )}
+            <div className="mt-1 col-span-2 pt-2 border-t border-border/60 flex items-center justify-between text-xs">
+              <span className="text-muted-foreground">Remaining Unpaid Balance</span>
+              <span className="font-bold font-mono text-foreground">
+                {formatCurrency(netRemainingAmount)}
               </span>
             </div>
           </div>
@@ -189,7 +238,13 @@ export function ViewInstallmentPlanDialog({
                           Installment {idx + 1}
                         </td>
                         <td className="p-3 font-semibold text-foreground align-top">
-                          {formatCurrency(Number(item.amount))}
+                          <div>{formatCurrency(Number(item.amount))}</div>
+                          {Number(item.token_deducted || 0) > 0 && (
+                            <div className="text-[10px] font-normal text-emerald-600">
+                              Gross {formatCurrency(Number(item.original_amount ?? item.amount))} − Token{" "}
+                              {formatCurrency(Number(item.token_deducted))}
+                            </div>
+                          )}
                         </td>
                         <td className="p-3 text-muted-foreground align-top">
                           {formatDate(item.due_date)}

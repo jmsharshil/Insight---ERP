@@ -2,6 +2,8 @@ import { axiosRequest } from "@/service/axiosRequest";
 import { API } from "@/service/api";
 import type {
   ExcelUploadResult,
+  IncentiveBreakdown,
+  IncentiveBreakdownPayload,
   IncentiveDashboardData,
   IncentiveEntry,
   IncentiveSchool,
@@ -12,7 +14,10 @@ import type {
   PaginatedResponse,
   PublicIncentiveSchool,
   PublicIncentiveSourcesResponse,
+  SchoolExcelUploadResult,
   SchoolPayoutsData,
+  UserRetentionIncentiveDetail,
+  UserRetentionIncentivesListResponse,
 } from "@/types/incentives";
 
 const BASE_URL = import.meta.env.VITE_APP_BASE_URL || "";
@@ -80,7 +85,12 @@ export const incentiveService = {
       { auth: false, unwrapData: false }
     ),
 
-  getPublicSchools: (params?: { branch_id?: string; organization_id?: string; search?: string }) =>
+  getPublicSchools: (params?: {
+    source_id?: string;
+    branch_id?: string;
+    organization_id?: string;
+    search?: string;
+  }) =>
     requestIncentives<PublicIncentiveSchool[]>(
       "GET",
       `${API.INCENTIVES.PUBLIC_SCHOOLS}${buildQuery(params)}`,
@@ -113,6 +123,70 @@ export const incentiveService = {
       API.INCENTIVES.SCHOOL_DETAIL(id),
       { unwrapData: false }
     ),
+
+  downloadSchoolExcelTemplate: async (): Promise<Blob> => {
+    const res = await axiosRequest({
+      baseURL: BASE_URL,
+      method: "GET",
+      url: API.INCENTIVES.SCHOOLS_EXCEL_TEMPLATE,
+      headers: getAuthHeaders(),
+      responseType: "blob",
+      timeout: 60000,
+    });
+    return res.data as Blob;
+  },
+
+  uploadSchoolsExcel: (formData: FormData) =>
+    requestIncentives<{ success: boolean; message: string; data: SchoolExcelUploadResult }>(
+      "POST",
+      API.INCENTIVES.SCHOOLS_EXCEL_UPLOAD,
+      { data: formData, isMultipart: true, unwrapData: false }
+    ),
+
+  /* ── Yearly Incentive Breakdowns (Global Rules) ── */
+  listBreakdowns: (params?: {
+    year?: number | string;
+    is_active?: boolean;
+    branch_id?: string;
+    page?: number;
+    page_size?: number;
+  }) =>
+    requestIncentives<PaginatedResponse<IncentiveBreakdown>>(
+      "GET",
+      `${API.INCENTIVES.BREAKDOWNS}${buildQuery(params)}`,
+      { unwrapData: false }
+    ),
+
+  createBreakdown: (payload: IncentiveBreakdownPayload) =>
+    requestIncentives<{
+      success: boolean;
+      message: string;
+      applied_sources_count?: number;
+      data: IncentiveBreakdown;
+    }>("POST", API.INCENTIVES.BREAKDOWNS, { data: payload, unwrapData: false }),
+
+  updateBreakdown: (id: string, payload: Partial<IncentiveBreakdownPayload>) =>
+    requestIncentives<{
+      success: boolean;
+      message: string;
+      applied_sources_count?: number;
+      data: IncentiveBreakdown;
+    }>("PATCH", API.INCENTIVES.BREAKDOWN_DETAIL(id), { data: payload, unwrapData: false }),
+
+  deleteBreakdown: (id: string) =>
+    requestIncentives<{ success: boolean; message?: string }>(
+      "DELETE",
+      API.INCENTIVES.BREAKDOWN_DETAIL(id),
+      { unwrapData: false }
+    ),
+
+  applyBreakdown: (id: string) =>
+    requestIncentives<{
+      success: boolean;
+      message: string;
+      applied_sources_count?: number;
+      data?: IncentiveBreakdown;
+    }>("POST", API.INCENTIVES.BREAKDOWN_APPLY(id), { data: {}, unwrapData: false }),
 
   /* ── Incentive Sources & Rules CRUD ── */
   listSources: (params?: {
@@ -271,5 +345,23 @@ export const incentiveService = {
     requestIncentives<MyIncentivesData>(
       "GET",
       `${API.INCENTIVES.MY_INCENTIVES}${buildQuery(params)}`
+    ),
+
+  /* ── Admin: User-Wise Retention & Incentives ── */
+  getUserRetentionIncentives: (params?: {
+    branch_id?: string;
+    role?: string;
+    search?: string;
+  }) =>
+    requestIncentives<UserRetentionIncentivesListResponse>(
+      "GET",
+      `${API.INCENTIVES.USER_RETENTION_INCENTIVES}${buildQuery(params)}`,
+      { unwrapData: false }
+    ),
+
+  getUserRetentionIncentiveDetail: (userId: string) =>
+    requestIncentives<UserRetentionIncentiveDetail>(
+      "GET",
+      API.INCENTIVES.USER_RETENTION_INCENTIVE_DETAIL(userId)
     ),
 };

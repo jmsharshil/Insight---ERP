@@ -210,23 +210,31 @@ export default function StructuresTab({
                         </div>
                       )}
                     {(() => {
-                      const activeInstallments = [1, 2, 3, 4].filter((num) => {
-                        const val = (fs as any)[`installment_${num}_amount`];
-                        return val !== null && val !== undefined && val !== "";
-                      });
-                      if (activeInstallments.length === 0) return null;
+                      const months = Array.isArray(fs.installment_months)
+                        ? fs.installment_months
+                        : [];
+                      const chargePct = fs.installment_charge_percent ?? "1.00";
+                      if (months.length === 0) return null;
                       return (
-                        <div className="grid grid-cols-2 gap-2 text-xs bg-muted/40 p-2 rounded-lg border border-border/50">
-                          {activeInstallments.map((num) => (
-                            <div key={num}>
-                              <span className="text-muted-foreground block text-[10px]">
-                                Installment {num}
+                        <div className="text-xs bg-muted/40 p-2 rounded-lg border border-border/50 space-y-1">
+                          <div className="flex justify-between items-center">
+                            <span className="text-muted-foreground text-[10px] uppercase font-medium">
+                              Installment Options
+                            </span>
+                            <span className="text-[10px] text-primary font-semibold">
+                              +{Number(chargePct).toFixed(2)}% / inst.
+                            </span>
+                          </div>
+                          <div className="flex flex-wrap gap-1">
+                            {months.map((m) => (
+                              <span
+                                key={m}
+                                className="px-1.5 py-0.5 rounded bg-background border border-border text-[11px] font-semibold"
+                              >
+                                {m} Months
                               </span>
-                              <span className="font-semibold text-card-foreground">
-                                {formatCurrency(Number((fs as any)[`installment_${num}_amount`]))}
-                              </span>
-                            </div>
-                          ))}
+                            ))}
+                          </div>
                         </div>
                       );
                     })()}

@@ -21,6 +21,8 @@ export interface FeesStructure {
   institute_fees_module_5?: string | number;
   token_amount?: string | number;
   after_24_hours_till_15_days_amount?: string | number | null;
+  installment_months?: number[] | null;
+  installment_charge_percent?: string | number | null;
   installment_1_amount?: string | number | null;
   installment_2_amount?: string | number | null;
   installment_3_amount?: string | number | null;
@@ -47,6 +49,8 @@ export interface StudentFee {
   fee_structure: string;
   fee_name?: string;
   total_amount: string | number;
+  original_total_amount?: string | number | null;
+  total_fees_after_installment?: string | number | null;
   discount: string | number;
   discount_reason?: string;
   amount_paid: string | number;
