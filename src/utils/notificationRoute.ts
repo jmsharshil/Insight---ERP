@@ -82,7 +82,8 @@ function normalizeExplicitPath(path: string): string {
     return "/payroll?tab=odometer";
   }
 
-  if (trimmed === "/attendance/violations") {
+  const cleanPath = trimmed.replace(/\/+$/, "");
+  if (cleanPath === "/attendance/violations" || cleanPath === "/attendance/employee/violations") {
     return "/attendance?tab=violations";
   }
 

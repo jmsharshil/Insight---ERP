@@ -326,9 +326,19 @@ export default function NotificationsPage() {
                       <motion.div key={n.id}
                         initial={{ opacity: 0, y: 10 }} animate={{ opacity: 1, y: 0 }} exit={{ opacity: 0, scale: 0.95 }}
                         transition={{ delay: i * 0.02, duration: 0.2 }}
-                        className={`w-full text-left rounded-lg border bg-card p-4 flex items-start gap-4 relative overflow-hidden group
+                        role={n.actionUrl ? "button" : undefined}
+                        tabIndex={n.actionUrl ? 0 : undefined}
+                        onClick={() => n.actionUrl && navigate(n.actionUrl)}
+                        onKeyDown={(e) => {
+                          if (n.actionUrl && (e.key === "Enter" || e.key === " ")) {
+                            e.preventDefault();
+                            navigate(n.actionUrl);
+                          }
+                        }}
+                        className={`w-full text-left rounded-lg border bg-card p-4 flex items-start gap-4 relative overflow-hidden group transition-colors
                           ${!n.isRead ? "border-l-4 border-l-primary bg-primary/5 shadow-sm" : "border-border shadow-sm"}
-                          ${n.priority === "high" ? "border-l-4 border-l-warning bg-warning/5" : ""}`}>
+                          ${n.priority === "high" ? "border-l-4 border-l-warning bg-warning/5" : ""}
+                          ${n.actionUrl ? "cursor-pointer hover:bg-muted/40" : ""}`}>
                         
                         <div className={`flex-shrink-0 rounded-full p-2.5 mt-0.5
                           ${n.priority === "high" ? "bg-warning/15 text-warning" : !n.isRead ? "bg-primary/15 text-primary" : "bg-muted text-muted-foreground"}`}>
@@ -349,19 +359,8 @@ export default function NotificationsPage() {
                           </div>
                           <p className={`text-sm leading-relaxed whitespace-pre-wrap ${!n.isRead ? "text-muted-foreground" : "text-muted-foreground/80"}`}>{n.body}</p>
                           
-                          {(n.actionUrl || n.priority === "high" || n.actionRequired) && (
+                          {(n.actionRequired || (n.actionStatus && n.actionStatus !== "none") || n.priority === "high") && (
                             <div className="flex items-center gap-2 mt-3 flex-wrap">
-                              {n.actionUrl && (
-                                <button
-                                  type="button"
-                                  onClick={() => navigate(n.actionUrl!)}
-                                  className="inline-flex items-center"
-                                >
-                                  <Badge variant="secondary" className="text-[10px] px-2 py-0.5 hover:bg-primary hover:text-primary-foreground transition-colors cursor-pointer">
-                                    View Details
-                                  </Badge>
-                                </button>
-                              )}
                               {n.actionRequired && (
                                 <Badge variant="outline" className="text-[10px] px-2 py-0.5 border-amber-500/40 bg-amber-500/10 text-amber-700 gap-1">
                                   <AlertCircle className="w-3 h-3" />

@@ -1,6 +1,6 @@
 import { useEffect, useState } from "react";
 import { useDispatch } from "react-redux";
-import { useLocation } from "react-router-dom";
+import { useLocation, useSearchParams } from "react-router-dom";
 import { batchAction, dropdownActions } from "@/redux/actions";
 import { Tabs, TabsList, TabsTrigger, TabsContent } from "@/components/ui/tabs";
 import PageHeader from "@/components/layout/PageHeader";
@@ -29,6 +29,7 @@ export default function AttendancePage() {
   const { user } = useAuth();
   const toast = useToast();
   const location = useLocation();
+  const [searchParams, setSearchParams] = useSearchParams();
  
   const [scanLoading, setScanLoading] = useState<"check_in" | "check_out" | null>(null);
   const [dropdowns, setDropdowns] = useState<any>({
@@ -130,16 +131,25 @@ export default function AttendancePage() {
   const isAdmin = user && ["super_admin", "admin", "branch_manager"].includes(user.role);
   const isEmployeeHistoryRole = user && !["super_admin", "student", "parents", "paper_checker"].includes(user.role);
   const defaultTab = isParentOrStudent ? "students" : hideMainTabs ? "my_history" : "dashboard";
- 
-  const [activeTab, setActiveTab] = useState<string>(location.state?.tab || defaultTab);
+  const urlTab = searchParams.get("tab");
+
+  const [activeTab, setActiveTab] = useState<string>(urlTab || location.state?.tab || defaultTab);
   const [staffSubTab, setStaffSubTab] = useState<string>("attendance");
- 
 
   useEffect(() => {
-    if (!location.state?.tab) {
+    if (urlTab) {
+      setActiveTab(urlTab);
+    } else if (location.state?.tab) {
+      setActiveTab(location.state.tab);
+    } else {
       setActiveTab(defaultTab);
     }
-  }, [defaultTab, location.state?.tab]);
+  }, [urlTab, defaultTab, location.state?.tab]);
+
+  const handleTabChange = (val: string) => {
+    setActiveTab(val);
+    setSearchParams({ tab: val }, { replace: true });
+  };
  
   const handleScan = (type: "check_in" | "check_out") => {
     setScanLoading(type);
@@ -189,7 +199,7 @@ export default function AttendancePage() {
         )} */}
       </div>
  
-      <Tabs value={activeTab} onValueChange={setActiveTab} className="mt-2">
+      <Tabs value={activeTab} onValueChange={handleTabChange} className="mt-2">
         <TabsList className="">
           {!isParentOrStudent && !hideMainTabs && <TabsTrigger value="dashboard">Dashboard</TabsTrigger>}
           {isEmployeeHistoryRole && <TabsTrigger value="my_history">My Attendance</TabsTrigger>}

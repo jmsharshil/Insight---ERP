@@ -213,18 +213,11 @@ export function NotificationPopup() {
                   <p className="text-xs text-muted-foreground mt-1 leading-relaxed whitespace-normal break-words">
                     {notif.body}
                   </p>
-                  {(notif.data?.is_targeted || resolvedRoute) && (
+                  {notif.data?.is_targeted && (
                     <div className="flex items-center gap-2 mt-2">
-                      {resolvedRoute && (
-                        <Badge variant="secondary" className="text-[10px] px-2 py-0.5">
-                          View Details
-                        </Badge>
-                      )}
-                      {notif.data?.is_targeted && (
-                        <Badge variant="outline" className="text-[9px] uppercase tracking-wider bg-amber-50 text-amber-700 border-amber-200 dark:bg-amber-950 dark:text-amber-300 dark:border-amber-800 px-1.5 py-0">
-                          Targeted
-                        </Badge>
-                      )}
+                      <Badge variant="outline" className="text-[9px] uppercase tracking-wider bg-amber-50 text-amber-700 border-amber-200 dark:bg-amber-950 dark:text-amber-300 dark:border-amber-800 px-1.5 py-0">
+                        Targeted
+                      </Badge>
                     </div>
                   )}
                 </div>
