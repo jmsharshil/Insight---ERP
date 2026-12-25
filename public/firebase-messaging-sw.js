@@ -64,7 +64,10 @@ function resolveSwRoute(rawRoute) {
         : "/inventory?tab=allocations";
     }
     if (trimmed.startsWith("/sales/odometer-readings/")) return "/payroll?tab=odometer";
-    if (trimmed === "/attendance/violations") return "/attendance?tab=violations";
+    const cleanPath = trimmed.replace(/\/+$/, "");
+    if (cleanPath === "/attendance/violations" || cleanPath === "/attendance/employee/violations") {
+      return "/attendance?tab=violations";
+    }
     return trimmed;
   }
 
