@@ -8,6 +8,7 @@ import { notificationActions } from "@/redux/actions";
 import { setNotifications, setNotificationsLoading, markAllAsRead, AppNotification } from "@/redux/slices/notificationsSlice";
 import PageHeader from "@/components/layout/PageHeader";
 import EmptyState from "@/components/common/EmptyState";
+import BrowserNotificationSettings from "@/components/common/BrowserNotificationSettings";
 import { NotificationsSkeleton } from "@/components/common/Skeletons";
 import { Button } from "@/components/ui/button";
 import { Badge } from "@/components/ui/badge";
@@ -155,6 +156,14 @@ export default function NotificationsPage() {
     fetchNotifications(page, effectiveTypeTab, effectiveTab);
   }, [fetchNotifications, page, effectiveTypeTab, effectiveTab]);
 
+  useEffect(() => {
+    const handleIncomingPush = () => {
+      fetchNotifications(page, effectiveTypeTab, effectiveTab);
+    };
+    window.addEventListener("insight:fcm-received", handleIncomingPush);
+    return () => window.removeEventListener("insight:fcm-received", handleIncomingPush);
+  }, [fetchNotifications, page, effectiveTypeTab, effectiveTab]);
+
   const filtered = useMemo(() => notifications.filter((n) => {
     if (effectiveTab === "action_required") return Boolean(n.actionRequired);
     return effectiveTab === "unread" ? !n.isRead : n.isRead;
@@ -221,6 +230,10 @@ export default function NotificationsPage() {
           ) : undefined
         }
       />
+
+      <div className="mt-4">
+        <BrowserNotificationSettings />
+      </div>
 
       <Tabs
         value={effectiveTab}

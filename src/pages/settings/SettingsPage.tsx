@@ -16,6 +16,7 @@ import { updateUser } from "@/redux/slices/authSlice";
 import { Avatar, AvatarFallback, AvatarImage } from "@/components/ui/avatar";
 import RoleBadge from "@/components/common/RoleBadge";
 import { CardSkeleton } from "@/components/common/Skeletons";
+import BrowserNotificationSettings from "@/components/common/BrowserNotificationSettings";
 import {
   Loader2,
   Shield,
@@ -438,6 +439,7 @@ export default function SettingsPage() {
 
         {/* Right Column: Read-Only System Details & Notification Preferences */}
         <div className="lg:col-span-5 space-y-6">
+          <BrowserNotificationSettings />
           {/* Organization & System Info */}
           {profile && (
             <Card className="shadow-sm border border-border">

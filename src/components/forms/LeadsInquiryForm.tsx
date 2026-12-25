@@ -206,7 +206,7 @@ export default function LeadsInquiryForm() {
     front_desk: "",
     // location: "",
     consent: true,
-    // branch: "",
+    branch: "",
   });
 
   // ── Contact state
@@ -420,6 +420,7 @@ export default function LeadsInquiryForm() {
         twelfth_percentage: validatePercentage(inquiryData.twelfth_percentage, false, "12th Percentage"),
         twelfth_percentile: validatePercentage(inquiryData.twelfth_percentile, false, "12th Percentile"),
         inquiry_date: validateRequired(inquiryData.inquiry_date, "Inquiry Date"),
+        branch: validateRequired(inquiryData.branch, "Branch"),
         incentive_source: validateRequired(inquiryData.incentive_source, "How did you hear about us?"),
         school:
           incentiveMeta.requiresSchool &&
@@ -516,7 +517,7 @@ export default function LeadsInquiryForm() {
         ...(inquiryData.front_desk ? { front_desk: inquiryData.front_desk } : {}),
         // location: inquiryData.location,
         consent: inquiryData.consent,
-        // branch: inquiryData.branch,
+        branch: inquiryData.branch,
       };
     }
 
@@ -1514,9 +1515,32 @@ export default function LeadsInquiryForm() {
                     />
                     <FieldError message={fieldErrors.inquiry_date} />
                   </div>
+                  <div className="space-y-1.5">
+                    <Label className="text-xs sm:text-sm font-medium" style={{ color: T.text }}>
+                      Branch <span style={{ color: T.error }}>*</span>
+                    </Label>
+                    <Select
+                      value={inquiryData.branch}
+                      onValueChange={(val) => handleInquiryChange("branch", val)}
+                      disabled={branchesLoading}
+                    >
+                      <SelectTrigger className={errorInputClass(Boolean(fieldErrors.branch), "h-10 sm:h-11 text-sm bg-white")}>
+                        <SelectValue placeholder={branchesLoading ? "Loading branches..." : "Select Branch"} />
+                      </SelectTrigger>
+                      <SelectContent>
+                        {branches.map((b) => (
+                          <SelectItem key={b.value} value={String(b.value)}>
+                            {b.label}
+                          </SelectItem>
+                        ))}
+                      </SelectContent>
+                    </Select>
+                    <FieldError message={fieldErrors.branch} />
+                  </div>
                 </div>
                 <div className="mt-5 pt-5" style={{ borderTop: `1px solid ${T.border}` }}>
                   <IncentiveAttributionFields
+                    branchId={inquiryData.branch || undefined}
                     incentiveSource={inquiryData.incentive_source}
                     school={inquiryData.school}
                     schoolNameManual={inquiryData.school_name_manual}
