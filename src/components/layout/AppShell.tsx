@@ -3,6 +3,7 @@ import { motion, AnimatePresence } from "framer-motion";
 import Sidebar from "./Sidebar";
 import TopBar from "./TopBar";
 import MobileNav from "./MobileNav";
+import ForegroundNotificationListener from "@/components/common/ForegroundNotificationListener";
 import { Sheet, SheetContent } from "@/components/ui/sheet";
 import { useUI } from "@/hooks/useUI";
 import { useAuth } from "@/hooks/useAuth";
@@ -42,6 +43,7 @@ export default function AppShell() {
 
   return (
     <div className="flex min-h-screen bg-surface">
+      <ForegroundNotificationListener />
       {/* Desktop sidebar */}
       <div className="hidden md:flex sticky top-0 h-screen">
         <Sidebar />

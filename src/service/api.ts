@@ -43,6 +43,8 @@ export const API = {
   AUTH: {
     LOGIN: "/api/auth/login/",
     SET_PASSWORD: "/api/auth/set-password/",
+    FCM_WEB_REGISTER: "/api/auth/fcm-token/web/",
+    FCM_WEB_UNREGISTER: "/api/auth/fcm-token/web/unregister/",
   },
 
   /** User management endpoints */

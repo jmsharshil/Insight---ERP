@@ -1174,11 +1174,11 @@ export default function StudentAdmissionForm() {
       //   : data.branch?.name
       //   ? String(data.branch.name).toUpperCase()
       //   : "",
-      // branch: data.branch
-      //   ? typeof data.branch === "object"
-      //     ? String(data.branch.id || "")
-      //     : String(data.branch)
-      //   : cached?.branch ? String(cached.branch) : prev.branch || "",
+      branch: data.branch
+        ? typeof data.branch === "object"
+          ? String(data.branch.id || "")
+          : String(data.branch)
+        : cached?.branch ? String(cached.branch) : prev.branch || "",
       consent: data.consent !== undefined ? Boolean(data.consent) : true,
     }));
 
@@ -1628,7 +1628,7 @@ export default function StudentAdmissionForm() {
       sales_person: "",
       front_desk: "",
       // location: "",
-      // branch: "",
+      branch: "",
       consent: true,
     });
     setSavedAdmissionId(null);
@@ -1767,7 +1767,7 @@ export default function StudentAdmissionForm() {
     sales_person: "",
     front_desk: "",
     // location: "",
-    // branch: "",
+    branch: "",
     consent: true,
   });
 
@@ -2433,6 +2433,7 @@ interface ModuleOption {
         twelfth_percentage: validatePercentage(formData.twelfth_percentage, false, "12th Percentage"),
         twelfth_percentile: validatePercentage(formData.twelfth_percentile, false, "12th Percentile"),
         inquiry_date: validateRequired(formData.inquiry_date, "Inquiry Date"),
+        branch: validateRequired(formData.branch, "Branch"),
         incentive_source: validateRequired(formData.incentive_source, "How did you hear about us?"),
         school:
           incentiveMeta.requiresSchool &&
@@ -4415,7 +4416,7 @@ interface ModuleOption {
           {/*  OTHER DETAILS                                         */}
           {/* ════════════════════════════════════════════════════════ */}
           <SectionCard icon={Megaphone} title="Other Details">
-            <div className="grid grid-cols-1 sm:grid-cols-1 gap-4 sm:gap-6">
+            <div className="grid grid-cols-1 sm:grid-cols-2 gap-4 sm:gap-6">
               <div className="space-y-1.5">
                 <Label className="text-xs sm:text-sm font-medium" style={{ color: T.text }}>
                   Inquiry Date <span style={{ color: T.error }}>*</span>
@@ -4430,9 +4431,32 @@ interface ModuleOption {
                 />
                 <FieldError message={fieldErrors.inquiry_date} />
               </div>
+              <div className="space-y-1.5">
+                <Label className="text-xs sm:text-sm font-medium" style={{ color: T.text }}>
+                  Branch <span style={{ color: T.error }}>*</span>
+                </Label>
+                <Select
+                  value={formData.branch}
+                  onValueChange={(val) => handleChange("branch", val)}
+                  disabled={branchesLoading || isFieldLocked("branch")}
+                >
+                  <SelectTrigger className={errorInputClass(Boolean(fieldErrors.branch), "h-10 sm:h-11 text-sm bg-white")}>
+                    <SelectValue placeholder={branchesLoading ? "Loading branches..." : "Select Branch"} />
+                  </SelectTrigger>
+                  <SelectContent>
+                    {branches.map((b) => (
+                      <SelectItem key={b.value} value={String(b.value)}>
+                        {b.label}
+                      </SelectItem>
+                    ))}
+                  </SelectContent>
+                </Select>
+                <FieldError message={fieldErrors.branch} />
+              </div>
             </div>
             <div className="mt-5 pt-5" style={{ borderTop: `1px solid ${T.border}` }}>
               <IncentiveAttributionFields
+                branchId={formData.branch || undefined}
                 incentiveSource={formData.incentive_source}
                 school={formData.school}
                 schoolNameManual={formData.school_name_manual}
