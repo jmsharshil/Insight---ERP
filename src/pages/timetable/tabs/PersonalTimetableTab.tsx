@@ -14,6 +14,11 @@ import { Label } from "@/components/ui/label";
 import { Badge } from "@/components/ui/badge";
 import { Tabs, TabsList, TabsTrigger, TabsContent } from "@/components/ui/tabs";
 import { useAuth } from "@/hooks/useAuth";
+import {
+  getFilterStorageKey,
+  loadPersistedFilters,
+  savePersistedFilters,
+} from "@/utils/persistedFilters";
 
 const DAYS_ORDER = ["Monday", "Tuesday", "Wednesday", "Thursday", "Friday", "Saturday", "Sunday"];
 
@@ -88,8 +93,24 @@ export default function PersonalTimetableTab({ facultyList = [] }: PersonalTimet
     return facultyList.find(f => f.user_id === user.id || f.name.toLowerCase() === user.name?.toLowerCase());
   }, [facultyList, isFaculty, user]);
 
-  const [facultyId, setFacultyId] = useState(isFaculty && currentFacultyProfile ? currentFacultyProfile.id : "");
-  const [studentId, setStudentId] = useState("");
+  const storageKey = getFilterStorageKey("timetable_personal", user?.id);
+  const initialPersisted = loadPersistedFilters(storageKey, {
+    activeSubTab: "faculty",
+    facultyId: isFaculty && currentFacultyProfile ? currentFacultyProfile.id : "",
+    studentId: "",
+  });
+
+  const [activeSubTab, setActiveSubTab] = useState<string>(
+    initialPersisted.activeSubTab === "student" ? "student" : "faculty"
+  );
+  const [facultyId, setFacultyId] = useState(
+    isFaculty && currentFacultyProfile ? currentFacultyProfile.id : initialPersisted.facultyId
+  );
+  const [studentId, setStudentId] = useState(initialPersisted.studentId);
+
+  useEffect(() => {
+    savePersistedFilters(storageKey, { activeSubTab, facultyId, studentId });
+  }, [storageKey, activeSubTab, facultyId, studentId]);
 
   useEffect(() => {
     if (isFaculty && currentFacultyProfile) {
@@ -145,7 +166,7 @@ export default function PersonalTimetableTab({ facultyList = [] }: PersonalTimet
 
   return (
     <div className="space-y-4">
-      <Tabs defaultValue="faculty">
+      <Tabs value={activeSubTab} onValueChange={setActiveSubTab}>
         <TabsList className="mb-4">
           <TabsTrigger value="faculty">Faculty View</TabsTrigger>
           <TabsTrigger value="student">Student View</TabsTrigger>

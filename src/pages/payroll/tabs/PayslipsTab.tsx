@@ -30,6 +30,11 @@ import {
 } from "@/components/ui/select";
 import { Label } from "@/components/ui/label";
 import PayslipAdjustSheet from "../components/PayslipAdjustSheet";
+import {
+  getFilterStorageKey,
+  loadPersistedFilters,
+  savePersistedFilters,
+} from "@/utils/persistedFilters";
 
 const DeductionNoteCell = ({ row }: { row: any }) => {
   const [isOpen, setIsOpen] = useState(false);
@@ -663,8 +668,17 @@ export default function PayslipsTab({
   const { user } = useAuth();
   const { payslips, payslipsLoading, selectedRun } = useSelector((s: RootState) => s.payroll);
 
-  const [roleFilter, setRoleFilter] = useState("all");
-  const [userIdFilter, setUserIdFilter] = useState("all");
+  const storageKey = getFilterStorageKey("payroll_payslips", user?.id);
+  const persistedFilters = loadPersistedFilters(storageKey, {
+    roleFilter: "all",
+    userIdFilter: "all",
+  });
+  const [roleFilter, setRoleFilter] = useState(persistedFilters.roleFilter);
+  const [userIdFilter, setUserIdFilter] = useState(persistedFilters.userIdFilter);
+
+  useEffect(() => {
+    savePersistedFilters(storageKey, { roleFilter, userIdFilter });
+  }, [storageKey, roleFilter, userIdFilter]);
   const [userOptions, setUserOptions] = useState<Array<{ id: string; name: string }>>([]);
   const [adjustTarget, setAdjustTarget] = useState<PaySlip | null>(null);
   const [actionLoading, setActionLoading] = useState(false);

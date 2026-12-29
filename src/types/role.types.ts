@@ -7,7 +7,7 @@ export type RoleId =
   | "cmo" | "associate_bdm" /* | "printers" */;
 
 export type ModuleId =
-  | "crm" | "students" | "courses_batches" | "timetable" | "attendance" | "fees"
+  | "crm" | "sales_calendar" | "students" | "courses_batches" | "timetable" | "attendance" | "fees"
   | "exams" | "results" | "faculty" | "leave" | "chat" 
   | "notifications" | "audit_logs" | "reports" | "payroll" | "incentives" | "dashboard" | "settings" | "users" | "inventory" | "support";
 

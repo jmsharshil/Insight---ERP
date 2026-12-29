@@ -42,6 +42,7 @@ export const API = {
   /** Auth endpoints */
   AUTH: {
     LOGIN: "/api/auth/login/",
+    LOGOUT: "/api/auth/logout/",
     SET_PASSWORD: "/api/auth/set-password/",
     FCM_WEB_REGISTER: "/api/auth/fcm-token/web/",
     FCM_WEB_UNREGISTER: "/api/auth/fcm-token/web/unregister/",
@@ -288,6 +289,8 @@ BATCHES: {
   FEES: {
     STRUCTURES: "/api/v1/fee-structures/",
     STRUCTURE_DETAIL: (id: string | number) => `/api/v1/fee-structures/${id}/`,
+    STRUCTURE_SYNC_SCHOFEE_COURSES: (id: string | number) =>
+      `/api/v1/fee-structures/${id}/sync-schofee-courses/`,
     STUDENT_FEES_LIST: "/api/v1/student-fees/",
     STUDENT_FEE_DETAIL: (id: string | number) => `/api/v1/student-fees/${id}/`,
     STUDENT_FEES_DETAIL: (studentId: string | number) => `/api/v1/fees/student/${studentId}/`,
@@ -423,6 +426,10 @@ BATCHES: {
 
   /** Sales Field Activities & Tracking endpoints */
   SALES: {
+    CALENDAR: "/api/v1/sales/calendar/",
+    CALENDAR_DATE: (dateStr: string) => `/api/v1/sales/calendar/${encodeURIComponent(dateStr)}/`,
+    CALENDAR_TODAY: "/api/v1/sales/calendar/today/",
+    CALENDAR_DAY: "/api/v1/sales/calendar/day/",
     PLANS: "/api/v1/sales/plans/",
     PLAN_DETAIL: (id: string | number) => `/api/v1/sales/plans/${id}/`,
     ACTIVITIES: "/api/v1/sales/activities/",

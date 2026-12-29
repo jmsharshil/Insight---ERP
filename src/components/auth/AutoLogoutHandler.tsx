@@ -16,8 +16,10 @@ export default function AutoLogoutHandler({ children }: { children: React.ReactN
   
   const timerRef = useRef<NodeJS.Timeout | null>(null);
   const lastActivityRef = useRef<number>(Date.now());
+  const loggingOutRef = useRef<boolean>(false);
 
   const resetTimer = useCallback(() => {
+    if (loggingOutRef.current) return;
     const now = Date.now();
     // Throttle the resets to prevent performance degradation on high-frequency events
     if (now - lastActivityRef.current < DEBOUNCE_TIME && timerRef.current) {
@@ -29,18 +31,22 @@ export default function AutoLogoutHandler({ children }: { children: React.ReactN
       clearTimeout(timerRef.current);
     }
     
-    timerRef.current = setTimeout(() => {
+    timerRef.current = setTimeout(async () => {
+      loggingOutRef.current = true;
       if (user?.email) {
         sessionStorage.setItem("auto_logout_email", user.email);
       }
-      logout();
+      await logout();
       toast.info("You have been logged out due to inactivity.");
     }, INACTIVITY_TIME);
   }, [user, logout, toast]);
 
   useEffect(() => {
     // Only run the inactivity timer when the user is logged in
-    if (!isAuthenticated) return;
+    if (!isAuthenticated) {
+      loggingOutRef.current = false;
+      return;
+    }
 
     // Events that signify user activity
     const activityEvents = [

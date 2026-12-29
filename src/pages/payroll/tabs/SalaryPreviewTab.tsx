@@ -1,4 +1,4 @@
-import { useState } from "react";
+import { useEffect, useState } from "react";
 import { useDispatch, useSelector } from "react-redux";
 import { motion } from "framer-motion";
 import { Eye, TrendingUp, TrendingDown, Clock, ShieldCheck } from "lucide-react";
@@ -12,6 +12,11 @@ import { TableSkeleton } from "@/components/common/Skeletons";
 import { Button } from "@/components/ui/button";
 import { Label } from "@/components/ui/label";
 import { Select, SelectContent, SelectItem, SelectTrigger, SelectValue } from "@/components/ui/select";
+import {
+  getFilterStorageKey,
+  loadPersistedFilters,
+  savePersistedFilters,
+} from "@/utils/persistedFilters";
 
 const MONTHS = [
   {v:"1",l:"January"},{v:"2",l:"February"},{v:"3",l:"March"},{v:"4",l:"April"},
@@ -27,8 +32,17 @@ export default function SalaryPreviewTab() {
   const { preview, previewLoading } = useSelector((s: RootState) => s.payroll);
 
   const d = new Date();
-  const [month, setMonth] = useState(String(d.getMonth() + 1));
-  const [year,  setYear]  = useState(String(d.getFullYear()));
+  const storageKey = getFilterStorageKey("payroll_salary_preview", user?.id);
+  const persistedFilters = loadPersistedFilters(storageKey, {
+    month: String(d.getMonth() + 1),
+    year: String(d.getFullYear()),
+  });
+  const [month, setMonth] = useState(persistedFilters.month);
+  const [year,  setYear]  = useState(persistedFilters.year);
+
+  useEffect(() => {
+    savePersistedFilters(storageKey, { month, year });
+  }, [storageKey, month, year]);
 
   // Faculty ID from auth — verify this matches user object's faculty UUID field
   const facultyId = (user as any)?.faculty_id ?? user?.id ?? "";

@@ -27,6 +27,12 @@ import {
 } from "@/utils/formValidation";
 import { useAuth } from "@/hooks/useAuth";
 import type { RootState } from "@/store";
+import {
+  clearPersistedFilters,
+  getFilterStorageKey,
+  loadPersistedFilters,
+  savePersistedFilters,
+} from "@/utils/persistedFilters";
 
 interface PapersTabProps {
   examId: string;
@@ -90,20 +96,41 @@ export default function PapersTab({ examId }: PapersTabProps) {
   const [resolveErrors, setResolveErrors] = useState<FieldErrors<"marks_obtained">>({});
 
   // Filters
-  const [search, setSearch] = useState("");
-  const [isSubmitted, setIsSubmitted] = useState("all");
-  const [isPass, setIsPass] = useState("all");
-  const [isAbsent, setIsAbsent] = useState("all");
-  const [isRechecked, setIsRechecked] = useState("all");
+  const storageKey = getFilterStorageKey("exam_papers", user?.id);
+  const defaultFilters = {
+    search: "",
+    isSubmitted: "all",
+    isPass: "all",
+    isAbsent: "all",
+    isRechecked: "all",
+  };
+  const initialPersisted = loadPersistedFilters(storageKey, defaultFilters);
 
-  const fetchPapers = () => {
+  const [search, setSearch] = useState(initialPersisted.search);
+  const [isSubmitted, setIsSubmitted] = useState(initialPersisted.isSubmitted);
+  const [isPass, setIsPass] = useState(initialPersisted.isPass);
+  const [isAbsent, setIsAbsent] = useState(initialPersisted.isAbsent);
+  const [isRechecked, setIsRechecked] = useState(initialPersisted.isRechecked);
+
+  useEffect(() => {
+    savePersistedFilters(storageKey, {
+      search,
+      isSubmitted,
+      isPass,
+      isAbsent,
+      isRechecked,
+    });
+  }, [storageKey, search, isSubmitted, isPass, isAbsent, isRechecked]);
+
+  const fetchPapers = (override?: typeof defaultFilters) => {
+    const active = override || { search, isSubmitted, isPass, isAbsent, isRechecked };
     setLoading(true);
     let qs = ``;
-    if (search) qs += `&search=${search}`;
-    if (isSubmitted !== "all") qs += `&is_submitted=${isSubmitted}`;
-    if (isPass !== "all") qs += `&is_pass=${isPass}`;
-    if (isAbsent !== "all") qs += `&is_absent=${isAbsent}`;
-    if (isRechecked !== "all") qs += `&is_rechecked=${isRechecked}`;
+    if (active.search) qs += `&search=${active.search}`;
+    if (active.isSubmitted !== "all") qs += `&is_submitted=${active.isSubmitted}`;
+    if (active.isPass !== "all") qs += `&is_pass=${active.isPass}`;
+    if (active.isAbsent !== "all") qs += `&is_absent=${active.isAbsent}`;
+    if (active.isRechecked !== "all") qs += `&is_rechecked=${active.isRechecked}`;
 
     let endPoint = API.EXAMS.PAPERS(examId);
     if (qs) {
@@ -160,12 +187,20 @@ export default function PapersTab({ examId }: PapersTabProps) {
   }, [examId, isSubmitted, isPass, isAbsent, isRechecked]);
 
   const clearFilters = () => {
+    const allSelectsAlreadyDefault =
+      isSubmitted === "all" &&
+      isPass === "all" &&
+      isAbsent === "all" &&
+      isRechecked === "all";
+    clearPersistedFilters(storageKey);
     setSearch("");
     setIsSubmitted("all");
     setIsPass("all");
     setIsAbsent("all");
     setIsRechecked("all");
-    // it will refetch automatically since dependencies change
+    if (allSelectsAlreadyDefault) {
+      fetchPapers(defaultFilters);
+    }
   };
 
   const openEdit = (paper: any) => {
@@ -421,7 +456,7 @@ export default function PapersTab({ examId }: PapersTabProps) {
           <Filter className="w-3.5 h-3.5" /> Clear
         </Button>
 
-        <Button variant="outline" className="h-9 text-sm gap-1.5" onClick={fetchPapers}>
+        <Button variant="outline" className="h-9 text-sm gap-1.5" onClick={() => fetchPapers()}>
           <RefreshCw className="w-3.5 h-3.5" /> Refresh
         </Button>
       </div>

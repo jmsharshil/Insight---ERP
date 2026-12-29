@@ -12,14 +12,31 @@ import {
 } from "@/components/ui/select";
 import { incentiveService } from "@/service/incentiveService";
 import { useToast } from "@/hooks/useToast";
+import { useAuth } from "@/hooks/useAuth";
+import {
+  getFilterStorageKey,
+  loadPersistedFilters,
+  savePersistedFilters,
+} from "@/utils/persistedFilters";
 import type { IncentiveEntryStatus, MyIncentivesData } from "@/types/incentives";
 import { ENTRY_STATUS_META, extractApiError, formatINR } from "../components/incentiveUtils";
 
 export default function MyIncentivesTab() {
   const toast = useToast();
+  const { user } = useAuth();
+
+  const storageKey = getFilterStorageKey("incentives_my", user?.id);
+  const persistedFilters = loadPersistedFilters(storageKey, {
+    statusFilter: "all",
+  });
+
   const [data, setData] = useState<MyIncentivesData | null>(null);
-  const [statusFilter, setStatusFilter] = useState<string>("all");
+  const [statusFilter, setStatusFilter] = useState<string>(persistedFilters.statusFilter);
   const [loading, setLoading] = useState(true);
+
+  useEffect(() => {
+    savePersistedFilters(storageKey, { statusFilter });
+  }, [storageKey, statusFilter]);
 
   const loadMyIncentives = useCallback(async () => {
     setLoading(true);

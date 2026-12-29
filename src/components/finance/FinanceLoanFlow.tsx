@@ -45,6 +45,7 @@ import type {
   FinanceOfferItem,
   FinanceProcessingFeeResponse,
   FinanceSubmissionStatusResponse,
+  SchoFeeMonthPlan,
 } from "@/types/finance";
 import { useToast } from "@/hooks/useToast";
 import { FieldError, errorInputClass } from "@/components/common/FieldError";
@@ -61,15 +62,58 @@ import {
   firstError,
 } from "@/utils/formValidation";
 
-type FlowStage = "kyc" | "otp" | "credit" | "banking" | "reports_offers" | "submit";
+type FlowStage = "kyc" | "loan" | "otp" | "credit" | "banking" | "reports_offers" | "submit";
+
+function resolveStageFromApplication(app: FinanceApplication | null): FlowStage {
+  if (!app) return "kyc";
+  switch (app.resume_step) {
+    case "CREATE_STUDENT_AND_KYC":
+      return "kyc";
+    case "CREATE_LOAN":
+      return "loan";
+    case "PARTICIPANT_OTP":
+      return "otp";
+    case "CREDIT_REPORT":
+    case "CREDIT_REPORT_OTP":
+    case "CREDIT_REPORT_POLL":
+      return "credit";
+    case "BANK_STATEMENTS":
+    case "BANKING_REPORT_POLL":
+      return "banking";
+    case "OFFER_EVALUATION":
+    case "OFFER_EVALUATION_POLL":
+    case "SELECT_OFFER_OR_PAY_PROCESSING_FEE":
+      return "reports_offers";
+    case "PAY_PROCESSING_FEE":
+    case "SUBMIT_OFFER":
+    case "COMPLETED":
+      return "submit";
+    default:
+      break;
+  }
+
+  if (!app.schofee_student_id) return "kyc";
+  if (!app.schofee_loan_app_id) return "loan";
+  const s = (app.status || "").toUpperCase();
+  if (s === "ENROLLED" || s === "SUBMITTED" || s === "PAYMENT_PAID" || s === "PAYMENT_PENDING") {
+    return "submit";
+  }
+  if (s === "OFFERS_READY" || s === "EVALUATION_PROCESSING" || s === "BANKING_READY") {
+    return "reports_offers";
+  }
+  if (s === "BANKING_PROCESSING" || s === "CREDIT_READY") return "banking";
+  if (s === "CREDIT_PROCESSING" || s === "OTP_VERIFIED") return "credit";
+  return "otp";
+}
 
 const STAGES: Array<{ id: FlowStage; label: string; short: string }> = [
-  { id: "kyc", label: "KYC & Loan", short: "1. KYC" },
-  { id: "otp", label: "Consents & OTP", short: "2. OTP" },
-  { id: "credit", label: "Credit Report", short: "3. Credit" },
-  { id: "banking", label: "Bank Statement", short: "4. Banking" },
-  { id: "reports_offers", label: "CAM & Offers", short: "5. Offers" },
-  { id: "submit", label: "Fee & Submit", short: "6. Submit" },
+  { id: "kyc", label: "Student & KYC", short: "1. KYC" },
+  { id: "loan", label: "Loan Application", short: "2. Loan" },
+  { id: "otp", label: "Consents & OTP", short: "3. OTP" },
+  { id: "credit", label: "Credit Report", short: "4. Credit" },
+  { id: "banking", label: "Bank Statement", short: "5. Banking" },
+  { id: "reports_offers", label: "CAM & Offers", short: "6. Offers" },
+  { id: "submit", label: "Fee & Submit", short: "7. Submit" },
 ];
 
 interface FinanceLoanFlowProps {
@@ -83,6 +127,7 @@ interface FinanceLoanFlowProps {
   onDownPaymentChange?: (amount: number) => void;
   totalCourseFees?: number;
   maxTenureMonths?: number;
+  schofeeMonthPlans?: SchoFeeMonthPlan[];
   existingStudentAadhaarFile?: File | null;
   existingStudentPanFile?: File | null;
   existingStudentPhotoFile?: File | null;
@@ -109,6 +154,7 @@ export const FinanceLoanFlow: React.FC<FinanceLoanFlowProps> = ({
   onDownPaymentChange,
   totalCourseFees = 0,
   maxTenureMonths = 24,
+  schofeeMonthPlans = [],
   existingStudentAadhaarFile,
   existingStudentPanFile,
   existingStudentPhotoFile,
@@ -125,14 +171,9 @@ export const FinanceLoanFlow: React.FC<FinanceLoanFlowProps> = ({
 }) => {
   const toast = useToast();
 
-  // Derive starting stage from restored application status
-  const [stage, setStage] = useState<FlowStage>(() => {
-    if (!application?.schofee_loan_app_id) return "kyc";
-    const s = application.status;
-    if (s === "ENROLLED") return "submit";
-    if (s === "OTP_VERIFIED") return "credit";
-    return "otp";
-  });
+  // Derive starting stage from restored application resume_step / status
+  const [stage, setStage] = useState<FlowStage>(() => resolveStageFromApplication(application));
+  const [lastSyncedResumeKey, setLastSyncedResumeKey] = useState<string>("");
   const [busy, setBusy] = useState(false);
 
   // Use internal finance app ID, admissionId, or schofee_loan_app_id as <pk>
@@ -197,53 +238,24 @@ export const FinanceLoanFlow: React.FC<FinanceLoanFlowProps> = ({
   /* ── Stage A: Validate KYC ── */
   const validateKYC = (): boolean => {
     const rawErrors: FieldErrors<string> = {
-      studentPan: validatePan(kycData.studentPan, true, "Student PAN"),
+      studentPan: validatePan(kycData.studentPan, false, "Student PAN"),
       studentAadhaar: validateAadhaar(kycData.studentAadhaar, true, "Student Aadhaar"),
       studentAadhaarFile:
         !kycData.studentAadhaarFile && !existingStudentAadhaarFile && !existingDocs?.doc_id_card
           ? "Please upload Student Aadhaar document."
           : undefined,
+      applicantName: validateRequired(kycData.applicantName, "Applicant full name"),
+      applicantPhone: validatePhone(kycData.applicantPhone, true, "Applicant mobile number"),
+      applicantEmail: validateEmail(kycData.applicantEmail, false, "Applicant email"),
+      applicantPan: validatePan(kycData.applicantPan, true, "Applicant PAN"),
+      applicantAadhaar: validateAadhaar(kycData.applicantAadhaar, true, "Applicant Aadhaar"),
+      applicantPanFile: !kycData.applicantPanFile
+        ? "Please upload Applicant PAN document."
+        : undefined,
+      applicantAadhaarFile: !kycData.applicantAadhaarFile
+        ? "Please upload Applicant Aadhaar document."
+        : undefined,
     };
-
-    if (kycData.applicantType === "student") {
-      if (!kycData.applicantPanFile && !existingStudentPanFile && !existingDocs?.doc_pan_card) {
-        rawErrors.applicantPanFile = "Please upload Applicant PAN document.";
-      }
-      if (
-        !kycData.applicantAadhaarFile &&
-        !kycData.studentAadhaarFile &&
-        !existingStudentAadhaarFile &&
-        !existingDocs?.doc_id_card
-      ) {
-        rawErrors.applicantAadhaarFile = "Please upload Applicant Aadhaar document.";
-      }
-    } else {
-      rawErrors.applicantName = validateRequired(kycData.applicantName, "Applicant full name");
-      rawErrors.applicantPhone = validatePhone(kycData.applicantPhone, true, "Applicant mobile number");
-      rawErrors.applicantEmail = validateEmail(kycData.applicantEmail, false, "Applicant email");
-      rawErrors.applicantPan = validatePan(kycData.applicantPan, true, "Applicant PAN");
-      rawErrors.applicantAadhaar = validateAadhaar(kycData.applicantAadhaar, true, "Applicant Aadhaar");
-      if (!kycData.applicantPanFile) {
-        rawErrors.applicantPanFile = "Please upload Applicant PAN document.";
-      }
-      if (!kycData.applicantAadhaarFile) {
-        rawErrors.applicantAadhaarFile = "Please upload Applicant Aadhaar document.";
-      }
-    }
-
-    if (kycData.includeCoApplicant) {
-      rawErrors.coApplicantName = validateRequired(kycData.coApplicantName, "Co-Applicant full name");
-      rawErrors.coApplicantPhone = validatePhone(kycData.coApplicantPhone, true, "Co-Applicant mobile number");
-      rawErrors.coApplicantEmail = validateEmail(kycData.coApplicantEmail, false, "Co-Applicant email");
-      rawErrors.coApplicantPan = validatePan(kycData.coApplicantPan, true, "Co-Applicant PAN");
-      rawErrors.coApplicantAadhaar = validateAadhaar(kycData.coApplicantAadhaar, true, "Co-Applicant Aadhaar");
-      if (!kycData.coApplicantPanFile) {
-        rawErrors.coApplicantPanFile = "Please upload Co-Applicant PAN document.";
-      }
-      if (!kycData.coApplicantAadhaarFile) {
-        rawErrors.coApplicantAadhaarFile = "Please upload Co-Applicant Aadhaar document.";
-      }
-    }
 
     const errors = cleanErrors(rawErrors);
     if (hasErrors(errors)) {
@@ -255,91 +267,113 @@ export const FinanceLoanFlow: React.FC<FinanceLoanFlowProps> = ({
     return true;
   };
 
-  /* ── Stage A: Create Student (Step 2) & Loan Application (Step 3) ── */
-  const handleCreateStudentAndLoan = async () => {
+  /* ── Stage 1: Create Student & Upload KYC (Step 2) ── */
+  const handleCreateStudent = async () => {
+    if (application?.schofee_student_id) {
+      setStage("loan");
+      return;
+    }
+    if (!validateKYC()) return;
     try {
       setBusy(true);
-      let currentApp = application;
-
-      if (!currentApp?.schofee_student_id) {
-        if (!validateKYC()) {
-          setBusy(false);
-          return;
-        }
-        const fd = new FormData();
-        fd.append("admission_id", String(admissionId));
-        fd.append("include_co_applicant", String(Boolean(kycData.includeCoApplicant)));
-        fd.append("student_pan", kycData.studentPan.toUpperCase());
-        fd.append("aadhaar", kycData.studentAadhaar);
-
-        const sAadhaar = kycData.studentAadhaarFile || existingStudentAadhaarFile;
-        const sPhoto = kycData.studentPhotoFile || existingStudentPhotoFile;
-        if (sAadhaar) fd.append("file_student_aadhaar", sAadhaar);
-        if (sPhoto) fd.append("file_student_photo", sPhoto);
-
-        if (kycData.applicantType === "student") {
-          const aPan = kycData.applicantPanFile || existingStudentPanFile;
-          const aAadhaar = kycData.applicantAadhaarFile || sAadhaar;
-          if (aPan) fd.append("file_applicant_pan", aPan);
-          if (aAadhaar) fd.append("file_applicant_aadhaar", aAadhaar);
-          if (sPhoto) fd.append("file_applicant_photo", sPhoto);
-        } else {
-          fd.append(
-            "applicant_info",
-            JSON.stringify({
-              fullName: kycData.applicantName.trim(),
-              email: kycData.applicantEmail || formData.email_parent || formData.email || "",
-              mobileNumber: kycData.applicantPhone,
-              pan: kycData.applicantPan.toUpperCase(),
-              aadhaar: kycData.applicantAadhaar,
-              ...(kycData.applicantDob ? { dateOfBirth: kycData.applicantDob } : {}),
-              gender: kycData.applicantGender || "M",
-            })
-          );
-          if (kycData.applicantPanFile) fd.append("file_applicant_pan", kycData.applicantPanFile);
-          if (kycData.applicantAadhaarFile) fd.append("file_applicant_aadhaar", kycData.applicantAadhaarFile);
-          if (kycData.applicantPhotoFile) fd.append("file_applicant_photo", kycData.applicantPhotoFile);
-        }
-
-        if (kycData.includeCoApplicant) {
-          fd.append(
-            "co_applicant_info",
-            JSON.stringify({
-              fullName: kycData.coApplicantName.trim(),
-              email: kycData.coApplicantEmail || "",
-              mobileNumber: kycData.coApplicantPhone,
-              pan: kycData.coApplicantPan.toUpperCase(),
-              aadhaar: kycData.coApplicantAadhaar,
-              ...(kycData.coApplicantDob ? { dateOfBirth: kycData.coApplicantDob } : {}),
-              gender: kycData.coApplicantGender || "M",
-            })
-          );
-          if (kycData.coApplicantPanFile) fd.append("file_co_applicant_pan", kycData.coApplicantPanFile);
-          if (kycData.coApplicantAadhaarFile) fd.append("file_co_applicant_aadhaar", kycData.coApplicantAadhaarFile);
-          if (kycData.coApplicantPhotoFile) fd.append("file_co_applicant_photo", kycData.coApplicantPhotoFile);
-        }
-
-        currentApp = await financeService.createStudent(fd);
-        onApplicationChange(currentApp);
-        toast.success("Student KYC onboarded in SchoFee.");
+      const fd = new FormData();
+      fd.append("admission_id", String(admissionId));
+      fd.append("include_co_applicant", "false");
+      if (kycData.studentPan.trim()) {
+        fd.append("student_pan", kycData.studentPan.trim().toUpperCase());
       }
+      fd.append("aadhaar", kycData.studentAadhaar);
 
-      if (!currentApp?.schofee_loan_app_id) {
-        const loanApp = await financeService.createLoanApplication({
-          admission_id: Number(admissionId) || admissionId,
-          schofee_student_id: currentApp.schofee_student_id,
-          number_of_emis: tenureMonths || 12,
-          number_of_advance_emi: advanceEmis || 0,
-          downpayment_amount: Number(downPayment || 0).toFixed(2),
-        });
-        onApplicationChange(loanApp);
-        if (Array.isArray(loanApp.consents)) setConsents(loanApp.consents);
-        toast.success("Loan application created in SchoFee!");
+      const sAadhaar = kycData.studentAadhaarFile || existingStudentAadhaarFile;
+      const sPhoto = kycData.studentPhotoFile || existingStudentPhotoFile;
+      if (sAadhaar) fd.append("file_student_aadhaar", sAadhaar);
+      if (sPhoto) fd.append("file_student_photo", sPhoto);
+
+      fd.append(
+        "applicant_info",
+        JSON.stringify({
+          fullName: kycData.applicantName.trim(),
+          email: kycData.applicantEmail || formData.email_parent || formData.email || "",
+          mobileNumber: kycData.applicantPhone,
+          pan: kycData.applicantPan.toUpperCase(),
+          aadhaar: kycData.applicantAadhaar,
+          ...(kycData.applicantDob ? { dateOfBirth: kycData.applicantDob } : {}),
+          gender: kycData.applicantGender || "M",
+        })
+      );
+      if (kycData.applicantPanFile) fd.append("file_applicant_pan", kycData.applicantPanFile);
+      if (kycData.applicantAadhaarFile) fd.append("file_applicant_aadhaar", kycData.applicantAadhaarFile);
+      if (kycData.applicantPhotoFile) fd.append("file_applicant_photo", kycData.applicantPhotoFile);
+
+      const createdApp = await financeService.createStudent(fd);
+      onApplicationChange({
+        ...createdApp,
+        resume_step: createdApp.schofee_loan_app_id ? createdApp.resume_step : "CREATE_LOAN",
+      });
+      toast.success("Student created & KYC uploaded in SchoFee.");
+      setStage(createdApp.schofee_loan_app_id ? "otp" : "loan");
+    } catch (err) {
+      toast.error(extractFinanceError(err, "Failed to onboard student in SchoFee."));
+    } finally {
+      setBusy(false);
+    }
+  };
+
+  /* ── Stage 2: Create Loan Application (Step 3) ── */
+  const handleCreateLoanApplication = async () => {
+    if (application?.schofee_loan_app_id) {
+      setStage("otp");
+      return;
+    }
+    if (!application?.schofee_student_id) {
+      toast.error("Please complete student creation & KYC first.");
+      setStage("kyc");
+      return;
+    }
+    const activeMonthPlans = (schofeeMonthPlans || []).filter(
+      (p) => p && Number(p.months) > 0 && p.is_active !== false
+    );
+    const chosenMonths =
+      activeMonthPlans.length > 0 &&
+      !activeMonthPlans.some((p) => Number(p.months) === Number(tenureMonths))
+        ? Number(activeMonthPlans[0].months)
+        : Number(tenureMonths || 12);
+    const parseNumericAdmissionId = (val: unknown): number | null => {
+      if (typeof val === "number" && Number.isInteger(val) && val > 0) return val;
+      if (typeof val === "string") {
+        const trimmed = val.trim();
+        if (/^\d+$/.test(trimmed)) return parseInt(trimmed, 10);
+        const codeMatch = trimmed.match(/(\d+)$/);
+        if (codeMatch) return parseInt(codeMatch[1], 10);
       }
+      return null;
+    };
+    const numericAdmissionId =
+      parseNumericAdmissionId(application?.admission_id) ??
+      parseNumericAdmissionId(formData?.admission_id) ??
+      parseNumericAdmissionId(formData?.id) ??
+      parseNumericAdmissionId(admissionId);
 
+    if (!numericAdmissionId) {
+      toast.error("A valid numeric Admission ID is required to create the loan application.");
+      return;
+    }
+
+    try {
+      setBusy(true);
+      const loanApp = await financeService.createLoanApplication({
+        admission_id: numericAdmissionId,
+        schofee_student_id: application.schofee_student_id,
+        number_of_emis: chosenMonths,
+        number_of_advance_emi: advanceEmis || 0,
+        downpayment_amount: Number(downPayment || 0).toFixed(2),
+      });
+      onApplicationChange(loanApp);
+      if (Array.isArray(loanApp.consents)) setConsents(loanApp.consents);
+      toast.success("Loan application created in SchoFee!");
       setStage("otp");
     } catch (err) {
-      toast.error(extractFinanceError(err, "Failed to onboard student or create loan application."));
+      toast.error(extractFinanceError(err, "Failed to create loan application."));
     } finally {
       setBusy(false);
     }
@@ -364,7 +398,12 @@ export const FinanceLoanFlow: React.FC<FinanceLoanFlowProps> = ({
           application.status !== "OTP_VERIFIED" &&
           application.status !== "ENROLLED"
         ) {
-          onApplicationChange({ ...application, status: "OTP_VERIFIED" });
+          onApplicationChange({
+            ...application,
+            status: "OTP_VERIFIED",
+            resume_step: "CREDIT_REPORT",
+            next_action: undefined,
+          });
         }
       }
     } catch (err) {
@@ -422,6 +461,9 @@ export const FinanceLoanFlow: React.FC<FinanceLoanFlowProps> = ({
         onApplicationChange({
           ...application,
           status: res?.application_status || application.status,
+          ...(res?.required_actions_remaining === 0
+            ? { resume_step: "CREDIT_REPORT", next_action: undefined }
+            : {}),
           participants: application.participants.map((p) =>
             p.schofee_participant_id === participantId ? { ...p, is_verified: true } : p
           ),
@@ -788,13 +830,90 @@ export const FinanceLoanFlow: React.FC<FinanceLoanFlowProps> = ({
       application?.status === "ENROLLED" ||
       pendingParticipantItems.every((item) => item.status !== "PENDING"));
 
+  // Hydrate stage & saved checkpoints whenever a resumed application arrives or changes
+  useEffect(() => {
+    if (!application) return;
+    const resumeKey = `${application.id}:${application.status}:${application.resume_step || ""}:${application.schofee_loan_app_id || ""}`;
+    if (resumeKey === lastSyncedResumeKey) return;
+    setLastSyncedResumeKey(resumeKey);
+
+    setStage(resolveStageFromApplication(application));
+
+    if (Array.isArray(application.consents) && application.consents.length > 0) {
+      setConsents(application.consents);
+    }
+
+    if (application.credit_request_id || application.credit_status) {
+      const creditStatus = (application.credit_status || "").toUpperCase();
+      setCreditRes((prev) =>
+        prev || {
+          requestId: application.credit_request_id || "",
+          status: creditStatus || "PROCESSING",
+          otpRequired: creditStatus === "OTP_REQUIRED",
+        }
+      );
+    }
+
+    if (Array.isArray(application.bank_statements) && application.bank_statements.length > 0) {
+      const ids = application.bank_statements
+        .map((bs) => String(bs.document_id || bs.documentId || ""))
+        .filter(Boolean);
+      if (ids.length > 0) {
+        setUploadedDocIds((prev) => (prev.length > 0 ? prev : ids));
+      }
+      const firstBankId = application.bank_statements.find((bs) => bs.bank_id)?.bank_id;
+      if (firstBankId) {
+        setSelectedBankId((prev) => prev || String(firstBankId));
+      }
+    }
+
+    if (application.banking_status) {
+      setBankingReportStatus((prev) => prev || application.banking_status || null);
+    }
+
+    if (application.processing_fee_url || application.processing_fee_status) {
+      setProcessingFee((prev) =>
+        prev || {
+          loanApplicationId: String(application.schofee_loan_app_id || ""),
+          nbfcId: "",
+          amount: 0,
+          currency: "INR",
+          status:
+            application.processing_fee_status ||
+            (application.processing_fee_url ? "PAYMENT_REQUIRED" : "NOT_REQUIRED"),
+          shortUrl: application.processing_fee_url || null,
+        }
+      );
+    }
+
+    if (application.submission_id) {
+      setSubmissionId((prev) => prev || application.submission_id || null);
+    }
+  }, [application, lastSyncedResumeKey]);
+
+  const isRejected =
+    (application?.resume_step || "").toUpperCase() === "REJECTED" ||
+    (application?.status || "").toUpperCase() === "REJECTED";
+
   const isEnrolled =
+    Boolean(application?.is_completed) ||
+    application?.resume_step === "COMPLETED" ||
     application?.status === "ENROLLED" ||
+    application?.status === "SUBMITTED" ||
     Boolean(submissionStatus?.is_enrolled) ||
     submissionStatus?.submission?.status === "SUBMITTED";
 
   useEffect(() => {
-    if (stage !== "submit" || !selectedOffer || processingFee || isEnrolled) return;
+    if (
+      stage !== "submit" ||
+      !selectedOffer ||
+      processingFee ||
+      isEnrolled ||
+      isRejected ||
+      application?.processing_fee_status === "PAID"
+    ) {
+      return;
+    }
     let cancelled = false;
     setBusy(true);
     financeService
@@ -811,7 +930,7 @@ export const FinanceLoanFlow: React.FC<FinanceLoanFlowProps> = ({
     return () => {
       cancelled = true;
     };
-  }, [stage, selectedOffer, processingFee, isEnrolled, appPk, toast]);
+  }, [stage, selectedOffer, processingFee, isEnrolled, isRejected, application?.processing_fee_status, appPk, toast]);
 
   return (
     <div className="space-y-6">
@@ -834,7 +953,12 @@ export const FinanceLoanFlow: React.FC<FinanceLoanFlowProps> = ({
             </div>
           </div>
 
-          <div className="flex items-center gap-2">
+          <div className="flex flex-wrap items-center gap-2">
+            {application?.matched_month_plan?.name && (
+              <Badge variant="outline" className="text-[11px] bg-indigo-50 border-indigo-200 text-indigo-700">
+                {application.matched_month_plan.name}
+              </Badge>
+            )}
             {application?.status && (
               <Badge variant="outline" className="font-mono text-[11px] bg-background">
                 {application.status}
@@ -845,14 +969,47 @@ export const FinanceLoanFlow: React.FC<FinanceLoanFlowProps> = ({
                 Auto-Enrolled
               </Badge>
             )}
+            {isRejected && (
+              <Badge className="bg-destructive text-white text-[11px]">
+                Rejected
+              </Badge>
+            )}
           </div>
         </div>
 
+        {/* Rejected Alert Banner */}
+        {isRejected && (
+          <div className="rounded-xl border border-destructive/40 bg-destructive/10 p-3.5 flex items-start gap-2.5 text-xs text-destructive">
+            <AlertCircle className="w-4 h-4 shrink-0 mt-0.5" />
+            <div>
+              <p className="font-bold">Loan Application Rejected</p>
+              <p className="mt-0.5 text-destructive/90">
+                {application?.rejection_reason ||
+                  application?.next_action ||
+                  "This education loan application could not be approved. Please contact admissions to switch to the Institute Installment Plan."}
+              </p>
+            </div>
+          </div>
+        )}
+
+        {/* Resume Next Action Hint */}
+        {!isRejected && !isEnrolled && application?.next_action && (
+          <div className="rounded-xl border border-indigo-200/80 bg-indigo-50/70 dark:bg-indigo-950/30 px-3.5 py-2.5 flex items-start gap-2 text-xs text-indigo-900 dark:text-indigo-200">
+            <Clock className="w-4 h-4 text-indigo-600 shrink-0 mt-0.5" />
+            <span>
+              <strong className="font-semibold">Resume Step:</strong> {application.next_action}
+            </span>
+          </div>
+        )}
+
         {/* Interactive Stage Pills */}
-        <div className="grid grid-cols-3 sm:grid-cols-6 gap-1.5">
+        <div className="grid grid-cols-2 sm:grid-cols-4 lg:grid-cols-7 gap-1.5">
           {STAGES.map((s) => {
             const active = stage === s.id;
-            const unlocked = s.id === "kyc" || Boolean(application?.schofee_loan_app_id);
+            const unlocked =
+              s.id === "kyc" ||
+              (s.id === "loan" && Boolean(application?.schofee_student_id)) ||
+              Boolean(application?.schofee_loan_app_id);
             return (
               <button
                 key={s.id}
@@ -874,29 +1031,14 @@ export const FinanceLoanFlow: React.FC<FinanceLoanFlowProps> = ({
         </div>
       </div>
 
-      {/* ─── STAGE 1: Student KYC Onboarding & Loan Creation (Steps 2–3) ── */}
+      {/* ─── STAGE 1: Student Creation & KYC Upload (Step 2) ─────── */}
       {stage === "kyc" && (
         <div className="rounded-2xl border border-border bg-card p-4 sm:p-6 space-y-6">
-          {onTenureChange && onAdvanceEmisChange && onDownPaymentChange && (
-            <FinanceLoanConfigCard
-              totalCourseFees={totalCourseFees}
-              selectedTenure={tenureMonths}
-              onTenureChange={onTenureChange}
-              advanceEmiCount={advanceEmis}
-              onAdvanceEmiCountChange={onAdvanceEmisChange}
-              downPayment={downPayment}
-              onDownPaymentChange={onDownPaymentChange}
-              maxTenureMonths={maxTenureMonths}
-              disabled={busy || Boolean(application?.schofee_loan_app_id)}
-            />
-          )}
-
           <FinanceKYCSection
             kycData={kycData}
             onChange={onKycChange}
             disabled={busy || Boolean(application?.schofee_student_id)}
             existingStudentAadhaar={Boolean(existingStudentAadhaarFile || existingDocs?.doc_id_card)}
-            existingStudentPan={Boolean(existingStudentPanFile || existingDocs?.doc_pan_card)}
             fieldErrors={kycErrors}
             onClearError={(field) =>
               setKycErrors((prev) => (prev[field] ? { ...prev, [field]: undefined } : prev))
@@ -910,31 +1052,172 @@ export const FinanceLoanFlow: React.FC<FinanceLoanFlowProps> = ({
             <Button
               type="button"
               disabled={busy}
-              onClick={handleCreateStudentAndLoan}
+              onClick={handleCreateStudent}
               className="w-full sm:flex-1 h-11 font-semibold bg-primary hover:bg-primary/90 text-black"
             >
               {busy ? (
                 <>
                   <Loader2 className="w-4 h-4 mr-2 animate-spin" />
-                  Submitting to SchoFee...
-                </>
-              ) : application?.schofee_loan_app_id ? (
-                <>
-                  Continue to Consents &amp; OTP <ArrowRight className="w-4 h-4 ml-2" />
+                  Creating Student in SchoFee...
                 </>
               ) : application?.schofee_student_id ? (
                 <>
-                  Create Loan Application ({tenureMonths} Months) <ArrowRight className="w-4 h-4 ml-2" />
+                  Continue to Loan Application <ArrowRight className="w-4 h-4 ml-2" />
                 </>
               ) : (
                 <>
-                  Submit KYC &amp; Create Loan Application <ArrowRight className="w-4 h-4 ml-2" />
+                  Create Student &amp; Submit KYC <ArrowRight className="w-4 h-4 ml-2" />
                 </>
               )}
             </Button>
           </div>
         </div>
       )}
+
+      {/* ─── STAGE 2: Loan Application & Fee Breakdown (Step 3) ──── */}
+      {stage === "loan" && (() => {
+        const activePlans = (schofeeMonthPlans || [])
+          .filter((p) => p && Number(p.months) > 0 && p.is_active !== false)
+          .sort((a, b) => Number(a.months) - Number(b.months));
+        const selectedPlanMonths =
+          activePlans.length > 0 && !activePlans.some((p) => Number(p.months) === Number(tenureMonths))
+            ? Number(activePlans[0].months)
+            : Number(tenureMonths || 12);
+        const selectedPlan =
+          application?.matched_month_plan ||
+          activePlans.find((p) => Number(p.months) === selectedPlanMonths) ||
+          null;
+        const formatInr = (val?: string | number | null) =>
+          val == null ? "—" : `₹${Number(val).toLocaleString("en-IN")}`;
+
+        return (
+          <div className="rounded-2xl border border-border bg-card p-4 sm:p-6 space-y-6">
+            <div className="flex flex-wrap items-center justify-between gap-2 pb-3 border-b border-border/60">
+              <div className="flex items-center gap-2">
+                <Landmark className="w-5 h-5 text-indigo-600" />
+                <div>
+                  <h3 className="font-bold text-sm sm:text-base">Step 2: Loan Application &amp; Fee Breakdown</h3>
+                  <p className="text-xs text-muted-foreground">
+                    Select the number of installment months and review your complete SchoFee fee breakdown before creating the loan application.
+                  </p>
+                </div>
+              </div>
+              {application?.schofee_student_id && (
+                <Badge variant="outline" className="text-[11px] bg-emerald-50 border-emerald-200 text-emerald-700">
+                  <CheckCircle2 className="w-3 h-3 mr-1" /> Student Onboarded
+                </Badge>
+              )}
+            </div>
+
+            {onTenureChange && onAdvanceEmisChange && onDownPaymentChange && (
+              <FinanceLoanConfigCard
+                totalCourseFees={totalCourseFees}
+                selectedTenure={selectedPlanMonths}
+                onTenureChange={onTenureChange}
+                advanceEmiCount={advanceEmis}
+                onAdvanceEmiCountChange={onAdvanceEmisChange}
+                downPayment={downPayment}
+                onDownPaymentChange={onDownPaymentChange}
+                maxTenureMonths={maxTenureMonths}
+                schofeeMonthPlans={activePlans}
+                disabled={busy || Boolean(application?.schofee_loan_app_id)}
+              />
+            )}
+
+            {/* Complete Fee Breakdown for Selected Installment Months */}
+            <div className="rounded-xl border border-indigo-200/80 dark:border-indigo-900 overflow-hidden bg-indigo-50/30 dark:bg-indigo-950/15">
+              <div className="px-4 py-2.5 bg-indigo-100/60 dark:bg-indigo-900/30 border-b border-indigo-200/60 flex items-center justify-between gap-2">
+                <span className="text-xs font-semibold uppercase tracking-wider text-indigo-900 dark:text-indigo-200">
+                  Loan Fee Breakdown ({selectedPlanMonths} Months)
+                </span>
+                {selectedPlan?.name && (
+                  <span className="text-[11px] font-mono text-indigo-800 dark:text-indigo-300">
+                    {selectedPlan.name}
+                  </span>
+                )}
+              </div>
+              <div className="p-4 space-y-2.5 text-sm">
+                {selectedPlan ? (
+                  <>
+                    <div className="flex justify-between items-center">
+                      <span className="text-muted-foreground">Institute Fee</span>
+                      <span className="font-medium text-foreground">{formatInr(selectedPlan.institute_base_amount)}</span>
+                    </div>
+                    <div className="flex justify-between items-center">
+                      <span className="text-muted-foreground">ICSI Fees (Registration + Exam)</span>
+                      <span className="font-medium text-foreground">{formatInr(selectedPlan.icsi_fees_amount)}</span>
+                    </div>
+                    <div className="flex justify-between items-center pt-2 border-t border-indigo-200/50">
+                      <span className="font-semibold text-foreground">SchoFee Base Amount</span>
+                      <span className="font-semibold text-foreground">{formatInr(selectedPlan.schofee_base_amount)}</span>
+                    </div>
+                    {selectedPlan.schofee_processing_fee_amount != null && (
+                      <div className="flex justify-between items-center text-xs text-muted-foreground">
+                        <span>
+                          Processing Fee ({Number(selectedPlan.schofee_processing_fee_percent ?? 1).toFixed(2)}%)
+                        </span>
+                        <span className="font-medium text-foreground">{formatInr(selectedPlan.schofee_processing_fee_amount)}</span>
+                      </div>
+                    )}
+                    <div className="flex justify-between items-center pt-2 border-t border-indigo-200/60">
+                      <span className="font-bold text-foreground">Total SchoFee Course Amount</span>
+                      <span className="text-base font-extrabold text-indigo-700 dark:text-indigo-300">
+                        {formatInr(selectedPlan.schofee_total_amount)}
+                      </span>
+                    </div>
+                    <div className="flex justify-between items-center bg-card/80 rounded-lg border border-indigo-200/60 px-3 py-2">
+                      <span className="text-xs font-semibold text-foreground">Estimated Monthly Installment</span>
+                      <span className="text-sm font-extrabold text-indigo-700 dark:text-indigo-300">
+                        {formatInr(selectedPlan.schofee_per_installment_amount)} / month
+                      </span>
+                    </div>
+                  </>
+                ) : (
+                  <>
+                    <div className="flex justify-between items-center">
+                      <span className="text-muted-foreground">Total Course Fee</span>
+                      <span className="font-semibold text-foreground">{formatInr(totalCourseFees)}</span>
+                    </div>
+                    <div className="flex justify-between items-center pt-2 border-t border-indigo-200/50">
+                      <span className="text-xs font-semibold text-foreground">Estimated Monthly Installment ({selectedPlanMonths} Months)</span>
+                      <span className="text-sm font-extrabold text-indigo-700 dark:text-indigo-300">
+                        {formatInr(Math.round(Math.max(0, totalCourseFees - (downPayment || 0)) / Math.max(1, selectedPlanMonths)))} / month
+                      </span>
+                    </div>
+                  </>
+                )}
+              </div>
+            </div>
+
+            <div className="flex flex-col sm:flex-row items-center justify-between gap-3 pt-4 border-t border-border/60">
+              <Button type="button" variant="outline" onClick={() => setStage("kyc")} className="w-full sm:w-auto h-11">
+                Back to KYC
+              </Button>
+              <Button
+                type="button"
+                disabled={busy}
+                onClick={handleCreateLoanApplication}
+                className="w-full sm:flex-1 h-11 font-semibold bg-primary hover:bg-primary/90 text-black"
+              >
+                {busy ? (
+                  <>
+                    <Loader2 className="w-4 h-4 mr-2 animate-spin" />
+                    Creating Loan Application...
+                  </>
+                ) : application?.schofee_loan_app_id ? (
+                  <>
+                    Continue to Consents &amp; OTP <ArrowRight className="w-4 h-4 ml-2" />
+                  </>
+                ) : (
+                  <>
+                    Create Loan Application ({selectedPlanMonths} Months) <ArrowRight className="w-4 h-4 ml-2" />
+                  </>
+                )}
+              </Button>
+            </div>
+          </div>
+        );
+      })()}
 
       {/* ─── STAGE 2: Consents & Participant OTP (Steps 4–5) ────── */}
       {stage === "otp" && (
@@ -943,7 +1226,7 @@ export const FinanceLoanFlow: React.FC<FinanceLoanFlowProps> = ({
             <div className="flex items-center gap-2">
               <KeyRound className="w-5 h-5 text-primary" />
               <div>
-                <h3 className="font-bold text-sm sm:text-base">Step 4–5: Consents &amp; Participant OTP</h3>
+                <h3 className="font-bold text-sm sm:text-base">Step 3: Consents &amp; Participant OTP</h3>
                 <p className="text-xs text-muted-foreground">
                   Review SchoFee terms and verify OTP for each required participant.
                 </p>
@@ -1066,8 +1349,8 @@ export const FinanceLoanFlow: React.FC<FinanceLoanFlowProps> = ({
           </div>
 
           <div className="flex items-center justify-between pt-4 border-t border-border/60">
-            <Button type="button" variant="outline" onClick={() => setStage("kyc")}>
-              Back to KYC
+            <Button type="button" variant="outline" onClick={() => setStage("loan")}>
+              Back to Loan Plan
             </Button>
             <Button
               type="button"
@@ -1087,7 +1370,7 @@ export const FinanceLoanFlow: React.FC<FinanceLoanFlowProps> = ({
           <div className="flex items-center gap-2 pb-3 border-b border-border/60">
             <FileSearch className="w-5 h-5 text-primary" />
             <div>
-              <h3 className="font-bold text-sm sm:text-base">Step 6: Credit Report &amp; Bureau OTP</h3>
+              <h3 className="font-bold text-sm sm:text-base">Step 4: Credit Report &amp; Bureau OTP</h3>
               <p className="text-xs text-muted-foreground">
                 Request credit bureau report. If Bureau OTP is required, verify below.
               </p>
@@ -1197,7 +1480,7 @@ export const FinanceLoanFlow: React.FC<FinanceLoanFlowProps> = ({
           <div className="flex items-center gap-2 pb-3 border-b border-border/60">
             <Building2 className="w-5 h-5 text-primary" />
             <div>
-              <h3 className="font-bold text-sm sm:text-base">Step 7: Bank Statements &amp; Banking Report</h3>
+              <h3 className="font-bold text-sm sm:text-base">Step 5: Bank Statements &amp; Banking Report</h3>
               <p className="text-xs text-muted-foreground">
                 Upload PDF bank statement(s), validate them, and request your banking report.
               </p>
@@ -1385,7 +1668,7 @@ export const FinanceLoanFlow: React.FC<FinanceLoanFlowProps> = ({
             <div className="flex items-center gap-2">
               <Award className="w-5 h-5 text-primary" />
               <div>
-                <h3 className="font-bold text-sm sm:text-base">Step 8–9: Reports, CAM Check &amp; NBFC Offers</h3>
+                <h3 className="font-bold text-sm sm:text-base">Step 6: Reports, CAM Check &amp; NBFC Offers</h3>
                 <p className="text-xs text-muted-foreground">
                   Once Credit &amp; Banking reports complete CAM readiness, evaluate and pick an NBFC offer.
                 </p>
@@ -1538,7 +1821,7 @@ export const FinanceLoanFlow: React.FC<FinanceLoanFlowProps> = ({
             {!selectedOffer && !isEnrolled && (
             <div className="rounded-xl border border-amber-300 bg-amber-50/60 dark:bg-amber-950/20 p-4 flex flex-wrap items-center justify-between gap-3 text-xs">
               <span className="text-amber-900 dark:text-amber-200 font-medium">
-                No NBFC offer selected yet. Return to Step 5 (CAM &amp; Offers) to select an eligible offer.
+                No NBFC offer selected yet. Return to Step 6 (CAM &amp; Offers) to select an eligible offer.
               </span>
               <Button type="button" size="sm" variant="outline" onClick={() => setStage("reports_offers")}>
                 Go to Offers
@@ -1565,7 +1848,7 @@ export const FinanceLoanFlow: React.FC<FinanceLoanFlowProps> = ({
           <div className="flex items-center gap-2 pb-3 border-b border-border/60">
             <CreditCard className="w-5 h-5 text-primary" />
             <div>
-              <h3 className="font-bold text-sm sm:text-base">Step 10–11: Processing Fee &amp; Final Submission</h3>
+              <h3 className="font-bold text-sm sm:text-base">Step 7: Processing Fee &amp; Final Submission</h3>
               <p className="text-xs text-muted-foreground">
                 Pay any required lender processing fee and submit the selected offer to auto-enroll.
               </p>
@@ -1575,7 +1858,7 @@ export const FinanceLoanFlow: React.FC<FinanceLoanFlowProps> = ({
           {!selectedOffer && !isEnrolled && (
             <div className="rounded-xl border border-amber-300 bg-amber-50/60 dark:bg-amber-950/20 p-4 flex flex-wrap items-center justify-between gap-3 text-xs">
               <span className="text-amber-900 dark:text-amber-200 font-medium">
-                No NBFC offer selected yet. Return to Step 5 (CAM &amp; Offers) to select an eligible offer.
+                No NBFC offer selected yet. Return to Step 6 (CAM &amp; Offers) to select an eligible offer.
               </span>
               <Button type="button" size="sm" variant="outline" onClick={() => setStage("reports_offers")}>
                 Go to Offers

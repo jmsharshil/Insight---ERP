@@ -25,10 +25,6 @@ import RoleBadge from "@/components/common/RoleBadge";
 import ConfirmDialog from "@/components/common/ConfirmDialog";
 import GlobalSearch from "@/components/common/GlobalSearch";
 import { NOTIFICATIONS } from "@/constants/dummy/notifications";
-import {
-  disableBrowserNotifications,
-  hasBrowserPushOptIn,
-} from "@/service/webPushService";
 
 export default function TopBar() {
   const { user, logout } = useAuth();
@@ -39,17 +35,7 @@ export default function TopBar() {
   const [showLogoutDialog, setShowLogoutDialog] = useState(false);
 
   const handleLogout = async () => {
-    if (hasBrowserPushOptIn()) {
-      try {
-        await Promise.race([
-          disableBrowserNotifications({ removeFirebaseToken: true }),
-          new Promise<void>((resolve) => setTimeout(resolve, 1500)),
-        ]);
-      } catch {
-        // Proceed with sign-out even if unregistration fails
-      }
-    }
-    logout();
+    await logout();
     toast.info("Signed out successfully");
     navigate("/login");
   };

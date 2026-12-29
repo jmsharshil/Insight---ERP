@@ -1,4 +1,4 @@
-import { useState, useMemo } from "react";
+import { useState, useMemo, useEffect } from "react";
 import { motion } from "framer-motion";
 import { Users, DoorOpen, Search, Plus, Pencil, Trash2 } from "lucide-react";
 import { Card, CardContent, CardHeader, CardTitle } from "@/components/ui/card";
@@ -7,6 +7,12 @@ import { Badge } from "@/components/ui/badge";
 import { Input } from "@/components/ui/input";
 import { Button } from "@/components/ui/button";
 import { Skeleton } from "@/components/ui/skeleton";
+import { useAuth } from "@/hooks/useAuth";
+import {
+  getFilterStorageKey,
+  loadPersistedFilters,
+  savePersistedFilters,
+} from "@/utils/persistedFilters";
 
 interface ClassroomTabProps {
   classrooms: ClassRoom[];
@@ -27,7 +33,15 @@ export default function ClassroomTab({
   onEditClassroomClick,
   onDeleteClassroomClick
 }: ClassroomTabProps) {
-  const [searchQuery, setSearchQuery] = useState("");
+  const { user } = useAuth();
+  const storageKey = getFilterStorageKey("courses_batches_classrooms", user?.id);
+  const [searchQuery, setSearchQuery] = useState(
+    () => loadPersistedFilters(storageKey, { searchQuery: "" }).searchQuery
+  );
+
+  useEffect(() => {
+    savePersistedFilters(storageKey, { searchQuery });
+  }, [storageKey, searchQuery]);
 
   const filteredClassrooms = useMemo(() => {
     return (classrooms || []).filter((c) => {

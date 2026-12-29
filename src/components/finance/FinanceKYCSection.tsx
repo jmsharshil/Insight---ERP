@@ -1,5 +1,5 @@
 import React from "react";
-import { ShieldCheck, Upload, UserCheck, Users, CheckCircle2, X } from "lucide-react";
+import { ShieldCheck, Upload, UserCheck, CheckCircle2, X } from "lucide-react";
 import { Label } from "@/components/ui/label";
 import { Input } from "@/components/ui/input";
 import {
@@ -23,7 +23,6 @@ interface FinanceKYCSectionProps {
   onChange: (updates: Partial<FinanceKYCData>) => void;
   disabled?: boolean;
   existingStudentAadhaar?: boolean;
-  existingStudentPan?: boolean;
   fieldErrors?: FieldErrors<string>;
   onClearError?: (field: string) => void;
 }
@@ -104,7 +103,6 @@ export const FinanceKYCSection: React.FC<FinanceKYCSectionProps> = ({
   onChange,
   disabled = false,
   existingStudentAadhaar = false,
-  existingStudentPan = false,
   fieldErrors,
   onClearError,
 }) => {
@@ -131,7 +129,7 @@ export const FinanceKYCSection: React.FC<FinanceKYCSectionProps> = ({
         <div className="grid grid-cols-1 sm:grid-cols-3 gap-4">
           <div className="space-y-1.5">
             <Label className="text-xs font-medium">
-              Student PAN Number <span className="text-destructive">*</span>
+              Student PAN Number (Optional)
             </Label>
             <Input
               value={kycData.studentPan}
@@ -198,295 +196,126 @@ export const FinanceKYCSection: React.FC<FinanceKYCSectionProps> = ({
         </div>
       </div>
 
-      {/* ─── Primary Applicant Selection ─────────────────────── */}
+      {/* ─── Primary Loan Applicant (Parent / Guardian Mandatory) ── */}
       <div className="space-y-4 pt-2 border-t border-border/60">
         <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-2">
           <div className="flex items-center gap-2">
             <UserCheck className="w-4 h-4 text-primary shrink-0" />
             <div>
-              <h4 className="text-sm font-bold text-foreground">Primary Loan Applicant</h4>
+              <h4 className="text-sm font-bold text-foreground">Primary Loan Applicant (Parent / Guardian)</h4>
               <p className="text-xs text-muted-foreground">
-                Choose whether the loan is in the student&apos;s name or parent/guardian&apos;s name.
+                Parent / Guardian is required as the primary loan applicant. Enter their KYC details and upload their PAN &amp; Aadhaar.
               </p>
             </div>
           </div>
-
-          <div className="grid grid-cols-2 gap-2 shrink-0">
-            {(["student", "parent"] as const).map((type) => (
-              <button
-                key={type}
-                type="button"
-                disabled={disabled}
-                onClick={() => onChange({ applicantType: type })}
-                className={`px-3 py-1.5 rounded-lg border text-xs font-semibold transition-all cursor-pointer ${
-                  kycData.applicantType === type
-                    ? "border-primary bg-primary/10 text-primary"
-                    : "border-border text-muted-foreground hover:bg-muted/40"
-                }`}
-              >
-                {type === "student" ? "Student" : "Parent / Guardian"}
-              </button>
-            ))}
-          </div>
+          <span className="px-3 py-1 rounded-lg border border-primary bg-primary/10 text-primary text-xs font-semibold shrink-0 self-start sm:self-auto">
+            Parent / Guardian (Required)
+          </span>
         </div>
 
-        {kycData.applicantType === "student" ? (
-          <div className="grid grid-cols-1 sm:grid-cols-2 gap-4 bg-muted/20 p-3.5 rounded-xl border border-border/50">
+        <div className="space-y-4 bg-muted/20 p-4 rounded-xl border border-border/50">
+          <div className="grid grid-cols-1 sm:grid-cols-3 gap-3">
+            <div className="space-y-1.5">
+              <Label className="text-xs font-medium">Applicant Full Name *</Label>
+              <Input
+                value={kycData.applicantName}
+                disabled={disabled}
+                maxLength={120}
+                onChange={(e) => updateField("applicantName", { applicantName: e.target.value })}
+                placeholder="Parent full name"
+                className={errorInputClass(Boolean(err("applicantName")), "h-10 text-xs sm:text-sm")}
+              />
+              <FieldError message={err("applicantName")} />
+            </div>
+            <div className="space-y-1.5">
+              <Label className="text-xs font-medium">Applicant Mobile *</Label>
+              <Input
+                value={kycData.applicantPhone}
+                disabled={disabled}
+                type="tel"
+                inputMode="numeric"
+                maxLength={10}
+                onChange={(e) => updateField("applicantPhone", { applicantPhone: sanitizePhone(e.target.value) })}
+                placeholder="10-digit mobile"
+                className={errorInputClass(Boolean(err("applicantPhone")), "h-10 text-xs sm:text-sm font-mono")}
+              />
+              <FieldError message={err("applicantPhone")} />
+            </div>
+            <div className="space-y-1.5">
+              <Label className="text-xs font-medium">Applicant Email</Label>
+              <Input
+                type="email"
+                value={kycData.applicantEmail}
+                disabled={disabled}
+                maxLength={150}
+                onChange={(e) => updateField("applicantEmail", { applicantEmail: e.target.value })}
+                placeholder="parent@example.com"
+                className={errorInputClass(Boolean(err("applicantEmail")), "h-10 text-xs sm:text-sm")}
+              />
+              <FieldError message={err("applicantEmail")} />
+            </div>
+            <div className="space-y-1.5">
+              <Label className="text-xs font-medium">Applicant PAN *</Label>
+              <Input
+                value={kycData.applicantPan}
+                disabled={disabled}
+                maxLength={10}
+                onChange={(e) => updateField("applicantPan", { applicantPan: sanitizePan(e.target.value) })}
+                placeholder="ABCDE1234F"
+                className={errorInputClass(Boolean(err("applicantPan")), "h-10 text-xs sm:text-sm font-mono uppercase")}
+              />
+              <FieldError message={err("applicantPan")} />
+            </div>
+            <div className="space-y-1.5">
+              <Label className="text-xs font-medium">Applicant Aadhaar *</Label>
+              <Input
+                value={kycData.applicantAadhaar}
+                disabled={disabled}
+                maxLength={12}
+                inputMode="numeric"
+                onChange={(e) => updateField("applicantAadhaar", { applicantAadhaar: sanitizeAadhaar(e.target.value) })}
+                placeholder="12-digit Aadhaar"
+                className={errorInputClass(Boolean(err("applicantAadhaar")), "h-10 text-xs sm:text-sm font-mono")}
+              />
+              <FieldError message={err("applicantAadhaar")} />
+            </div>
+            <div className="space-y-1.5">
+              <Label className="text-xs font-medium">Date of Birth</Label>
+              <Input
+                type="date"
+                value={kycData.applicantDob}
+                disabled={disabled}
+                onChange={(e) => onChange({ applicantDob: e.target.value })}
+                className="h-10 text-xs sm:text-sm"
+              />
+            </div>
+          </div>
+
+          <div className="grid grid-cols-1 sm:grid-cols-3 gap-3">
             <DocPicker
-              label="Applicant PAN Document (Student)"
+              label="Applicant PAN Document"
               required
               file={kycData.applicantPanFile}
               onFileChange={(f) => updateField("applicantPanFile", { applicantPanFile: f })}
               disabled={disabled}
-              hasFallback={existingStudentPan}
               error={err("applicantPanFile")}
             />
             <DocPicker
-              label="Applicant Aadhaar Document (Student)"
+              label="Applicant Aadhaar Document"
               required
-              file={kycData.applicantAadhaarFile || kycData.studentAadhaarFile}
+              file={kycData.applicantAadhaarFile}
               onFileChange={(f) => updateField("applicantAadhaarFile", { applicantAadhaarFile: f })}
               disabled={disabled}
-              hasFallback={existingStudentAadhaar}
               error={err("applicantAadhaarFile")}
             />
+            <DocPicker
+              label="Applicant Photo (Optional)"
+              file={kycData.applicantPhotoFile}
+              onFileChange={(f) => onChange({ applicantPhotoFile: f })}
+              disabled={disabled}
+            />
           </div>
-        ) : (
-          <div className="space-y-4 bg-muted/20 p-4 rounded-xl border border-border/50">
-            <p className="text-xs text-muted-foreground">
-              Since the loan is in the parent&apos;s name, enter their KYC details and upload their PAN &amp; Aadhaar.
-            </p>
-            <div className="grid grid-cols-1 sm:grid-cols-3 gap-3">
-              <div className="space-y-1.5">
-                <Label className="text-xs font-medium">Applicant Full Name *</Label>
-                <Input
-                  value={kycData.applicantName}
-                  disabled={disabled}
-                  maxLength={120}
-                  onChange={(e) => updateField("applicantName", { applicantName: e.target.value })}
-                  placeholder="Parent full name"
-                  className={errorInputClass(Boolean(err("applicantName")), "h-10 text-xs sm:text-sm")}
-                />
-                <FieldError message={err("applicantName")} />
-              </div>
-              <div className="space-y-1.5">
-                <Label className="text-xs font-medium">Applicant Mobile *</Label>
-                <Input
-                  value={kycData.applicantPhone}
-                  disabled={disabled}
-                  type="tel"
-                  inputMode="numeric"
-                  maxLength={10}
-                  onChange={(e) => updateField("applicantPhone", { applicantPhone: sanitizePhone(e.target.value) })}
-                  placeholder="10-digit mobile"
-                  className={errorInputClass(Boolean(err("applicantPhone")), "h-10 text-xs sm:text-sm font-mono")}
-                />
-                <FieldError message={err("applicantPhone")} />
-              </div>
-              <div className="space-y-1.5">
-                <Label className="text-xs font-medium">Applicant Email</Label>
-                <Input
-                  type="email"
-                  value={kycData.applicantEmail}
-                  disabled={disabled}
-                  maxLength={150}
-                  onChange={(e) => updateField("applicantEmail", { applicantEmail: e.target.value })}
-                  placeholder="parent@example.com"
-                  className={errorInputClass(Boolean(err("applicantEmail")), "h-10 text-xs sm:text-sm")}
-                />
-                <FieldError message={err("applicantEmail")} />
-              </div>
-              <div className="space-y-1.5">
-                <Label className="text-xs font-medium">Applicant PAN *</Label>
-                <Input
-                  value={kycData.applicantPan}
-                  disabled={disabled}
-                  maxLength={10}
-                  onChange={(e) => updateField("applicantPan", { applicantPan: sanitizePan(e.target.value) })}
-                  placeholder="ABCDE1234F"
-                  className={errorInputClass(Boolean(err("applicantPan")), "h-10 text-xs sm:text-sm font-mono uppercase")}
-                />
-                <FieldError message={err("applicantPan")} />
-              </div>
-              <div className="space-y-1.5">
-                <Label className="text-xs font-medium">Applicant Aadhaar *</Label>
-                <Input
-                  value={kycData.applicantAadhaar}
-                  disabled={disabled}
-                  maxLength={12}
-                  inputMode="numeric"
-                  onChange={(e) => updateField("applicantAadhaar", { applicantAadhaar: sanitizeAadhaar(e.target.value) })}
-                  placeholder="12-digit Aadhaar"
-                  className={errorInputClass(Boolean(err("applicantAadhaar")), "h-10 text-xs sm:text-sm font-mono")}
-                />
-                <FieldError message={err("applicantAadhaar")} />
-              </div>
-              <div className="space-y-1.5">
-                <Label className="text-xs font-medium">Date of Birth</Label>
-                <Input
-                  type="date"
-                  value={kycData.applicantDob}
-                  disabled={disabled}
-                  onChange={(e) => onChange({ applicantDob: e.target.value })}
-                  className="h-10 text-xs sm:text-sm"
-                />
-              </div>
-            </div>
-
-            <div className="grid grid-cols-1 sm:grid-cols-3 gap-3">
-              <DocPicker
-                label="Applicant PAN Document"
-                required
-                file={kycData.applicantPanFile}
-                onFileChange={(f) => updateField("applicantPanFile", { applicantPanFile: f })}
-                disabled={disabled}
-                error={err("applicantPanFile")}
-              />
-              <DocPicker
-                label="Applicant Aadhaar Document"
-                required
-                file={kycData.applicantAadhaarFile}
-                onFileChange={(f) => updateField("applicantAadhaarFile", { applicantAadhaarFile: f })}
-                disabled={disabled}
-                error={err("applicantAadhaarFile")}
-              />
-              <DocPicker
-                label="Applicant Photo (Optional)"
-                file={kycData.applicantPhotoFile}
-                onFileChange={(f) => onChange({ applicantPhotoFile: f })}
-                disabled={disabled}
-              />
-            </div>
-          </div>
-        )}
-      </div>
-
-      {/* ─── Optional Co-Applicant ───────────────────────────── */}
-      <div className="space-y-4 pt-2 border-t border-border/60">
-        <div className="flex items-center justify-between gap-3">
-          <div className="flex items-center gap-2">
-            <Users className="w-4 h-4 text-primary shrink-0" />
-            <div>
-              <h4 className="text-sm font-bold text-foreground">Add Co-Applicant (Optional)</h4>
-              <p className="text-xs text-muted-foreground">
-                Include a parent/guardian as co-applicant to strengthen loan eligibility.
-              </p>
-            </div>
-          </div>
-          <input
-            type="checkbox"
-            checked={kycData.includeCoApplicant}
-            disabled={disabled}
-            onChange={(e) => onChange({ includeCoApplicant: e.target.checked })}
-            className="h-4 w-4 rounded border-border text-primary cursor-pointer"
-          />
         </div>
-
-        {kycData.includeCoApplicant && (
-          <div className="space-y-4 bg-muted/20 p-4 rounded-xl border border-border/50">
-            <div className="grid grid-cols-1 sm:grid-cols-3 gap-3">
-              <div className="space-y-1.5">
-                <Label className="text-xs font-medium">Co-Applicant Full Name *</Label>
-                <Input
-                  value={kycData.coApplicantName}
-                  disabled={disabled}
-                  maxLength={120}
-                  onChange={(e) => updateField("coApplicantName", { coApplicantName: e.target.value })}
-                  placeholder="Full name"
-                  className={errorInputClass(Boolean(err("coApplicantName")), "h-10 text-xs sm:text-sm")}
-                />
-                <FieldError message={err("coApplicantName")} />
-              </div>
-              <div className="space-y-1.5">
-                <Label className="text-xs font-medium">Co-Applicant Mobile *</Label>
-                <Input
-                  value={kycData.coApplicantPhone}
-                  disabled={disabled}
-                  type="tel"
-                  inputMode="numeric"
-                  maxLength={10}
-                  onChange={(e) => updateField("coApplicantPhone", { coApplicantPhone: sanitizePhone(e.target.value) })}
-                  placeholder="10-digit mobile"
-                  className={errorInputClass(Boolean(err("coApplicantPhone")), "h-10 text-xs sm:text-sm font-mono")}
-                />
-                <FieldError message={err("coApplicantPhone")} />
-              </div>
-              <div className="space-y-1.5">
-                <Label className="text-xs font-medium">Co-Applicant Email</Label>
-                <Input
-                  type="email"
-                  value={kycData.coApplicantEmail}
-                  disabled={disabled}
-                  maxLength={150}
-                  onChange={(e) => updateField("coApplicantEmail", { coApplicantEmail: e.target.value })}
-                  placeholder="email@example.com"
-                  className={errorInputClass(Boolean(err("coApplicantEmail")), "h-10 text-xs sm:text-sm")}
-                />
-                <FieldError message={err("coApplicantEmail")} />
-              </div>
-              <div className="space-y-1.5">
-                <Label className="text-xs font-medium">Co-Applicant PAN *</Label>
-                <Input
-                  value={kycData.coApplicantPan}
-                  disabled={disabled}
-                  maxLength={10}
-                  onChange={(e) => updateField("coApplicantPan", { coApplicantPan: sanitizePan(e.target.value) })}
-                  placeholder="ABCDE1234F"
-                  className={errorInputClass(Boolean(err("coApplicantPan")), "h-10 text-xs sm:text-sm font-mono uppercase")}
-                />
-                <FieldError message={err("coApplicantPan")} />
-              </div>
-              <div className="space-y-1.5">
-                <Label className="text-xs font-medium">Co-Applicant Aadhaar *</Label>
-                <Input
-                  value={kycData.coApplicantAadhaar}
-                  disabled={disabled}
-                  maxLength={12}
-                  inputMode="numeric"
-                  onChange={(e) => updateField("coApplicantAadhaar", { coApplicantAadhaar: sanitizeAadhaar(e.target.value) })}
-                  placeholder="12-digit Aadhaar"
-                  className={errorInputClass(Boolean(err("coApplicantAadhaar")), "h-10 text-xs sm:text-sm font-mono")}
-                />
-                <FieldError message={err("coApplicantAadhaar")} />
-              </div>
-              <div className="space-y-1.5">
-                <Label className="text-xs font-medium">Date of Birth</Label>
-                <Input
-                  type="date"
-                  value={kycData.coApplicantDob}
-                  disabled={disabled}
-                  onChange={(e) => onChange({ coApplicantDob: e.target.value })}
-                  className="h-10 text-xs sm:text-sm"
-                />
-              </div>
-            </div>
-
-            <div className="grid grid-cols-1 sm:grid-cols-3 gap-3">
-              <DocPicker
-                label="Co-Applicant PAN Document"
-                required
-                file={kycData.coApplicantPanFile}
-                onFileChange={(f) => updateField("coApplicantPanFile", { coApplicantPanFile: f })}
-                disabled={disabled}
-                error={err("coApplicantPanFile")}
-              />
-              <DocPicker
-                label="Co-Applicant Aadhaar Document"
-                required
-                file={kycData.coApplicantAadhaarFile}
-                onFileChange={(f) => updateField("coApplicantAadhaarFile", { coApplicantAadhaarFile: f })}
-                disabled={disabled}
-                error={err("coApplicantAadhaarFile")}
-              />
-              <DocPicker
-                label="Co-Applicant Photo (Optional)"
-                file={kycData.coApplicantPhotoFile}
-                onFileChange={(f) => onChange({ coApplicantPhotoFile: f })}
-                disabled={disabled}
-              />
-            </div>
-          </div>
-        )}
       </div>
     </div>
   );

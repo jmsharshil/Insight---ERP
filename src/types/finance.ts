@@ -39,6 +39,61 @@ export interface FinanceLoanStructure {
   emiAmount?: number;
 }
 
+export type FinanceResumeStep =
+  | "CREATE_STUDENT_AND_KYC"
+  | "CREATE_LOAN"
+  | "PARTICIPANT_OTP"
+  | "CREDIT_REPORT"
+  | "CREDIT_REPORT_OTP"
+  | "CREDIT_REPORT_POLL"
+  | "BANK_STATEMENTS"
+  | "BANKING_REPORT_POLL"
+  | "OFFER_EVALUATION"
+  | "OFFER_EVALUATION_POLL"
+  | "SELECT_OFFER_OR_PAY_PROCESSING_FEE"
+  | "PAY_PROCESSING_FEE"
+  | "SUBMIT_OFFER"
+  | "COMPLETED"
+  | "REJECTED"
+  | string;
+
+export interface SchoFeeMonthPlan {
+  id?: string;
+  months: number;
+  name?: string;
+  institute_base_amount?: string | number;
+  institute_per_installment_amount?: string | number;
+  institute_total_amount?: string | number;
+  icsi_fees_amount?: string | number;
+  schofee_base_amount?: string | number;
+  schofee_processing_fee_percent?: string | number;
+  schofee_processing_fee_amount?: string | number;
+  schofee_total_amount?: string | number;
+  schofee_per_installment_amount?: string | number;
+  schofee_course_id?: string | null;
+  schofee_course_code?: string | null;
+  is_synced?: boolean;
+  is_active?: boolean;
+}
+
+export interface FinanceBankStatementItem {
+  id?: number | string;
+  document_id?: string;
+  documentId?: string;
+  bank_id?: number;
+  status?: string;
+  file_name?: string;
+  filename?: string;
+}
+
+export interface FinanceFeeStructureSyncResponse {
+  fee_structure_id?: string;
+  synced_count?: number;
+  month_plans?: SchoFeeMonthPlan[];
+  results?: SchoFeeMonthPlan[];
+  message?: string;
+}
+
 export interface FinanceApplication {
   id: number;
   admission_id: number;
@@ -46,14 +101,37 @@ export interface FinanceApplication {
   admission_name?: string;
   external_student_ref?: string;
   status: string;
+  resume_step?: FinanceResumeStep;
+  is_completed?: boolean;
+  next_action?: string | null;
+  rejection_reason?: string | null;
   schofee_student_id: string;
   schofee_loan_app_id?: string | null;
+  schofee_course_id?: string | null;
+  course_resolution_source?:
+    | "fee_structure_month_plan"
+    | "course_mapping_tenure"
+    | "course_mapping_course"
+    | "course_mapping_default"
+    | string
+    | null;
+  matched_month_plan?: SchoFeeMonthPlan | null;
   number_of_emis?: number;
   number_of_advance_emi?: number;
   downpayment_amount?: string | number;
   estimated_emi_amount?: string | number;
   loan_application_code?: string | null;
   schofee_status?: string | null;
+  credit_request_id?: string | null;
+  credit_status?: string | null;
+  banking_status?: string | null;
+  evaluation_status?: string | null;
+  selected_offer_id?: string | null;
+  processing_fee_status?: string | null;
+  processing_fee_url?: string | null;
+  submission_id?: string | null;
+  submission_status?: string | null;
+  bank_statements?: FinanceBankStatementItem[];
   loan_structure?: FinanceLoanStructure | null;
   consent?: {
     consentedAt?: string | null;

@@ -11,6 +11,12 @@ import {
   XAxis, YAxis, Tooltip, CartesianGrid, Legend, ScatterChart, Scatter,
 } from "recharts";
 import { useToast } from "@/hooks/useToast";
+import { useAuth } from "@/hooks/useAuth";
+import {
+  getFilterStorageKey,
+  loadPersistedFilters,
+  savePersistedFilters,
+} from "@/utils/persistedFilters";
 import {
   REPORT_KPIS, FEE_MONTHLY, PAYMENT_MODES, FEE_STATUS_ROWS, ATTENDANCE_TREND,
   ROOM_OCCUPANCY, FACULTY_LOAD, SUBJECT_AVG, ATT_VS_SCORE, CRM_FUNNEL,
@@ -55,6 +61,16 @@ const tooltipStyle = { backgroundColor: "#2e3032", border: "none", borderRadius:
 
 export default function ReportsPage() {
   const toast = useToast();
+  const { user } = useAuth();
+  const storageKey = getFilterStorageKey("reports", user?.id);
+  const [activeTab, setActiveTab] = useState(
+    () => loadPersistedFilters(storageKey, { tab: "fees" }).tab,
+  );
+
+  useEffect(() => {
+    savePersistedFilters(storageKey, { tab: activeTab });
+  }, [storageKey, activeTab]);
+
   const exportReport = (type: string) => toast.success(`Export started. Your ${type} download will begin shortly.`);
 
   return (
@@ -68,7 +84,7 @@ export default function ReportsPage() {
         <KPI title="New Admissions" value={REPORT_KPIS.newAdmissions} icon={GraduationCap} />
         <KPI title="CRM Conversion" value={REPORT_KPIS.conversionRate} suffix="%" icon={Users} />
       </div>
-      <Tabs defaultValue="fees">
+      <Tabs value={activeTab} onValueChange={setActiveTab}>
         <TabsList className="flex-wrap h-auto">
           <TabsTrigger value="fees">Fees</TabsTrigger>
           <TabsTrigger value="attendance">Attendance</TabsTrigger>

@@ -44,6 +44,8 @@ import { feesActions } from "@/redux/actions";
 import { API } from "@/service/api";
 import type { AppDispatch } from "@/store";
 import { getAllowedPaymentActions } from "../dialogs/VerifyPaymentDialog";
+import { useAuth } from "@/hooks/useAuth";
+import { clearPersistedFilters, getFilterStorageKey } from "@/utils/persistedFilters";
 
 export interface AdmissionPaymentSummary {
   admission_id: number | string;
@@ -219,6 +221,9 @@ export default function PaymentsTab({
   paymentsRefreshKey = 0,
 }: PaymentsTabProps) {
   const dispatch = useDispatch<AppDispatch>();
+  const { user } = useAuth();
+  const payFiltersKey = getFilterStorageKey("fees_payments", user?.id);
+  const payPageKey = `${payFiltersKey}:page`;
 
   // Detailed payment drawer state (GET /api/v1/payments/<admission_id>/)
   const [selectedAdmissionId, setSelectedAdmissionId] = useState<number | string | null>(null);
@@ -313,6 +318,8 @@ export default function PaymentsTab({
     Boolean(payDateTo);
 
   const handleResetFilters = () => {
+    clearPersistedFilters(payFiltersKey);
+    clearPersistedFilters(payPageKey);
     setPayStudentName("");
     setPayStatus("all");
     setPayMode?.("all");

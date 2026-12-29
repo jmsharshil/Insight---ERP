@@ -91,11 +91,11 @@ export default function LoginPage() {
     }
   }, [setValue, searchParams]);
 
-  const { isAuthenticated, user, logout } = useAuth();
+  const { isAuthenticated, user, clearSession } = useAuth();
 
   if (isAuthenticated) {
     if (user?.role === "student" || user?.role === "parents" || user?.role === "parent") {
-      logout();
+      clearSession();
     } else {
       return <Navigate to="/dashboard" replace />;
     }

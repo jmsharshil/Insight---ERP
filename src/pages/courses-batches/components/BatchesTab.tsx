@@ -14,6 +14,12 @@ import {
 import { Skeleton } from "@/components/ui/skeleton";
 import { Tooltip, TooltipContent, TooltipProvider, TooltipTrigger } from "@/components/ui/tooltip";
 import { cn } from "@/lib/utils";
+import { useAuth } from "@/hooks/useAuth";
+import {
+  getFilterStorageKey,
+  loadPersistedFilters,
+  savePersistedFilters,
+} from "@/utils/persistedFilters";
 
 interface Course {
   id: string;
@@ -115,8 +121,19 @@ export default function BatchesTab({
   onViewBatchDetails,
   onRetry,
 }: BatchesTabProps) {
-  const [searchQuery, setSearchQuery] = useState("");
-  const [statusFilter, setStatusFilter] = useState("all");
+  const { user } = useAuth();
+  const storageKey = getFilterStorageKey("courses_batches_batches", user?.id);
+  const initialPersisted = loadPersistedFilters(storageKey, {
+    searchQuery: "",
+    statusFilter: "all",
+  });
+
+  const [searchQuery, setSearchQuery] = useState(initialPersisted.searchQuery);
+  const [statusFilter, setStatusFilter] = useState(initialPersisted.statusFilter);
+
+  useEffect(() => {
+    savePersistedFilters(storageKey, { searchQuery, statusFilter });
+  }, [storageKey, searchQuery, statusFilter]);
 
   const courseMap = useMemo(() => {
     const map = new Map<string, string>();

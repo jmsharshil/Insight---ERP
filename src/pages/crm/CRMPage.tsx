@@ -72,6 +72,11 @@ import {
 import { useUI } from "@/hooks/useUI";
 import { useAuth } from "@/hooks/useAuth";
 import { useToast } from "@/hooks/useToast";
+import {
+  getFilterStorageKey,
+  loadPersistedFilters,
+  savePersistedFilters,
+} from "@/utils/persistedFilters";
 import { LEAD_STATUS_META, STAGE_COLORS, type LeadStatus } from "@/constants/dummy/crm";
 import { formatDate, cn } from "@/lib/utils";
 
@@ -130,8 +135,36 @@ export default function CRMPage() {
   const urlTab = searchParams.get("tab");
   const urlLeadId = searchParams.get("leadId");
 
-  const [tab, setTab] = useState("table");
-  const [stageFilter, setStageFilter] = useState("all");
+  const crmStorageKey = getFilterStorageKey("crm_page", user?.id);
+  const crmPageStorageKey = `${crmStorageKey}:page`;
+  const validTabs = ["table", "pipeline", "analytics", "field-activities", "transfer-requests"];
+  const persistedCrmState = loadPersistedFilters(crmStorageKey, {
+    tab: "table",
+    stageFilter: "all",
+  });
+  const savedCrmPage = Number(loadPersistedFilters(crmPageStorageKey, { page: 1 }).page);
+  const initialPage = Number.isFinite(savedCrmPage) && savedCrmPage >= 1 ? savedCrmPage : 1;
+
+  const isUrlTabValid =
+    Boolean(urlTab) &&
+    validTabs.includes(urlTab as string) &&
+    (urlTab !== "transfer-requests" || canReviewTransfers);
+
+  const initialTab = isUrlTabValid
+    ? (urlTab as string)
+    : validTabs.includes(persistedCrmState.tab) &&
+        (persistedCrmState.tab !== "transfer-requests" || canReviewTransfers)
+      ? persistedCrmState.tab
+      : "table";
+
+  const initialStageFilter = initialTab === "pipeline" ? "all" : persistedCrmState.stageFilter;
+
+  const [tab, setTab] = useState(initialTab);
+  const [stageFilter, setStageFilter] = useState(initialStageFilter);
+
+  useEffect(() => {
+    savePersistedFilters(crmStorageKey, { tab, stageFilter });
+  }, [crmStorageKey, tab, stageFilter]);
   const [selectedLead, setSelectedLead] = useState<APILead | null>(null);
   const [isLeadDetailLoading, setIsLeadDetailLoading] = useState(false);
   const [isEditLeadOpen, setIsEditLeadOpen] = useState(false);
@@ -176,6 +209,7 @@ export default function CRMPage() {
   /* ─── Fetch leads list ─────────────────────────────────────── */
   const fetchLeads = useCallback(
     (page: number = 1, stage: string = stageFilter) => {
+      savePersistedFilters(crmPageStorageKey, { page });
       const params = new URLSearchParams();
       params.set("page", String(page));
       if (user && user.role === "branch_manager" && user.branch) {
@@ -211,7 +245,7 @@ export default function CRMPage() {
         },
       });
     },
-    [dispatch, toast, user, stageFilter],
+    [dispatch, toast, user, stageFilter, crmPageStorageKey],
   );
 
   const handleStageChange = useCallback(
@@ -232,7 +266,7 @@ export default function CRMPage() {
   );
 
   useEffect(() => {
-    fetchLeads(1, "all");
+    fetchLeads(initialPage, initialStageFilter);
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, []);
 

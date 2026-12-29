@@ -58,6 +58,11 @@ import {
   hasErrors,
   firstError,
 } from "@/utils/formValidation";
+import {
+  getFilterStorageKey,
+  loadPersistedFilters,
+  savePersistedFilters,
+} from "@/utils/persistedFilters";
 
 export default function LevelsTab() {
   const dispatch = useDispatch<AppDispatch>();
@@ -74,7 +79,14 @@ export default function LevelsTab() {
   } = useSelector((state: RootState) => state.levels);
 
   // Component States
-  const [selectedCourseId, setSelectedCourseId] = useState<string>("");
+  const storageKey = getFilterStorageKey("courses_batches_levels", user?.id);
+  const [selectedCourseId, setSelectedCourseId] = useState<string>(
+    () => loadPersistedFilters(storageKey, { selectedCourseId: "" }).selectedCourseId
+  );
+
+  useEffect(() => {
+    savePersistedFilters(storageKey, { selectedCourseId });
+  }, [storageKey, selectedCourseId]);
   const [isFormOpen, setIsFormOpen] = useState(false);
   const [isSubmitting, setIsSubmitting] = useState(false);
   const [editingLevel, setEditingLevel] = useState<LevelRecord | null>(null);
@@ -104,7 +116,7 @@ export default function LevelsTab() {
 
   // Auto-select first course when courses load
   useEffect(() => {
-    if (courses.length > 0 && !selectedCourseId) {
+    if (courses.length > 0 && (!selectedCourseId || !courses.some((c) => String(c.id) === selectedCourseId))) {
       setSelectedCourseId(String(courses[0].id));
     }
   }, [courses, selectedCourseId]);

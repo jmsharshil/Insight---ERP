@@ -10,6 +10,11 @@ import type { ItemCategory } from "@/redux/slices/inventorySlice";
 import type { RootState, AppDispatch } from "@/store";
 import { useToast } from "@/hooks/useToast";
 import { useAuth } from "@/hooks/useAuth";
+import {
+  getFilterStorageKey,
+  loadPersistedFilters,
+  savePersistedFilters,
+} from "@/utils/persistedFilters";
 import { TableSkeleton } from "@/components/common/Skeletons";
 import { Button } from "@/components/ui/button";
 import { Input } from "@/components/ui/input";
@@ -63,8 +68,15 @@ export default function CategoriesTab() {
   const { categories, categoriesCount, categoriesLoading } = useSelector((s: RootState) => s.inventory);
 
   const isSuperAdmin = user?.role === "super_admin";
+  const storageKey = getFilterStorageKey("inventory_categories", user?.id);
   const [branches, setBranches]             = useState<{ id: string; name: string; city: string }[]>([]);
-  const [selectedBranch, setSelectedBranch] = useState("");
+  const [selectedBranch, setSelectedBranch] = useState(
+    () => loadPersistedFilters(storageKey, { selectedBranch: "" }).selectedBranch,
+  );
+
+  useEffect(() => {
+    savePersistedFilters(storageKey, { selectedBranch });
+  }, [storageKey, selectedBranch]);
 
   useEffect(() => {
     if (isSuperAdmin) {

@@ -81,6 +81,11 @@ import {
   firstError,
 } from "@/utils/formValidation";
 import { FieldError, errorInputClass } from "@/components/common/FieldError";
+import {
+  getFilterStorageKey,
+  loadPersistedFilters,
+  savePersistedFilters,
+} from "@/utils/persistedFilters";
 
 const MONTHS = ["Mar 2024", "Apr 2024", "May 2024"];
 
@@ -115,7 +120,18 @@ export default function FacultyPage() {
   const [isSessionSheetOpen, setIsSessionSheetOpen] = useState(false);
   const [selectedSessionId, setSelectedSessionId] = useState<string | null>(null);
 
-  const [payrollMonth, setPayrollMonth] = useState<string>("All Months");
+  const storageKey = getFilterStorageKey("faculty_page", user?.id);
+  const currentMonthStr = (() => {
+    const d = new Date();
+    return `${d.getFullYear()}-${String(d.getMonth() + 1).padStart(2, "0")}`;
+  })();
+  const persistedFilters = loadPersistedFilters(storageKey, {
+    payrollMonth: "All Months",
+    summaryMonth: currentMonthStr,
+    summaryFacultyId: "",
+  });
+
+  const [payrollMonth, setPayrollMonth] = useState<string>(persistedFilters.payrollMonth);
   const [payrolls, setPayrolls] = useState<any[]>([]);
   const [payrollLoading, setPayrollLoading] = useState(false);
   const [confirmApprove, setConfirmApprove] = useState(false);
@@ -161,11 +177,16 @@ export default function FacultyPage() {
     auto_halfday_deduction: true,
   });
 
-  const [summaryMonth, setSummaryMonth] = useState(() => {
-    const d = new Date();
-    return `${d.getFullYear()}-${String(d.getMonth() + 1).padStart(2, "0")}`;
-  });
-  const [summaryFacultyId, setSummaryFacultyId] = useState<string>("");
+  const [summaryMonth, setSummaryMonth] = useState(persistedFilters.summaryMonth);
+  const [summaryFacultyId, setSummaryFacultyId] = useState<string>(persistedFilters.summaryFacultyId);
+
+  useEffect(() => {
+    savePersistedFilters(storageKey, {
+      payrollMonth,
+      summaryMonth,
+      summaryFacultyId,
+    });
+  }, [storageKey, payrollMonth, summaryMonth, summaryFacultyId]);
   const [summaryData, setSummaryData] = useState<any>(null);
   const [summaryLoading, setSummaryLoading] = useState(false);
   const [hasFetchedFaculties, setHasFetchedFaculties] = useState(false);

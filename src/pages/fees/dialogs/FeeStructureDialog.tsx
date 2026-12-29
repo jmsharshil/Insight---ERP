@@ -82,6 +82,7 @@ export function FeeStructureDialog({
   const [installmentMonths, setInstallmentMonths] = useState<number[]>([]);
   const [monthInput, setMonthInput] = useState("");
   const [installmentChargePercent, setInstallmentChargePercent] = useState("1.00");
+  const [schofeeProcessingFeePercent, setSchofeeProcessingFeePercent] = useState("1.00");
   const [localErrors, setLocalErrors] = useState<Record<string, string>>({});
   const [instituteFeesModule1, setInstituteFeesModule1] = useState("");
   const [instituteFeesModule2, setInstituteFeesModule2] = useState("");
@@ -360,6 +361,13 @@ export function FeeStructureDialog({
           ? String(structure.installment_charge_percent)
           : "1.00"
       );
+      setSchofeeProcessingFeePercent(
+        structure.schofee_processing_fee_percent !== undefined &&
+          structure.schofee_processing_fee_percent !== null &&
+          structure.schofee_processing_fee_percent !== ""
+          ? String(structure.schofee_processing_fee_percent)
+          : "1.00"
+      );
       setAttempt(structure.attempt || "june");
       setYear(structure.year ? String(structure.year) : getAvailableYears("other", "june")[0]);
       setDescription(structure.description || "");
@@ -383,6 +391,7 @@ export function FeeStructureDialog({
       setInstallmentMonths([]);
       setMonthInput("");
       setInstallmentChargePercent("1.00");
+      setSchofeeProcessingFeePercent("1.00");
       setIcsiRegistrationFees("");
       setIcsiExamFees("");
       setIcsiRegistrationFeesViaCseet("");
@@ -479,6 +488,8 @@ export function FeeStructureDialog({
     ).sort((a, b) => a - b);
     const chargePctVal =
       installmentChargePercent.trim() === "" ? 1 : Number(installmentChargePercent);
+    const processingFeePctVal =
+      schofeeProcessingFeePercent.trim() === "" ? 1 : Number(schofeeProcessingFeePercent);
 
     let tokenErr = validateNonNegativeNumber(tokenAmount, false, "Token amount");
     if (!tokenErr && tokenAmount.trim() && finalTotalAmount > 0 && Number(tokenAmount) > finalTotalAmount) {
@@ -533,6 +544,11 @@ export function FeeStructureDialog({
         false,
         "Installment charge percentage",
       ),
+      schofee_processing_fee_percent: validateNonNegativeNumber(
+        schofeeProcessingFeePercent,
+        false,
+        "SchoFee processing fee percentage",
+      ),
     };
 
     const validationErrors = cleanErrors(rawErrors) as Record<string, string>;
@@ -564,6 +580,10 @@ export function FeeStructureDialog({
       after_24_hours_till_15_days_amount: after24Val,
       installment_months: sortedUniqueMonths,
       installment_charge_percent: (Number.isFinite(chargePctVal) ? chargePctVal : 1).toFixed(2),
+      schofee_processing_fee_percent: (Number.isFinite(processingFeePctVal)
+        ? processingFeePctVal
+        : 1
+      ).toFixed(2),
       group_module: null,
       attempt,
       year,
@@ -1124,6 +1144,26 @@ export function FeeStructureDialog({
               <FieldError message={getFieldError("installment_charge_percent")} />
               <p className="text-[11px] text-muted-foreground mt-1">
                 Default is 1.00% added per installment (rounded to the nearest whole rupee).
+              </p>
+            </div>
+
+            <div>
+              <Label htmlFor="fs-schofee-fee">SchoFee Processing Fee (%)</Label>
+              <Input
+                id="fs-schofee-fee"
+                type="text"
+                inputMode="decimal"
+                value={schofeeProcessingFeePercent}
+                onChange={(e) => {
+                  setSchofeeProcessingFeePercent(sanitizeDecimal(e.target.value));
+                  clearFieldError("schofee_processing_fee_percent");
+                }}
+                placeholder="1.00"
+                className={errorInputClass(Boolean(getFieldError("schofee_processing_fee_percent")), "mt-1")}
+              />
+              <FieldError message={getFieldError("schofee_processing_fee_percent")} />
+              <p className="text-[11px] text-muted-foreground mt-1">
+                Applied once on (Institute Fee + ICSI Fees) when building month-wise SchoFee courses.
               </p>
             </div>
           </div>

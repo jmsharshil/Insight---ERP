@@ -1,10 +1,16 @@
-import { useState, useMemo } from "react";
+import { useState, useMemo, useEffect } from "react";
 import { motion } from "framer-motion";
 import { BookOpen, Calendar, DollarSign, Search, AlertTriangle, Loader2, ChevronRight, Trash2 } from "lucide-react";
 import { Button } from "@/components/ui/button";
 import { Input } from "@/components/ui/input";
 import { Skeleton } from "@/components/ui/skeleton";
 import { cn } from "@/lib/utils";
+import { useAuth } from "@/hooks/useAuth";
+import {
+  getFilterStorageKey,
+  loadPersistedFilters,
+  savePersistedFilters,
+} from "@/utils/persistedFilters";
 
 interface Course {
   id: string;
@@ -36,7 +42,15 @@ export default function CoursesTab({
   canDelete,
   onRetry,
 }: CoursesTabProps) {
-  const [searchQuery, setSearchQuery] = useState("");
+  const { user } = useAuth();
+  const storageKey = getFilterStorageKey("courses_batches_courses", user?.id);
+  const [searchQuery, setSearchQuery] = useState(
+    () => loadPersistedFilters(storageKey, { searchQuery: "" }).searchQuery
+  );
+
+  useEffect(() => {
+    savePersistedFilters(storageKey, { searchQuery });
+  }, [storageKey, searchQuery]);
 
   const filteredCourses = useMemo(() => {
     return courses.filter((c) => {

@@ -12,6 +12,11 @@ import { CheckCircle2, XCircle, Clock, CalendarDays, HelpCircle } from "lucide-r
 import { motion } from "framer-motion";
 import { useAuth } from "@/hooks/useAuth";
 import { useMemo } from "react";
+import {
+  getFilterStorageKey,
+  loadPersistedFilters,
+  savePersistedFilters,
+} from "@/utils/persistedFilters";
 
 const STATUS_BADGES: Record<string, { label: string; className: string }> = {
   present: { label: "Present", className: "bg-emerald-50 text-emerald-700 border-emerald-200" },
@@ -34,9 +39,21 @@ export default function RegisterTab({ dropdowns }: RegisterTabProps) {
   const branches = dropdowns?.branches || [];
   const batches = dropdowns?.batches || [];
 
-  const [branchId, setBranchId] = useState(isBranchManager && user.branch ? user.branch : "");
-  const [batchId, setBatchId] = useState("");
-  const [date, setDate] = useState(new Date().toISOString().split("T")[0]);
+  const storageKey = getFilterStorageKey("attendance_register", user?.id);
+  const defaultFilters = {
+    branchId: isBranchManager && user.branch ? user.branch : "",
+    batchId: "",
+    date: new Date().toISOString().split("T")[0],
+  };
+  const initialPersisted = loadPersistedFilters(storageKey, defaultFilters);
+
+  const [branchId, setBranchId] = useState(initialPersisted.branchId);
+  const [batchId, setBatchId] = useState(initialPersisted.batchId);
+  const [date, setDate] = useState(initialPersisted.date);
+
+  useEffect(() => {
+    savePersistedFilters(storageKey, { branchId, batchId, date });
+  }, [storageKey, branchId, batchId, date]);
 
   useEffect(() => {
     if (isBranchManager && user.branch && branchId !== user.branch) {
@@ -54,7 +71,7 @@ export default function RegisterTab({ dropdowns }: RegisterTabProps) {
     : batches;
 
   useEffect(() => {
-    if (batchId && branchId && !filteredBatches.find((b: any) => b.id === batchId)) {
+    if (batches.length > 0 && batchId && branchId && !filteredBatches.find((b: any) => b.id === batchId)) {
       setBatchId("");
     }
   }, [branchId, batches]);

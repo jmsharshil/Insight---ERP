@@ -17,6 +17,12 @@ import { Dialog, DialogContent, DialogHeader, DialogTitle, DialogFooter, DialogD
 import { Textarea } from "@/components/ui/textarea";
 import { useAuth } from "@/hooks/useAuth";
 import { useMemo } from "react";
+import {
+  clearPersistedFilters,
+  getFilterStorageKey,
+  loadPersistedFilters,
+  savePersistedFilters,
+} from "@/utils/persistedFilters";
 
 const STATUS_BADGE: Record<string, string> = {
   present: "bg-green-100 text-green-700",
@@ -50,9 +56,20 @@ export default function HistoryTab({ dropdowns }: { dropdowns?: any }) {
     return true;
   }) || [];
 
-  const [f, setF] = useState({
-    search: "", branch_id: isBranchManager && user.branch ? user.branch : "", batch_id: "", date: "", status: "",
-  });
+  const storageKey = getFilterStorageKey("attendance_history", user?.id);
+  const defaultFilters = {
+    search: "",
+    branch_id: isBranchManager && user.branch ? user.branch : "",
+    batch_id: "",
+    date: "",
+    status: "",
+  };
+
+  const [f, setF] = useState(() => loadPersistedFilters(storageKey, defaultFilters));
+
+  useEffect(() => {
+    savePersistedFilters(storageKey, f);
+  }, [storageKey, f]);
 
   const [correctionModal, setCorrectionModal] = useState({ isOpen: false, recordId: "", status: "", note: "", submitting: false });
 
@@ -67,16 +84,16 @@ export default function HistoryTab({ dropdowns }: { dropdowns?: any }) {
     : batches;
 
   useEffect(() => {
-    if (f.batch_id && f.batch_id !== "all" && f.branch_id && f.branch_id !== "all") {
+    if (batches.length > 0 && f.batch_id && f.batch_id !== "all" && f.branch_id && f.branch_id !== "all") {
        if (!filteredBatches.find((b: any) => b.id === f.batch_id)) {
          setF(prev => ({ ...prev, batch_id: "" }));
        }
     }
   }, [f.branch_id, batches]);
 
-  const fetch = () => {
+  const fetch = (activeFilters = f) => {
     const p = new URLSearchParams();
-    Object.entries(f).forEach(([k, v]) => { if (v) p.set(k, v); });
+    Object.entries(activeFilters).forEach(([k, v]) => { if (v) p.set(k, v); });
     dispatch({
       type: attendanceActions.GET_HISTORY,
       method: "GET",
@@ -91,7 +108,7 @@ export default function HistoryTab({ dropdowns }: { dropdowns?: any }) {
     });
   };
 
-  useEffect(() => { fetch(); }, []);
+  useEffect(() => { fetch(f); }, []);
 
   const handleCorrectionSubmit = () => {
     setCorrectionModal((p) => ({ ...p, submitting: true }));
@@ -117,7 +134,11 @@ export default function HistoryTab({ dropdowns }: { dropdowns?: any }) {
     } as any);
   };
 
-  const clear = () => setF({ search: "", branch_id: isBranchManager && user.branch ? user.branch : "", batch_id: "", date: "", status: "" });
+  const clear = () => {
+    clearPersistedFilters(storageKey);
+    setF(defaultFilters);
+    fetch(defaultFilters);
+  };
 
   const filteredBranches = useMemo(() => {
     if (!isBranchManager) return branches;
@@ -217,7 +238,7 @@ export default function HistoryTab({ dropdowns }: { dropdowns?: any }) {
             </div>
           )}
           <Button
-            onClick={fetch}
+            onClick={() => fetch(f)}
             className="h-9 bg-primary hover:bg-primary/90 text-primary-foreground text-sm"
           >
             Apply

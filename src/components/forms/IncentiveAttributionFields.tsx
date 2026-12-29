@@ -300,10 +300,7 @@ export default function IncentiveAttributionFields({
                 {schools.map((sch) => (
                   <SelectItem key={sch.id} value={sch.id}>
                     {sch.name}
-                    {sch.city ? ` (${sch.city})` : ""}
-                    {sch.payout_to === "agent" && sch.agent_name
-                      ? ` · Agent: ${sch.agent_name}`
-                      : ""}
+                     {sch.city ? ` (${sch.city})` : ""}
                   </SelectItem>
                 ))}
                 <SelectItem value="__manual__">Other / Enter School Manually</SelectItem>

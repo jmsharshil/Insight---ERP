@@ -14,6 +14,11 @@ import type { AppDispatch, RootState } from "@/store";
 import { setSelectedExam } from "@/redux/slices/examSlice";
 import { examActions } from "@/redux/actions";
 import { API } from "@/service/api";
+import {
+  getFilterStorageKey,
+  loadPersistedFilters,
+  savePersistedFilters,
+} from "@/utils/persistedFilters";
 
 import QuestionsTab    from "./tabs/QuestionsTab";
 import MalpracticeTab  from "./tabs/MalpracticeTab";
@@ -65,6 +70,7 @@ export default function ExamDetailPage() {
     userRoles.includes("exam_supervisor") &&
     !userRoles.some((r) => ["super_admin", "admin", "branch_manager", "faculty"].includes(r));
 
+  const storageKey = getFilterStorageKey("exam_detail", user?.id);
   const defaultTab = ["student", "parent", "parents"].includes(role)
     ? "results"
     : role === "paper_checker"
@@ -72,12 +78,22 @@ export default function ExamDetailPage() {
     : isSupervisorOnly || role === "exam_supervisor"
     ? "duty_photos"
     : "questions";
-  const [activeTab, setActiveTab] = useState(defaultTab);
+  const initialTab = (() => {
+    const saved = loadPersistedFilters(storageKey, { activeTab: defaultTab }).activeTab;
+    return visibleTabs.some((t) => t.value === saved) ? saved : defaultTab;
+  })();
+  const [activeTab, setActiveTab] = useState(initialTab);
   const [loading, setLoading] = useState(!selectedExam || selectedExam.id !== id);
 
   useEffect(() => {
-    setActiveTab(defaultTab);
-  }, [defaultTab]);
+    if (!visibleTabs.some((t) => t.value === activeTab)) {
+      setActiveTab(defaultTab);
+    }
+  }, [defaultTab, visibleTabs, activeTab]);
+
+  useEffect(() => {
+    savePersistedFilters(storageKey, { activeTab });
+  }, [storageKey, activeTab]);
 
   useEffect(() => {
     setPageTitle(selectedExam ? selectedExam.title : "Exam Details");

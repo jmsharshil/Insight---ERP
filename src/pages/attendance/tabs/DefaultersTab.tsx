@@ -14,6 +14,12 @@ import { Label } from "@/components/ui/label";
 import { Button } from "@/components/ui/button";
 import { Badge } from "@/components/ui/badge";
 import { Select, SelectContent, SelectItem, SelectTrigger, SelectValue } from "@/components/ui/select";
+import {
+  clearPersistedFilters,
+  getFilterStorageKey,
+  loadPersistedFilters,
+  savePersistedFilters,
+} from "@/utils/persistedFilters";
 
 export default function DefaultersTab({ dropdowns }: { dropdowns?: any }) {
   const dispatch = useDispatch<AppDispatch>();
@@ -29,15 +35,23 @@ export default function DefaultersTab({ dropdowns }: { dropdowns?: any }) {
   }) || [];
   const batches = dropdowns?.batches || [];
 
-  const [filters, setFilters] = useState({
-    branch_id: (user && user.role === "branch_manager" && user.branch) ? user.branch : "", batch_id: "",
+  const storageKey = getFilterStorageKey("attendance_defaulters", user?.id);
+  const defaultFilters = {
+    branch_id: (user && user.role === "branch_manager" && user.branch) ? user.branch : "",
+    batch_id: "",
     attendance_percentage_below: "",
     min_violations: "",
-  });
+  };
 
-  const fetchDefaulters = () => {
+  const [filters, setFilters] = useState(() => loadPersistedFilters(storageKey, defaultFilters));
+
+  useEffect(() => {
+    savePersistedFilters(storageKey, filters);
+  }, [storageKey, filters]);
+
+  const fetchDefaulters = (activeFilters = filters) => {
     const p = new URLSearchParams();
-    Object.entries(filters).forEach(([k, v]) => { if (v) p.set(k, v); });
+    Object.entries(activeFilters).forEach(([k, v]) => { if (v) p.set(k, v); });
     dispatch({
       type: attendanceActions.GET_DEFAULTERS,
       method: "GET",
@@ -52,7 +66,7 @@ export default function DefaultersTab({ dropdowns }: { dropdowns?: any }) {
     });
   };
 
-  useEffect(() => { fetchDefaulters(); }, []);
+  useEffect(() => { fetchDefaulters(filters); }, []);
 
   const pct = (v: number) => v >= 75 ? "bg-green-100 text-green-700" : v >= 50 ? "bg-yellow-100 text-yellow-700" : "bg-red-100 text-red-700";
 
@@ -119,8 +133,12 @@ export default function DefaultersTab({ dropdowns }: { dropdowns?: any }) {
             onChange={(e) => setFilters((f) => ({ ...f, min_violations: e.target.value }))}
           />
         </div>
-        <Button onClick={fetchDefaulters} className="h-9 bg-primary hover:bg-primary/90 text-primary-foreground text-sm">Apply</Button>
-        <Button variant="outline" className="h-9 text-sm" onClick={() => setFilters({ branch_id: (user && user.role === "branch_manager" && user.branch) ? user.branch : "", batch_id: "", attendance_percentage_below: "", min_violations: "" })}>
+        <Button onClick={() => fetchDefaulters(filters)} className="h-9 bg-primary hover:bg-primary/90 text-primary-foreground text-sm">Apply</Button>
+        <Button variant="outline" className="h-9 text-sm" onClick={() => {
+          clearPersistedFilters(storageKey);
+          setFilters(defaultFilters);
+          fetchDefaulters(defaultFilters);
+        }}>
           <X className="w-3 h-3 mr-1" />Clear
         </Button>
       </div>

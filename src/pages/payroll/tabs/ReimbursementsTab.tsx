@@ -57,6 +57,12 @@ import { cn, formatDate } from "@/lib/utils";
 import ReimbursementFormModal from "../../reimbursements/components/ReimbursementFormModal";
 import RejectionModal from "../../reimbursements/components/RejectionModal";
 import { useNavigate, useSearchParams } from "react-router-dom";
+import {
+  clearPersistedFilters,
+  getFilterStorageKey,
+  loadPersistedFilters,
+  savePersistedFilters,
+} from "@/utils/persistedFilters";
 
 // We'll create these constants locally since they don't exist yet
 const ADMIN_ROLES = ['super_admin', 'accountant'];
@@ -78,21 +84,85 @@ export default function ReimbursementsTab() {
   const [data, setData] = useState<Reimbursement[]>([]);
   const [summary, setSummary] = useState<ReimbursementSummary | null>(null);
 
-  // Filters
-  const [statusFilter, setStatusFilter] = useState<string>(searchParams.get("status") || "all");
-  const [branchFilter, setBranchFilter] = useState<string>(searchParams.get("branch_id") || "all");
-  const [myClaimsOnly, setMyClaimsOnly] = useState(false);
-  const [userIdFilter, setUserIdFilter] = useState(searchParams.get("user_id") || "all");
-  const [userOptions, setUserOptions] = useState<{ id: string; name: string }[]>([]);
-  const [search, setSearch] = useState(searchParams.get("search") || "");
-  const [fromDate, setFromDate] = useState(searchParams.get("from_date") || searchParams.get("date") || "");
-  const [toDate, setToDate] = useState(searchParams.get("to_date") || searchParams.get("date") || "");
-  const [isPaidFilter, setIsPaidFilter] = useState(searchParams.get("is_paid") || "all");
-  const [sorting, setSorting] = useState<SortingState>([]);
-  const [pagination, setPagination] = useState({
+  const storageKey = getFilterStorageKey("payroll_reimbursements", user?.id);
+  const pageStorageKey = `${storageKey}:page`;
+  const persistedFilters = loadPersistedFilters(storageKey, {
+    statusFilter: "all",
+    branchFilter: "all",
+    myClaimsOnly: false,
+    userIdFilter: "all",
+    search: "",
+    fromDate: "",
+    toDate: "",
+    isPaidFilter: "all",
+  });
+  const persistedPage = loadPersistedFilters(pageStorageKey, {
     pageIndex: 0,
     pageSize: 50,
   });
+  const hasUrlFilter = Boolean(
+    searchParams.get("status") ||
+    searchParams.get("branch_id") ||
+    searchParams.get("user_id") ||
+    searchParams.get("search") ||
+    searchParams.get("from_date") ||
+    searchParams.get("to_date") ||
+    searchParams.get("date") ||
+    searchParams.get("is_paid")
+  );
+
+  // Filters
+  const [statusFilter, setStatusFilter] = useState<string>(searchParams.get("status") || persistedFilters.statusFilter);
+  const [branchFilter, setBranchFilter] = useState<string>(searchParams.get("branch_id") || persistedFilters.branchFilter);
+  const [myClaimsOnly, setMyClaimsOnly] = useState(persistedFilters.myClaimsOnly);
+  const [userIdFilter, setUserIdFilter] = useState(searchParams.get("user_id") || persistedFilters.userIdFilter);
+  const [userOptions, setUserOptions] = useState<{ id: string; name: string }[]>([]);
+  const [search, setSearch] = useState(searchParams.get("search") || persistedFilters.search);
+  const [fromDate, setFromDate] = useState(searchParams.get("from_date") || searchParams.get("date") || persistedFilters.fromDate);
+  const [toDate, setToDate] = useState(searchParams.get("to_date") || searchParams.get("date") || persistedFilters.toDate);
+  const [isPaidFilter, setIsPaidFilter] = useState(searchParams.get("is_paid") || persistedFilters.isPaidFilter);
+  const [sorting, setSorting] = useState<SortingState>([]);
+  const [pagination, setPagination] = useState({
+    pageIndex: hasUrlFilter
+      ? 0
+      : Number.isFinite(Number(persistedPage.pageIndex)) && Number(persistedPage.pageIndex) >= 0
+        ? Number(persistedPage.pageIndex)
+        : 0,
+    pageSize:
+      Number.isFinite(Number(persistedPage.pageSize)) && Number(persistedPage.pageSize) >= 1
+        ? Number(persistedPage.pageSize)
+        : 50,
+  });
+
+  useEffect(() => {
+    savePersistedFilters(storageKey, {
+      statusFilter,
+      branchFilter,
+      myClaimsOnly,
+      userIdFilter,
+      search,
+      fromDate,
+      toDate,
+      isPaidFilter,
+    });
+  }, [
+    storageKey,
+    statusFilter,
+    branchFilter,
+    myClaimsOnly,
+    userIdFilter,
+    search,
+    fromDate,
+    toDate,
+    isPaidFilter,
+  ]);
+
+  useEffect(() => {
+    savePersistedFilters(pageStorageKey, {
+      pageIndex: pagination.pageIndex,
+      pageSize: pagination.pageSize,
+    });
+  }, [pageStorageKey, pagination.pageIndex, pagination.pageSize]);
 
   // Modals & Actions
   const [isFormOpen, setIsFormOpen] = useState(false);
@@ -147,6 +217,7 @@ export default function ReimbursementsTab() {
     const urlStatus = searchParams.get("status");
     const urlSearch = searchParams.get("search");
     const urlBranch = searchParams.get("branch_id");
+    const urlIsPaid = searchParams.get("is_paid");
 
     if (urlUser !== null && urlUser !== userIdFilter) setUserIdFilter(urlUser || "all");
     if (urlFrom !== null && urlFrom !== fromDate) setFromDate(urlFrom);
@@ -154,6 +225,7 @@ export default function ReimbursementsTab() {
     if (urlStatus !== null && urlStatus !== statusFilter) setStatusFilter(urlStatus || "all");
     if (urlSearch !== null && urlSearch !== search) setSearch(urlSearch);
     if (urlBranch !== null && urlBranch !== branchFilter) setBranchFilter(urlBranch || "all");
+    if (urlIsPaid !== null && urlIsPaid !== isPaidFilter) setIsPaidFilter(urlIsPaid || "all");
   }, [searchParams]);
 
   const fetchData = () => {
@@ -477,6 +549,8 @@ export default function ReimbursementsTab() {
   });
 
   const handleClearFilters = () => {
+    clearPersistedFilters(storageKey);
+    clearPersistedFilters(pageStorageKey);
     setSearch("");
     setFromDate("");
     setToDate("");
@@ -485,6 +559,7 @@ export default function ReimbursementsTab() {
     setBranchFilter("all");
     setIsPaidFilter("all");
     setMyClaimsOnly(false);
+    setPagination((prev) => ({ ...prev, pageIndex: 0 }));
     setSearchParams((prev) => {
       const next = new URLSearchParams(prev);
       next.delete("user_id");

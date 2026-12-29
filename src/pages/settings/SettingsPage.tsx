@@ -439,7 +439,7 @@ export default function SettingsPage() {
 
         {/* Right Column: Read-Only System Details & Notification Preferences */}
         <div className="lg:col-span-5 space-y-6">
-          <BrowserNotificationSettings />
+          {/* <BrowserNotificationSettings /> */}
           {/* Organization & System Info */}
           {profile && (
             <Card className="shadow-sm border border-border">

@@ -9,6 +9,11 @@ import { useAuth } from "@/hooks/useAuth";
 import { useToast } from "@/hooks/useToast";
 import { downloadExcel } from "@/lib/exportUtils";
 import { API } from "@/service/api";
+import {
+  getFilterStorageKey,
+  loadPersistedFilters,
+  savePersistedFilters,
+} from "@/utils/persistedFilters";
 
 import SummaryTab from "./tabs/SummaryTab";
 import SubjectWiseTab from "./tabs/SubjectWiseTab";
@@ -22,9 +27,16 @@ export default function ResultsPage() {
   console.log(user)
   const isFaculty = user?.role === "faculty";
   const defaultTab = isFaculty ? "subject-wise" : "summary";
-  const [activeTab, setActiveTab] = useState(defaultTab);
+  const storageKey = getFilterStorageKey("results_page", user?.id);
+  const [activeTab, setActiveTab] = useState<string>(
+    () => loadPersistedFilters(storageKey, { activeTab: defaultTab }).activeTab
+  );
   const [isExporting, setIsExporting] = useState(false);
   const toast = useToast();
+
+  useEffect(() => {
+    savePersistedFilters(storageKey, { activeTab });
+  }, [storageKey, activeTab]);
 
   useEffect(() => {
     setPageTitle("Results Analytics");

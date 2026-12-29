@@ -8,6 +8,7 @@ import {
   enableBrowserNotifications,
   hasBrowserPushOptIn,
   isBrowserPushSupported,
+  WEB_PUSH_CHANGED_EVENT,
 } from "@/service/webPushService";
 import { useToast } from "@/hooks/useToast";
 import { extractApiError } from "@/pages/incentives/components/incentiveUtils";
@@ -25,8 +26,28 @@ export default function BrowserNotificationSettings() {
 
   useEffect(() => {
     if (!supported) return;
-    setPermission(Notification.permission);
-    setOptedIn(hasBrowserPushOptIn());
+    const syncState = () => {
+      setPermission(Notification.permission);
+      setOptedIn(hasBrowserPushOptIn());
+    };
+    syncState();
+    window.addEventListener(WEB_PUSH_CHANGED_EVENT, syncState);
+
+    let permStatus: PermissionStatus | null = null;
+    if ("permissions" in navigator) {
+      navigator.permissions
+        .query({ name: "notifications" })
+        .then((status) => {
+          permStatus = status;
+          status.onchange = syncState;
+        })
+        .catch(() => {});
+    }
+
+    return () => {
+      window.removeEventListener(WEB_PUSH_CHANGED_EVENT, syncState);
+      if (permStatus) permStatus.onchange = null;
+    };
   }, [supported]);
 
   const isEnabled = supported && configured && permission === "granted" && optedIn;

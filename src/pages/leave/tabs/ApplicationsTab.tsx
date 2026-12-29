@@ -1,5 +1,11 @@
-import { useEffect, useState } from "react";
+import { useEffect, useRef, useState } from "react";
 import { useDispatch, useSelector } from "react-redux";
+import {
+  clearPersistedFilters,
+  getFilterStorageKey,
+  loadPersistedFilters,
+  savePersistedFilters,
+} from "@/utils/persistedFilters";
 import { motion } from "framer-motion";
 import { format } from "date-fns";
 import { Plus, CheckCircle2, XCircle, Clock, FileText, Trash2, Pencil, Search, AlertCircle } from "lucide-react";
@@ -302,11 +308,19 @@ export default function ApplicationsTab({
   const canManageStudentLeaves = STUDENT_LEAVE_ADMIN_ROLES.includes(role);
 
   const today = format(new Date(), "yyyy-MM-dd");
+  const storageKey = getFilterStorageKey(`leave_applications_${mode}`, user?.id);
+  const defaultFilters = {
+    search: "",
+    statusFilter: "",
+    typeFilter: "",
+    selectedBranch: "",
+  };
+  const initialFilters = loadPersistedFilters(storageKey, defaultFilters);
 
   // ── Filters & Subtabs ───────────────────────────────────────────────────
-  const [search, setSearch] = useState("");
-  const [statusFilter, setStatusFilter] = useState("");
-  const [typeFilter, setTypeFilter] = useState("");
+  const [search, setSearch] = useState(initialFilters.search);
+  const [statusFilter, setStatusFilter] = useState(initialFilters.statusFilter);
+  const [typeFilter, setTypeFilter] = useState(initialFilters.typeFilter);
   const [activeTab, setActiveTab] = useState<"staff" | "student">(
     mode === "student_leaves" ? "student" : "staff"
   );
@@ -319,7 +333,16 @@ export default function ApplicationsTab({
 
   // ── Dropdown data ────────────────────────────────────────────────────────
   const [branches, setBranches] = useState<{ id: string; name: string; city: string }[]>([]);
-  const [selectedBranch, setSelectedBranch] = useState("");
+  const [selectedBranch, setSelectedBranch] = useState(initialFilters.selectedBranch);
+
+  useEffect(() => {
+    savePersistedFilters(storageKey, {
+      search,
+      statusFilter,
+      typeFilter,
+      selectedBranch,
+    });
+  }, [storageKey, search, statusFilter, typeFilter, selectedBranch]);
 
   useEffect(() => {
     if (isSuperAdmin) {
@@ -337,7 +360,12 @@ export default function ApplicationsTab({
     }
   }, [isSuperAdmin]);
 
+  const isFirstActiveTabEffect = useRef(true);
   useEffect(() => {
+    if (isFirstActiveTabEffect.current) {
+      isFirstActiveTabEffect.current = false;
+      return;
+    }
     setStatusFilter("");
     setTypeFilter("");
     setSearch("");
@@ -407,11 +435,18 @@ export default function ApplicationsTab({
   const [approveLoading, setApproveLoading] = useState(false);
 
   // ── Fetch ─────────────────────────────────────────────────────────────────
-  const fetchApplications = () => {
+  const fetchApplications = (overrides?: {
+    search?: string;
+    statusFilter?: string;
+    typeFilter?: string;
+  }) => {
+    const activeStatus = overrides?.statusFilter !== undefined ? overrides.statusFilter : statusFilter;
+    const activeType = overrides?.typeFilter !== undefined ? overrides.typeFilter : typeFilter;
+    const activeSearch = overrides?.search !== undefined ? overrides.search : search;
     const params = new URLSearchParams();
-    if (statusFilter) params.append("status", statusFilter);
-    if (typeFilter) params.append("leave_type", typeFilter);
-    if (search) params.append("search", search);
+    if (activeStatus) params.append("status", activeStatus);
+    if (activeType) params.append("leave_type", activeType);
+    if (activeSearch) params.append("search", activeSearch);
     const qs = params.toString() ? "?" + params.toString() : "";
     const isStudentFetch = isStudentContext;
 
@@ -788,7 +823,8 @@ export default function ApplicationsTab({
               setSearch("");
               setStatusFilter("");
               setTypeFilter("");
-              fetchApplications();
+              clearPersistedFilters(storageKey);
+              fetchApplications({ search: "", statusFilter: "", typeFilter: "" });
             }}
           >
             Clear

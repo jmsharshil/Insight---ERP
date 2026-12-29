@@ -38,8 +38,8 @@ export default function StudentParentMobileAppScreen() {
   const isParent = user?.role === "parents" || user?.role === "parent";
   const roleLabel = isParent ? "Parent Portal" : "Student Portal";
 
-  const handleLogout = () => {
-    logout();
+  const handleLogout = async () => {
+    await logout();
     toast.info("Signed out successfully");
     navigate("/login");
   };

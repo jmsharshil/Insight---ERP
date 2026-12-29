@@ -64,6 +64,12 @@ import {
   firstError,
 } from "@/utils/formValidation";
 import { FieldError, errorInputClass } from "@/components/common/FieldError";
+import {
+  clearPersistedFilters,
+  getFilterStorageKey,
+  loadPersistedFilters,
+  savePersistedFilters,
+} from "@/utils/persistedFilters";
 
 export interface OdometerCoordinates {
   latitude: string;
@@ -192,12 +198,29 @@ export default function OdometerReadingsTab() {
   const [loading, setLoading] = useState(false);
   const [readings, setReadings] = useState<OdometerReadingItem[]>([]);
 
+  const storageKey = getFilterStorageKey("payroll_odometer", user?.id);
+  const persistedFilters = loadPersistedFilters(storageKey, {
+    fromDate: "",
+    toDate: "",
+    selectedUserId: "",
+    statusFilter: "all",
+  });
+
   // Filters: Just users and date filter as in SalesActivitiesTab
-  const [fromDate, setFromDate] = useState(searchParams.get("from_date") || "");
-  const [toDate, setToDate] = useState(searchParams.get("to_date") || "");
-  const [selectedUserId, setSelectedUserId] = useState(searchParams.get("user_id") || "");
+  const [fromDate, setFromDate] = useState(searchParams.get("from_date") || persistedFilters.fromDate);
+  const [toDate, setToDate] = useState(searchParams.get("to_date") || persistedFilters.toDate);
+  const [selectedUserId, setSelectedUserId] = useState(searchParams.get("user_id") || persistedFilters.selectedUserId);
   const [userOptions, setUserOptions] = useState<{ id: string; name: string }[]>([]);
-  const [statusFilter, setStatusFilter] = useState("all");
+  const [statusFilter, setStatusFilter] = useState(persistedFilters.statusFilter);
+
+  useEffect(() => {
+    savePersistedFilters(storageKey, {
+      fromDate,
+      toDate,
+      selectedUserId,
+      statusFilter,
+    });
+  }, [storageKey, fromDate, toDate, selectedUserId, statusFilter]);
 
   // Approval Modal state (with invalid kms deduction)
   const [approveTarget, setApproveTarget] = useState<OdometerReadingItem | null>(null);
@@ -443,21 +466,24 @@ export default function OdometerReadingsTab() {
     const pFrom = searchParams.get("from_date");
     const pTo = searchParams.get("to_date");
 
-    if (pFrom) setFromDate(pFrom);
-    if (pTo) setToDate(pTo);
+    const nextFrom = pFrom !== null ? pFrom : fromDate;
+    const nextTo = pTo !== null ? pTo : toDate;
+    const nextUser = pUser !== null ? pUser : selectedUserId;
+
+    if (pFrom !== null) setFromDate(pFrom);
+    if (pTo !== null) setToDate(pTo);
+    if (pUser !== null && pUser !== "all") setSelectedUserId(pUser);
 
     if (canApprove) {
       fetchUsers();
-      if (pUser && pUser !== "all") {
-        setSelectedUserId(pUser);
-        fetchReadings(pUser, pFrom || undefined, pTo || undefined);
+      if (nextUser && nextUser !== "all") {
+        fetchReadings(nextUser, nextFrom || undefined, nextTo || undefined);
       } else {
-        setSelectedUserId("");
         setReadings([]);
         setLoading(false);
       }
     } else if (user?.id) {
-      fetchReadings(String(user.id), pFrom || undefined, pTo || undefined);
+      fetchReadings(String(user.id), nextFrom || undefined, nextTo || undefined);
     }
   }, [searchParams, canApprove, user?.id]);
 
@@ -579,6 +605,14 @@ export default function OdometerReadingsTab() {
 
   const handleFromDateChange = (val: string) => {
     setFromDate(val);
+    if (searchParams.has("from_date")) {
+      setSearchParams((prev) => {
+        const next = new URLSearchParams(prev);
+        if (val) next.set("from_date", val);
+        else next.delete("from_date");
+        return next;
+      });
+    }
     const rangeErr = validateDateRange(val, toDate, "From date", "To date");
     if (rangeErr) {
       setDateFilterError(rangeErr);
@@ -593,6 +627,14 @@ export default function OdometerReadingsTab() {
 
   const handleToDateChange = (val: string) => {
     setToDate(val);
+    if (searchParams.has("to_date")) {
+      setSearchParams((prev) => {
+        const next = new URLSearchParams(prev);
+        if (val) next.set("to_date", val);
+        else next.delete("to_date");
+        return next;
+      });
+    }
     const rangeErr = validateDateRange(fromDate, val, "From date", "To date");
     if (rangeErr) {
       setDateFilterError(rangeErr);
@@ -633,19 +675,26 @@ export default function OdometerReadingsTab() {
   };
 
   const handleClearFilters = () => {
+    const hadUrlParams =
+      searchParams.has("user_id") || searchParams.has("from_date") || searchParams.has("to_date");
+    clearPersistedFilters(storageKey);
     setFromDate("");
     setToDate("");
     setDateFilterError(undefined);
     setSelectedUserId("");
     setStatusFilter("all");
     setReadings([]);
-    setSearchParams((prev) => {
-      const next = new URLSearchParams(prev);
-      next.delete("user_id");
-      next.delete("from_date");
-      next.delete("to_date");
-      return next;
-    });
+    if (hadUrlParams) {
+      setSearchParams((prev) => {
+        const next = new URLSearchParams(prev);
+        next.delete("user_id");
+        next.delete("from_date");
+        next.delete("to_date");
+        return next;
+      });
+    } else if (!canApprove && user?.id) {
+      fetchReadings(String(user.id), "", "");
+    }
   };
 
   // Check ownership for employee role scoping

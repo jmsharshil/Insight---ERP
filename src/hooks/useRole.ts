@@ -1,5 +1,5 @@
 import { useAuth } from "./useAuth";
-import { ROLES } from "@/constants/roles";
+import { ROLES, isSalesCalendarAllowed } from "@/constants/roles";
 import type { ModuleId } from "@/types/role.types";
 
 export const useRole = () => {
@@ -12,6 +12,9 @@ export const useRole = () => {
       // Globally allow notifications and support for all users/roles; restrict incentives to super_admin only
       if (module === "notifications" || module === "support") return true;
       if (module === "incentives") return user?.role === "super_admin";
+      if (module === "sales_calendar") {
+        return isSalesCalendarAllowed(user?.role, (user as any)?.is_superuser);
+      }
 
       let userMods: any = user?.accessible_modules;
       if (typeof userMods === "string") {

@@ -7,6 +7,11 @@ import { RootState, AppDispatch } from "@/store";
 import { API } from "@/service/api";
 import { useAuth } from "@/hooks/useAuth";
 import { useToast } from "@/hooks/useToast";
+import {
+  getFilterStorageKey,
+  loadPersistedFilters,
+  savePersistedFilters,
+} from "@/utils/persistedFilters";
 
 import StatCard from "@/components/common/StatCard";
 import DataTable, { type DataTableColumn } from "@/components/common/DataTable";
@@ -34,9 +39,17 @@ export default function StudentsTab() {
   const [assignLoading, setAssignLoading] = useState(false);
   const [selectedBatchId, setSelectedBatchId] = useState<string>("");
   const { students, count: studentsCount, loading: studentsLoading } = useSelector((state: RootState) => state.students);
-  const [page, setPage] = useState<number>(1);
+  const storageKey = getFilterStorageKey("students_list", user?.id);
+  const [page, setPage] = useState<number>(() => {
+    const saved = Number(loadPersistedFilters(storageKey, { page: 1 }).page);
+    return Number.isFinite(saved) && saved >= 1 ? saved : 1;
+  });
   const pageSize = 50;
   const isSuperAdmin = user?.role === "super_admin";
+
+  useEffect(() => {
+    savePersistedFilters(storageKey, { page });
+  }, [storageKey, page]);
 
   const filteredStudents = useMemo(() => {
     if (!user || user.role === "super_admin" || !user.branch) return students;

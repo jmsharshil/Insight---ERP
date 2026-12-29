@@ -33,6 +33,12 @@ import type {
   UserRetentionIncentiveSummary,
 } from "@/types/incentives";
 import { useToast } from "@/hooks/useToast";
+import { useAuth } from "@/hooks/useAuth";
+import {
+  getFilterStorageKey,
+  loadPersistedFilters,
+  savePersistedFilters,
+} from "@/utils/persistedFilters";
 import { TableSkeleton } from "@/components/common/Skeletons";
 import { Badge } from "@/components/ui/badge";
 import { Button } from "@/components/ui/button";
@@ -209,14 +215,25 @@ export default function UserRetentionIncentivesTab({
   branches?: any[];
 }) {
   const toast = useToast();
+  const { user } = useAuth();
   const [loading, setLoading] = useState(false);
   const [items, setItems] = useState<UserRetentionIncentiveItem[]>([]);
   const [summary, setSummary] = useState<UserRetentionIncentiveSummary | null>(null);
 
   // Filters
-  const [search, setSearch] = useState("");
-  const [branchFilter, setBranchFilter] = useState("all");
-  const [roleFilter, setRoleFilter] = useState("all");
+  const storageKey = getFilterStorageKey("payroll_retention_incentives", user?.id);
+  const persistedFilters = loadPersistedFilters(storageKey, {
+    search: "",
+    branchFilter: "all",
+    roleFilter: "all",
+  });
+  const [search, setSearch] = useState(persistedFilters.search);
+  const [branchFilter, setBranchFilter] = useState(persistedFilters.branchFilter);
+  const [roleFilter, setRoleFilter] = useState(persistedFilters.roleFilter);
+
+  useEffect(() => {
+    savePersistedFilters(storageKey, { search, branchFilter, roleFilter });
+  }, [storageKey, search, branchFilter, roleFilter]);
 
   // Detail modal
   const [detailOpen, setDetailOpen] = useState(false);

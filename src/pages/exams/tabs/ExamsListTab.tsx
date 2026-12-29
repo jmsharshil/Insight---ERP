@@ -32,6 +32,12 @@ import {
   hasErrors,
   firstError,
 } from "@/utils/formValidation";
+import {
+  clearPersistedFilters,
+  getFilterStorageKey,
+  loadPersistedFilters,
+  savePersistedFilters,
+} from "@/utils/persistedFilters";
 
 const EXAM_MODE_BADGE: Record<string, string> = {
   online:  "bg-blue-100 text-blue-700",
@@ -69,7 +75,23 @@ export default function ExamsListTab({ onSelectExam, selectedExamId, resolvedFac
   const { exams, examsLoading, examsCount } = useSelector((s: RootState) => s.exams);
   const { students } = useSelector((state: RootState) => state.students);
 
-  const [selectedLinkedStudentId, setSelectedLinkedStudentId] = useState<string | null>(null);
+  const storageKey = getFilterStorageKey("exams_list", user?.id);
+  const defaultFilters = {
+    search: "",
+    examTypeFilter: "",
+    examModeFilter: "",
+    branchFilter: "",
+    batchFilter: "",
+    subjectFilter: "",
+    statusFilter: "",
+    dateFilter: "",
+    selectedLinkedStudentId: "",
+  };
+  const initialPersisted = loadPersistedFilters(storageKey, defaultFilters);
+
+  const [selectedLinkedStudentId, setSelectedLinkedStudentId] = useState<string | null>(
+    initialPersisted.selectedLinkedStudentId || null
+  );
 
   useEffect(() => {
     if (user?.linked_students && user.linked_students.length > 0 && !selectedLinkedStudentId) {
@@ -77,15 +99,40 @@ export default function ExamsListTab({ onSelectExam, selectedExamId, resolvedFac
     }
   }, [user?.linked_students, selectedLinkedStudentId]);
 
-  const [search, setSearch]                 = useState("");
-  const [examTypeFilter, setExamTypeFilter] = useState("");
-  const [examModeFilter, setExamModeFilter] = useState("");
-  const [branchFilter, setBranchFilter]     = useState("");
-  const [batchFilter, setBatchFilter]       = useState("");
-  const [subjectFilter, setSubjectFilter]   = useState("");
-  const [statusFilter, setStatusFilter]     = useState("");
-  const [dateFilter, setDateFilter]         = useState("");
+  const [search, setSearch]                 = useState(initialPersisted.search);
+  const [examTypeFilter, setExamTypeFilter] = useState(initialPersisted.examTypeFilter);
+  const [examModeFilter, setExamModeFilter] = useState(initialPersisted.examModeFilter);
+  const [branchFilter, setBranchFilter]     = useState(initialPersisted.branchFilter);
+  const [batchFilter, setBatchFilter]       = useState(initialPersisted.batchFilter);
+  const [subjectFilter, setSubjectFilter]   = useState(initialPersisted.subjectFilter);
+  const [statusFilter, setStatusFilter]     = useState(initialPersisted.statusFilter);
+  const [dateFilter, setDateFilter]         = useState(initialPersisted.dateFilter);
   const [dropdowns, setDropdowns]           = useState<any>({ branches: [], batches: [], subjects: [] });
+
+  useEffect(() => {
+    savePersistedFilters(storageKey, {
+      search,
+      examTypeFilter,
+      examModeFilter,
+      branchFilter,
+      batchFilter,
+      subjectFilter,
+      statusFilter,
+      dateFilter,
+      selectedLinkedStudentId: selectedLinkedStudentId || "",
+    });
+  }, [
+    storageKey,
+    search,
+    examTypeFilter,
+    examModeFilter,
+    branchFilter,
+    batchFilter,
+    subjectFilter,
+    statusFilter,
+    dateFilter,
+    selectedLinkedStudentId,
+  ]);
 
   useEffect(() => {
     if (user && !["student", "parent", "parents"].includes(user.role ?? "")) {
@@ -175,17 +222,35 @@ export default function ExamsListTab({ onSelectExam, selectedExamId, resolvedFac
     return ids;
   }, [studentDetail]);
 
-  const fetchExams = () => {
+  const fetchExams = (override?: {
+    search?: string;
+    examTypeFilter?: string;
+    examModeFilter?: string;
+    branchFilter?: string;
+    batchFilter?: string;
+    subjectFilter?: string;
+    statusFilter?: string;
+    dateFilter?: string;
+  }) => {
     let endPoint = API.EXAMS.LIST;
 
+    const activeSearch = override?.search !== undefined ? override.search : search;
+    const activeExamMode = override?.examModeFilter !== undefined ? override.examModeFilter : examModeFilter;
+    const activeExamType = override?.examTypeFilter !== undefined ? override.examTypeFilter : examTypeFilter;
+    const activeStatus = override?.statusFilter !== undefined ? override.statusFilter : statusFilter;
+    const activeBatch = override?.batchFilter !== undefined ? override.batchFilter : batchFilter;
+    const activeDate = override?.dateFilter !== undefined ? override.dateFilter : dateFilter;
+    const activeSubject = override?.subjectFilter !== undefined ? override.subjectFilter : subjectFilter;
+    const activeBranch = override?.branchFilter !== undefined ? override.branchFilter : branchFilter;
+
     const params = new URLSearchParams();
-    if (search) params.append("search", search);
-    if (examModeFilter) params.append("exam_mode", examModeFilter);
-    if (examTypeFilter) params.append("exam_type", examTypeFilter);
-    if (statusFilter) params.append("status", statusFilter);
-    if (batchFilter) params.append("batch_id", batchFilter);
-    if (dateFilter) params.append("scheduled_date", dateFilter);
-    if (subjectFilter) params.append("subject_id", subjectFilter);
+    if (activeSearch) params.append("search", activeSearch);
+    if (activeExamMode) params.append("exam_mode", activeExamMode);
+    if (activeExamType) params.append("exam_type", activeExamType);
+    if (activeStatus) params.append("status", activeStatus);
+    if (activeBatch) params.append("batch_id", activeBatch);
+    if (activeDate) params.append("scheduled_date", activeDate);
+    if (activeSubject) params.append("subject_id", activeSubject);
 
     if (user?.role === "faculty") {
       // Use the resolved Faculty Profile UUID passed from ExamsPage
@@ -196,8 +261,8 @@ export default function ExamsListTab({ onSelectExam, selectedExamId, resolvedFac
       // else: no facultyId yet (still loading), fetch will retry via useEffect below
     } else if (isBranchManager && user?.branch) {
       params.append("branch_id", user.branch);
-    } else if (branchFilter) {
-      params.append("branch_id", branchFilter);
+    } else if (activeBranch) {
+      params.append("branch_id", activeBranch);
     }
 
     const queryString = params.toString();
@@ -627,12 +692,23 @@ export default function ExamsListTab({ onSelectExam, selectedExamId, resolvedFac
           onChange={(e) => setDateFilter(e.target.value)}
         />
 
-        <Button onClick={fetchExams} className="h-9 bg-primary hover:bg-primary/90 text-primary-foreground text-sm px-4">
+        <Button onClick={() => fetchExams()} className="h-9 bg-primary hover:bg-primary/90 text-primary-foreground text-sm px-4">
           Apply Filters
         </Button>
 
         <Button variant="outline" className="h-9 text-sm gap-1.5" onClick={() => { 
+          clearPersistedFilters(storageKey);
           setSearch(""); setExamTypeFilter(""); setExamModeFilter(""); setBranchFilter(""); setBatchFilter(""); setSubjectFilter(""); setStatusFilter(""); setDateFilter(""); 
+          fetchExams({
+            search: "",
+            examTypeFilter: "",
+            examModeFilter: "",
+            branchFilter: "",
+            batchFilter: "",
+            subjectFilter: "",
+            statusFilter: "",
+            dateFilter: "",
+          });
         }}>
           <X className="w-3.5 h-3.5" /> Clear
         </Button>

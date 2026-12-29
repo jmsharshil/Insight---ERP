@@ -8,6 +8,11 @@ import { API } from "@/service/api";
 import { useAuth } from "@/hooks/useAuth";
 import { useToast } from "@/hooks/useToast";
 import { useDropdown } from "@/hooks/useDropdown";
+import {
+  getFilterStorageKey,
+  loadPersistedFilters,
+  savePersistedFilters,
+} from "@/utils/persistedFilters";
 
 import DataTable, { type DataTableColumn } from "@/components/common/DataTable";
 import { Dialog, DialogContent, DialogDescription, DialogFooter, DialogHeader, DialogTitle } from "@/components/ui/dialog";
@@ -34,10 +39,28 @@ export default function AdmissionsTab() {
   const [rejectState, setRejectState] = useState<{ id: string | number; reason: string } | null>(null);
   const [rejectError, setRejectError] = useState<string | undefined>(undefined);
 
-  const [page, setPage] = useState<number>(1);
+  const storageKey = getFilterStorageKey("students_admissions", user?.id);
+  const pageStorageKey = `${storageKey}:page`;
+  const initialFilters = loadPersistedFilters(storageKey, {
+    filterBatch: "all",
+    filterBranch: "all",
+  });
+
+  const [page, setPage] = useState<number>(() => {
+    const saved = Number(loadPersistedFilters(pageStorageKey, { page: 1 }).page);
+    return Number.isFinite(saved) && saved >= 1 ? saved : 1;
+  });
   const pageSize = 50;
-  const [filterBatch, setFilterBatch] = useState<string>("all");
-  const [filterBranch, setFilterBranch] = useState<string>("all");
+  const [filterBatch, setFilterBatch] = useState<string>(initialFilters.filterBatch);
+  const [filterBranch, setFilterBranch] = useState<string>(initialFilters.filterBranch);
+
+  useEffect(() => {
+    savePersistedFilters(storageKey, { filterBatch, filterBranch });
+  }, [storageKey, filterBatch, filterBranch]);
+
+  useEffect(() => {
+    savePersistedFilters(pageStorageKey, { page });
+  }, [pageStorageKey, page]);
 
   const { options: branches, fetchOptions: fetchBranches } = useDropdown("branches", false);
 

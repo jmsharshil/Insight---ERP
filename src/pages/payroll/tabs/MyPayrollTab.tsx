@@ -36,6 +36,11 @@ import { Label } from "@/components/ui/label";
 import { Button } from "@/components/ui/button";
 import { Dialog, DialogContent, DialogHeader, DialogTitle, DialogFooter } from "@/components/ui/dialog";
 import { Tabs, TabsContent, TabsList, TabsTrigger } from "@/components/ui/tabs";
+import {
+  getFilterStorageKey,
+  loadPersistedFilters,
+  savePersistedFilters,
+} from "@/utils/persistedFilters";
 
 const SHORT_MONTHS = [
   "", "Jan", "Feb", "Mar", "Apr", "May", "Jun",
@@ -482,9 +487,21 @@ export default function MyPayrollTab({
   const { user } = useAuth();
   const { myPayroll, myPayrollLoading } = useSelector((s: RootState) => s.payroll);
 
-  const [month,  setMonth]  = useState("all");
-  const [year,   setYear]   = useState(String(new Date().getFullYear()));
-  const [status, setStatus] = useState("all");
+  const storageKey = getFilterStorageKey("payroll_my", user?.id);
+  const persistedFilters = loadPersistedFilters(storageKey, {
+    month: "all",
+    year: String(new Date().getFullYear()),
+    status: "all",
+    subTab: "deduction_logs",
+  });
+  const [month,  setMonth]  = useState(persistedFilters.month);
+  const [year,   setYear]   = useState(persistedFilters.year);
+  const [status, setStatus] = useState(persistedFilters.status);
+  const [subTab, setSubTab] = useState(persistedFilters.subTab);
+
+  useEffect(() => {
+    savePersistedFilters(storageKey, { month, year, status, subTab });
+  }, [storageKey, month, year, status, subTab]);
   const [expandedDays, setExpandedDays] = useState<Record<string, boolean>>({});
   const [collapsedIncentiveMonths, setCollapsedIncentiveMonths] = useState<Record<string, boolean>>({});
 
@@ -653,7 +670,7 @@ export default function MyPayrollTab({
       {myPayrollLoading ? (
         <TableSkeleton columns={11} rows={4} className="mt-0" />
       ) : (
-        <Tabs defaultValue="deduction_logs" className="w-full space-y-4">
+        <Tabs value={subTab} onValueChange={setSubTab} className="w-full space-y-4">
           <TabsList className="bg-card border border-border h-auto min-h-11 p-1 inline-flex flex-wrap w-fit max-w-full justify-start">
             <TabsTrigger
               value="deduction_logs"

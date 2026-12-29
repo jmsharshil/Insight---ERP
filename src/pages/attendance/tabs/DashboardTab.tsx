@@ -17,6 +17,11 @@ import { TableSkeleton } from "@/components/common/Skeletons";
 import { Input } from "@/components/ui/input";
 import { Label } from "@/components/ui/label";
 import { Select, SelectContent, SelectItem, SelectTrigger, SelectValue } from "@/components/ui/select";
+import {
+  getFilterStorageKey,
+  loadPersistedFilters,
+  savePersistedFilters,
+} from "@/utils/persistedFilters";
 
 const STAT_CARDS = (d: any) => [
   { label: "Total Students",    value: d.total_students,                              icon: Users,         color: "bg-blue-50 text-blue-600" },
@@ -41,7 +46,19 @@ export default function DashboardTab({ dropdowns }: { dropdowns?: any }) {
   }) || [];
   const batches = dropdowns?.batches || [];
 
-  const [filters, setFilters] = useState({ date: "", branch: (user && user.role === "branch_manager" && user.branch) ? user.branch : "", batch: "", faculty: "" });
+  const storageKey = getFilterStorageKey("attendance_dashboard", user?.id);
+  const defaultFilters = {
+    date: "",
+    branch: (user && user.role === "branch_manager" && user.branch) ? user.branch : "",
+    batch: "",
+    faculty: "",
+  };
+
+  const [filters, setFilters] = useState(() => loadPersistedFilters(storageKey, defaultFilters));
+
+  useEffect(() => {
+    savePersistedFilters(storageKey, filters);
+  }, [storageKey, filters]);
 
   const fetchDashboard = () => {
     const params = new URLSearchParams();

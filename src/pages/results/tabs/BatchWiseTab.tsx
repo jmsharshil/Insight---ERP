@@ -23,6 +23,11 @@ import {
 } from "lucide-react";
 import ResultsTab from "@/pages/exams/tabs/ResultsTab";
 import type { Exam } from "@/redux/slices/examSlice";
+import {
+  getFilterStorageKey,
+  loadPersistedFilters,
+  savePersistedFilters,
+} from "@/utils/persistedFilters";
 
 interface ExamStats {
   total_students: number;
@@ -200,15 +205,35 @@ export default function BatchWiseTab() {
   const [data, setData] = useState<any[]>([]);
   const [loading, setLoading] = useState(true);
 
+  const storageKey = getFilterStorageKey("results_batch_wise", user?.id);
+  const initialPersisted = loadPersistedFilters(storageKey, {
+    selectedBatchId: "",
+    selectedExamId: "",
+    examSearch: "",
+  });
+
   // Drilldown states
   const [selectedBatch, setSelectedBatch] = useState<any | null>(null);
   const [batchExams, setBatchExams] = useState<Exam[]>([]);
   const [examsLoading, setExamsLoading] = useState(false);
-  const [examSearch, setExamSearch] = useState("");
+  const [examSearch, setExamSearch] = useState(initialPersisted.examSearch);
   const [selectedExam, setSelectedExam] = useState<Exam | null>(null);
   const [examStatsMap, setExamStatsMap] = useState<Record<string, { loading: boolean; stats: ExamStats; results: any[] }>>({});
+  const [pendingRestoreBatchId, setPendingRestoreBatchId] = useState<string>(initialPersisted.selectedBatchId);
+  const [pendingRestoreExamId, setPendingRestoreExamId] = useState<string>(initialPersisted.selectedExamId);
 
   const dispatch = useDispatch();
+
+  const getBatchPersistKey = (b: any) =>
+    b ? String(b.batch_id ?? b.batch ?? b.id ?? b.batch_name ?? "") : "";
+
+  useEffect(() => {
+    savePersistedFilters(storageKey, {
+      selectedBatchId: selectedBatch ? getBatchPersistKey(selectedBatch) : "",
+      selectedExamId: selectedExam ? String(selectedExam.id) : "",
+      examSearch,
+    });
+  }, [storageKey, selectedBatch, selectedExam, examSearch]);
 
   useEffect(() => {
     dispatch({
@@ -218,7 +243,15 @@ export default function BatchWiseTab() {
       auth: true,
       setLoading: (v: boolean) => setLoading(v),
       getResponse: (res: any) => {
-        setData(res?.data || res || []);
+        const list = res?.data || res || [];
+        setData(list);
+        if (pendingRestoreBatchId && Array.isArray(list)) {
+          const matched = list.find((b: any) => getBatchPersistKey(b) === pendingRestoreBatchId);
+          if (matched) {
+            setSelectedBatch(matched);
+          }
+          setPendingRestoreBatchId("");
+        }
       },
       getError: (err: any) => {
         console.error("Failed to fetch batch-wise results", err);
@@ -232,13 +265,13 @@ export default function BatchWiseTab() {
       setBatchExams([]);
       setSelectedExam(null);
       setExamStatsMap({});
-      setExamSearch("");
       return;
     }
 
     setExamsLoading(true);
-    setSelectedExam(null);
-    setExamSearch("");
+    if (!pendingRestoreExamId) {
+      setSelectedExam(null);
+    }
     const targetBatchId = selectedBatch.batch_id || selectedBatch.batch || selectedBatch.id;
     const queryParam = targetBatchId ? `?batch_id=${encodeURIComponent(targetBatchId)}` : "";
 
@@ -262,6 +295,16 @@ export default function BatchWiseTab() {
                   : [];
         let matched = raw.filter((e: any) => isExamInBatch(e, selectedBatch));
 
+        const applyExams = (list: Exam[]) => {
+          setBatchExams(list);
+          if (pendingRestoreExamId) {
+            const found = list.find((ex) => String(ex.id) === pendingRestoreExamId);
+            if (found) setSelectedExam(found);
+            setPendingRestoreExamId("");
+          }
+          setExamsLoading(false);
+        };
+
         if (matched.length === 0 && queryParam) {
           // Fallback: fetch without query param and filter client-side
           dispatch({
@@ -283,20 +326,17 @@ export default function BatchWiseTab() {
                         ? res2.results
                         : [];
               const matched2 = raw2.filter((e: any) => isExamInBatch(e, selectedBatch));
-              setBatchExams(matched2);
-              setExamsLoading(false);
+              applyExams(matched2);
             },
             getError: (err: any) => {
               console.error("Failed to fetch all exams fallback", err);
-              setBatchExams([]);
-              setExamsLoading(false);
+              applyExams([]);
             }
           } as any);
           return;
         }
 
-        setBatchExams(matched);
-        setExamsLoading(false);
+        applyExams(matched);
       },
       getError: (err: any) => {
         console.error("Failed to fetch exams for batch", err);
@@ -321,6 +361,11 @@ export default function BatchWiseTab() {
                       : [];
             const matched2 = raw2.filter((e: any) => isExamInBatch(e, selectedBatch));
             setBatchExams(matched2);
+            if (pendingRestoreExamId) {
+              const found = matched2.find((ex: Exam) => String(ex.id) === pendingRestoreExamId);
+              if (found) setSelectedExam(found);
+              setPendingRestoreExamId("");
+            }
             setExamsLoading(false);
           },
           getError: () => {
@@ -500,6 +545,7 @@ export default function BatchWiseTab() {
               onClick={() => {
                 setSelectedBatch(null);
                 setBatchExams([]);
+                setExamSearch("");
               }}
               className="gap-1.5 h-9 text-xs sm:text-sm font-semibold shrink-0 cursor-pointer hover:bg-muted"
             >
@@ -566,6 +612,7 @@ export default function BatchWiseTab() {
               onClick={() => {
                 setSelectedBatch(null);
                 setBatchExams([]);
+                setExamSearch("");
               }} 
               className="mt-2 cursor-pointer"
             >
@@ -920,7 +967,11 @@ export default function BatchWiseTab() {
               return (
                 <tr 
                   key={i} 
-                  onClick={() => setSelectedBatch(row)}
+                  onClick={() => {
+                    setExamSearch("");
+                    setSelectedExam(null);
+                    setSelectedBatch(row);
+                  }}
                   className={
                     !isFaculty
                       ? "hover:bg-primary/5 cursor-pointer transition-colors group"

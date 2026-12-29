@@ -16,6 +16,8 @@ import { format, parseISO } from "date-fns";
 import { Calendar as CalendarIcon, X } from "lucide-react";
 import { cn, formatCurrency, formatDate } from "@/lib/utils";
 import { type StudentFee, type FeesStructure } from "@/redux/slices/feesSlice";
+import { useAuth } from "@/hooks/useAuth";
+import { clearPersistedFilters, getFilterStorageKey } from "@/utils/persistedFilters";
 
 interface StudentFeesTabProps {
   students: any[];
@@ -56,6 +58,8 @@ export default function StudentFeesTab({
   onCreateInstallmentPlan,
   loading,
 }: StudentFeesTabProps) {
+  const { user } = useAuth();
+  const sfFiltersKey = getFilterStorageKey("fees_student_fees", user?.id);
   const [localSfStudentName, setLocalSfStudentName] = useState(sfStudentName);
   const [localSfStatus, setLocalSfStatus] = useState(sfStatus || "all");
   const [localSfBatch, setLocalSfBatch] = useState(sfBatch || "all");
@@ -79,6 +83,7 @@ export default function StudentFeesTab({
   };
 
   const handleClear = () => {
+    clearPersistedFilters(sfFiltersKey);
     setLocalSfStudentName("");
     setLocalSfStatus("all");
     setLocalSfBatch("all");
