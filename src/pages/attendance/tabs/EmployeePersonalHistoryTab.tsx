@@ -2,6 +2,13 @@ import { useState, useEffect } from "react";
 import { useDispatch } from "react-redux";
 import { dropdownActions } from "@/redux/actions";
 import { useToast } from "@/hooks/useToast";
+import { useAuth } from "@/hooks/useAuth";
+import {
+  clearPersistedFilters,
+  getFilterStorageKey,
+  loadPersistedFilters,
+  savePersistedFilters,
+} from "@/utils/persistedFilters";
 import { Button } from "@/components/ui/button";
 import { Select, SelectContent, SelectItem, SelectTrigger, SelectValue } from "@/components/ui/select";
 import { Input } from "@/components/ui/input";
@@ -14,16 +21,24 @@ import { TableSkeleton } from "@/components/common/Skeletons";
 export default function EmployeePersonalHistoryTab() {
   const dispatch = useDispatch();
   const toast = useToast();
+  const { user } = useAuth();
 
   const currentYear = new Date().getFullYear();
   const currentMonth = new Date().getMonth() + 1; // 1-12
 
-  const [f, setF] = useState({
+  const storageKey = getFilterStorageKey("attendance_employee_personal_history", user?.id);
+  const defaultFilters = {
     year: currentYear.toString(),
     month: currentMonth.toString(),
     from_date: "",
     to_date: "",
-  });
+  };
+
+  const [f, setF] = useState(() => loadPersistedFilters(storageKey, defaultFilters));
+
+  useEffect(() => {
+    savePersistedFilters(storageKey, f);
+  }, [storageKey, f]);
 
   const [loading, setLoading] = useState(false);
   const [data, setData] = useState<{ summary: any; records: any[] } | null>(null);
@@ -62,12 +77,7 @@ export default function EmployeePersonalHistoryTab() {
   }, []);
 
   const handleClear = () => {
-    const defaultFilters = {
-      year: currentYear.toString(),
-      month: currentMonth.toString(),
-      from_date: "",
-      to_date: "",
-    };
+    clearPersistedFilters(storageKey);
     setF(defaultFilters);
     fetchHistory(defaultFilters);
   };

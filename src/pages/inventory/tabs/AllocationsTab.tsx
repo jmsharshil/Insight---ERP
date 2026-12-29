@@ -1,5 +1,13 @@
 import { useEffect, useState } from "react";
 import { useDispatch, useSelector } from "react-redux";
+import { useSearchParams } from "react-router-dom";
+import { useAuth } from "@/hooks/useAuth";
+import {
+  clearPersistedFilters,
+  getFilterStorageKey,
+  loadPersistedFilters,
+  savePersistedFilters,
+} from "@/utils/persistedFilters";
 import { motion } from "framer-motion";
 import { Plus, RotateCcw, Search, Users, Layers, CheckCircle2, Clock } from "lucide-react";
 import { inventoryActions, userActions } from "@/redux/actions";
@@ -153,6 +161,11 @@ const blankBulkLine = (): BulkAllocLine => ({
 export default function AllocationsTab() {
   const dispatch = useDispatch<AppDispatch>();
   const toast = useToast();
+  const { user } = useAuth();
+  const [searchParams] = useSearchParams();
+  const urlAllocationId = searchParams.get("allocationId");
+  const urlStatus = searchParams.get("status");
+  const urlSearch = searchParams.get("search");
   const { allocations, allocationsCount, allocationsLoading, items } = useSelector(
     (s: RootState) => s.inventory,
   );
@@ -271,8 +284,41 @@ export default function AllocationsTab() {
   }, [dispatch]);
 
   // ── Filters ───────────────────────────────────────────────────────────────
-  const [search, setSearch] = useState("");
-  const [statusFilter, setStatusFilter] = useState("");
+  const storageKey = getFilterStorageKey("inventory_allocations", user?.id);
+  const initialFilters = loadPersistedFilters(storageKey, {
+    search: "",
+    statusFilter: "",
+  });
+
+  const [search, setSearch] = useState(() =>
+    urlSearch !== null ? urlSearch : urlAllocationId ? "" : initialFilters.search,
+  );
+  const [statusFilter, setStatusFilter] = useState(() =>
+    urlStatus !== null
+      ? urlStatus === "all"
+        ? ""
+        : urlStatus
+      : urlAllocationId
+        ? ""
+        : initialFilters.statusFilter,
+  );
+
+  useEffect(() => {
+    if (urlStatus !== null) {
+      setStatusFilter(urlStatus === "all" ? "" : urlStatus);
+    } else if (urlAllocationId) {
+      setStatusFilter("");
+    }
+    if (urlSearch !== null) {
+      setSearch(urlSearch);
+    } else if (urlAllocationId) {
+      setSearch("");
+    }
+  }, [urlAllocationId, urlStatus, urlSearch]);
+
+  useEffect(() => {
+    savePersistedFilters(storageKey, { search, statusFilter });
+  }, [storageKey, search, statusFilter]);
 
   // ── Drawer ────────────────────────────────────────────────────────────────
   const [drawerOpen, setDrawerOpen] = useState(false);
@@ -302,10 +348,13 @@ export default function AllocationsTab() {
   const [returnErrors, setReturnErrors] = useState<FieldErrors<"returnQuantity">>({});
 
   // ── Fetch allocations ─────────────────────────────────────────────────────
-  const fetchAllocations = () => {
+  const loadAllocations = (overrides?: { search?: string; statusFilter?: string }) => {
+    const activeStatus =
+      overrides?.statusFilter !== undefined ? overrides.statusFilter : statusFilter;
+    const activeSearch = overrides?.search !== undefined ? overrides.search : search;
     const params = new URLSearchParams();
-    if (statusFilter) params.append("status", statusFilter);
-    if (search) params.append("search", search);
+    if (activeStatus) params.append("status", activeStatus);
+    if (activeSearch) params.append("search", activeSearch);
     const endPoint = `${API.INVENTORY.ALLOCATIONS}${params.toString() ? "?" + params.toString() : ""}`;
     dispatch({
       type: inventoryActions.GET_ALLOCATIONS,
@@ -326,6 +375,8 @@ export default function AllocationsTab() {
         toast.error(err?.response?.data?.message || "Failed to load allocations"),
     });
   };
+
+  const fetchAllocations = () => loadAllocations();
 
   useEffect(() => {
     fetchAllocations();
@@ -539,12 +590,13 @@ export default function AllocationsTab() {
             onClick={() => {
               setSearch("");
               setStatusFilter("");
-              fetchAllocations();
+              clearPersistedFilters(storageKey);
+              loadAllocations({ search: "", statusFilter: "" });
             }}
           >
             Clear
           </Button>
-          <Button variant="outline" className="h-9 text-sm" onClick={fetchAllocations}>
+          <Button variant="outline" className="h-9 text-sm" onClick={() => fetchAllocations()}>
             Search
           </Button>
         </div>

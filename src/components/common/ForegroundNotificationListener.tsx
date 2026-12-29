@@ -4,10 +4,9 @@ import { toast } from "sonner";
 import { useAuth } from "@/hooks/useAuth";
 import { isFirebaseConfigured } from "@/firebase";
 import {
-  enableBrowserNotifications,
-  hasBrowserPushOptIn,
   isBrowserPushSupported,
   listenForForegroundMessages,
+  syncBrowserNotificationsOnLogin,
 } from "@/service/webPushService";
 import { resolveNotificationRoute } from "@/utils/notificationRoute";
 
@@ -19,12 +18,8 @@ export default function ForegroundNotificationListener() {
     if (!isAuthenticated || !user?.id) return;
     if (!isBrowserPushSupported() || !isFirebaseConfigured()) return;
 
-    // Refresh association silently on sign-in / reload only if the user already opted in
-    if (Notification.permission === "granted" && hasBrowserPushOptIn()) {
-      enableBrowserNotifications().catch(() => {
-        // Silent best-effort refresh
-      });
-    }
+    // Automatically register this browser's Web FCM token after login / session restore
+    void syncBrowserNotificationsOnLogin();
 
     let unsubscribe: (() => void) | undefined;
     let active = true;

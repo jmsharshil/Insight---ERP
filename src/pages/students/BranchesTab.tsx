@@ -25,6 +25,12 @@ import {
 } from "lucide-react";
 import { useEffect, useState, useRef, useMemo } from "react";
 import { useAuth } from "@/hooks/useAuth";
+import {
+  clearPersistedFilters,
+  getFilterStorageKey,
+  loadPersistedFilters,
+  savePersistedFilters,
+} from "@/utils/persistedFilters";
 import { useAppDispatch } from "@/store/hooks";
 import { branchAction } from "@/redux/actions";
 import { cn, formatDate } from "@/lib/utils";
@@ -204,24 +210,47 @@ export default function BranchesTab() {
   const [logoPreview, setLogoPreview] = useState<string | null>(null);
   const logoInputRef = useRef<HTMLInputElement>(null);
 
-  const [searchQuery, setSearchQuery] = useState("");
+  const { branchList } = useSelector((state: RootState) => state.branch);
+  const dispatch = useAppDispatch();
+  const toast = useToast();
+  const { user } = useAuth();
+
+  const storageKey = getFilterStorageKey("students_branches", user?.id);
+  const pageStorageKey = `${storageKey}:page`;
+  const initialFilters = loadPersistedFilters(storageKey, {
+    searchQuery: "",
+    statusFilter: "",
+  });
+  const savedPageIndex = Number(loadPersistedFilters(pageStorageKey, { pageIndex: 0 }).pageIndex);
+
+  const [searchQuery, setSearchQuery] = useState(initialFilters.searchQuery);
   const isFirstRender = useRef(true);
 
-  const [statusFilter, setStatusFilter] = useState("");
+  const [statusFilter, setStatusFilter] = useState(initialFilters.statusFilter);
+  const [pagination, setPagination] = useState({
+    pageIndex: Number.isFinite(savedPageIndex) && savedPageIndex >= 0 ? savedPageIndex : 0,
+    pageSize: 50,
+  });
+
+  useEffect(() => {
+    savePersistedFilters(storageKey, { searchQuery, statusFilter });
+  }, [storageKey, searchQuery, statusFilter]);
+
+  useEffect(() => {
+    savePersistedFilters(pageStorageKey, { pageIndex: pagination.pageIndex });
+  }, [pageStorageKey, pagination.pageIndex]);
 
   const handleStatusChange = (value: string) => {
     setStatusFilter(value === "all" ? "" : value);
   };
 
   const clearFilters = () => {
+    clearPersistedFilters(storageKey);
+    clearPersistedFilters(pageStorageKey);
     setSearchQuery("");
     setStatusFilter("");
+    setPagination((prev) => ({ ...prev, pageIndex: 0 }));
   };
-
-  const { branchList } = useSelector((state: RootState) => state.branch);
-  const dispatch = useAppDispatch();
-  const toast = useToast();
-  const { user } = useAuth();
 
   const filteredBranches = useMemo(() => {
     return branchList.filter((branch: any) => {
@@ -242,14 +271,12 @@ export default function BranchesTab() {
   const table = useReactTable({
     data: filteredBranches,
     columns,
-    state: { sorting },
+    state: { sorting, pagination },
     onSortingChange: setSorting,
+    onPaginationChange: setPagination,
     getCoreRowModel: getCoreRowModel(),
     getSortedRowModel: getSortedRowModel(),
     getPaginationRowModel: getPaginationRowModel(),
-    initialState: {
-      pagination: { pageSize: 50 },
-    },
   });
 
   const handleRowClick = (branch: any) => {
@@ -486,7 +513,7 @@ export default function BranchesTab() {
   useEffect(() => {
     if (isFirstRender.current) {
       isFirstRender.current = false;
-      fetchBranches("");
+      fetchBranches(searchQuery);
       return;
     }
 

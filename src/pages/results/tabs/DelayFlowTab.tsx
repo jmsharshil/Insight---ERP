@@ -11,6 +11,12 @@ import { Button } from "@/components/ui/button";
 import { Select, SelectContent, SelectItem, SelectTrigger, SelectValue } from "@/components/ui/select";
 import EmptyState from "@/components/common/EmptyState";
 import { ReportsSkeleton } from "@/components/common/Skeletons";
+import {
+  clearPersistedFilters,
+  getFilterStorageKey,
+  loadPersistedFilters,
+  savePersistedFilters,
+} from "@/utils/persistedFilters";
 
 export default function DelayFlowTab() {
   const { user } = useSelector((state: RootState) => state.auth);
@@ -47,13 +53,35 @@ export default function DelayFlowTab() {
   }, [user]);
   
   // Filters
-  const [search, setSearch] = useState("");
-  const [debouncedSearch, setDebouncedSearch] = useState(search);
-  const [delayStatus, setDelayStatus] = useState<string>("all");
-  const [batchId, setBatchId] = useState<string>("all");
-  const [dateFrom, setDateFrom] = useState("");
-  const [dateTo, setDateTo] = useState("");
-  const [examStatus, setExamStatus] = useState<string>("all");
+  const storageKey = getFilterStorageKey("results_delay_flow", user?.id);
+  const defaultFilters = {
+    search: "",
+    delayStatus: "all",
+    batchId: "all",
+    dateFrom: "",
+    dateTo: "",
+    examStatus: "all",
+  };
+  const initialPersisted = loadPersistedFilters(storageKey, defaultFilters);
+
+  const [search, setSearch] = useState(initialPersisted.search);
+  const [debouncedSearch, setDebouncedSearch] = useState(initialPersisted.search);
+  const [delayStatus, setDelayStatus] = useState<string>(initialPersisted.delayStatus);
+  const [batchId, setBatchId] = useState<string>(initialPersisted.batchId);
+  const [dateFrom, setDateFrom] = useState(initialPersisted.dateFrom);
+  const [dateTo, setDateTo] = useState(initialPersisted.dateTo);
+  const [examStatus, setExamStatus] = useState<string>(initialPersisted.examStatus);
+
+  useEffect(() => {
+    savePersistedFilters(storageKey, {
+      search,
+      delayStatus,
+      batchId,
+      dateFrom,
+      dateTo,
+      examStatus,
+    });
+  }, [storageKey, search, delayStatus, batchId, dateFrom, dateTo, examStatus]);
 
   useEffect(() => {
     const handler = setTimeout(() => {
@@ -63,7 +91,9 @@ export default function DelayFlowTab() {
   }, [search]);
 
   const clearFilters = () => {
+    clearPersistedFilters(storageKey);
     setSearch("");
+    setDebouncedSearch("");
     setDelayStatus("all");
     setBatchId("all");
     setDateFrom("");

@@ -18,6 +18,11 @@ import { format } from "date-fns";
 import { cn } from "@/lib/utils";
 import { Popover, PopoverContent, PopoverTrigger } from "@/components/ui/popover";
 import { Calendar } from "@/components/ui/calendar";
+import {
+  getFilterStorageKey,
+  loadPersistedFilters,
+  savePersistedFilters,
+} from "@/utils/persistedFilters";
 
 // ── Tab Components ────────────────────────────────────────────────────────────
 import SlotsTab           from "./tabs/SlotsTab";
@@ -47,15 +52,46 @@ export default function TimetablePage() {
   const dispatch = useDispatch<AppDispatch>();
   const toast = useToast();
 
-  const [activeTab, setActiveTab] = useState<TabValue>("grid");
+  const storageKey = getFilterStorageKey("timetable_page", user?.id);
+  const initialPersisted = loadPersistedFilters(storageKey, {
+    activeTab: "grid" as string,
+    selectedLinkedStudentId: "",
+    exportDateFrom: "",
+    exportDateTo: "",
+  });
+
+  const [activeTab, setActiveTab] = useState<TabValue>(
+    TABS.some((t) => t.value === initialPersisted.activeTab)
+      ? (initialPersisted.activeTab as TabValue)
+      : "grid"
+  );
   const isStudent = user?.role === "student" || user?.role === "parent" || user?.role === "parents";
   const { students } = useSelector((state: RootState) => state.students);
-  const [selectedLinkedStudentId, setSelectedLinkedStudentId] = useState<string | null>(null);
+  const [selectedLinkedStudentId, setSelectedLinkedStudentId] = useState<string | null>(
+    initialPersisted.selectedLinkedStudentId || null
+  );
   const [studentDetail, setStudentDetail] = useState<any>(null);
   const [isExporting, setIsExporting] = useState(false);
   const [slotFilters, setSlotFilters] = useState<Record<string, any>>({});
-  const [exportDateFrom, setExportDateFrom] = useState<Date>();
-  const [exportDateTo, setExportDateTo] = useState<Date>();
+  const [exportDateFrom, setExportDateFrom] = useState<Date | undefined>(() => {
+    if (!initialPersisted.exportDateFrom) return undefined;
+    const d = new Date(initialPersisted.exportDateFrom);
+    return isNaN(d.getTime()) ? undefined : d;
+  });
+  const [exportDateTo, setExportDateTo] = useState<Date | undefined>(() => {
+    if (!initialPersisted.exportDateTo) return undefined;
+    const d = new Date(initialPersisted.exportDateTo);
+    return isNaN(d.getTime()) ? undefined : d;
+  });
+
+  useEffect(() => {
+    savePersistedFilters(storageKey, {
+      activeTab,
+      selectedLinkedStudentId: selectedLinkedStudentId || "",
+      exportDateFrom: exportDateFrom ? exportDateFrom.toISOString() : "",
+      exportDateTo: exportDateTo ? exportDateTo.toISOString() : "",
+    });
+  }, [storageKey, activeTab, selectedLinkedStudentId, exportDateFrom, exportDateTo]);
 
   const handleExport = async () => {
     if (!slotFilters.batch_id) {

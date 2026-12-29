@@ -9,6 +9,12 @@ import type { LateEntry } from "@/redux/slices/leaveSlice";
 import type { RootState, AppDispatch } from "@/store";
 import { useToast } from "@/hooks/useToast";
 import { useAuth } from "@/hooks/useAuth";
+import {
+  clearPersistedFilters,
+  getFilterStorageKey,
+  loadPersistedFilters,
+  savePersistedFilters,
+} from "@/utils/persistedFilters";
 import { TableSkeleton } from "@/components/common/Skeletons";
 import { Button } from "@/components/ui/button";
 import { Input } from "@/components/ui/input";
@@ -94,11 +100,19 @@ export default function LateEntriesTab() {
   const { lateEntries, lateEntriesCount, lateEntriesLoading } = useSelector((s: RootState) => s.leave);
 
   const canManage = ADMIN_MANAGE_ROLES.includes(user?.role ?? "");
+  const storageKey = getFilterStorageKey("leave_late_entries", user?.id);
+  const initialFilters = loadPersistedFilters(storageKey, {
+    search: "",
+    penaltyFilter: "",
+    fromDate: "",
+    toDate: "",
+    selectedBranch: "",
+  });
 
-  const [search, setSearch]           = useState("");
-  const [penaltyFilter, setPenaltyFilter] = useState("");
-  const [fromDate, setFromDate]       = useState("");
-  const [toDate, setToDate]           = useState("");
+  const [search, setSearch]           = useState(initialFilters.search);
+  const [penaltyFilter, setPenaltyFilter] = useState(initialFilters.penaltyFilter);
+  const [fromDate, setFromDate]       = useState(initialFilters.fromDate);
+  const [toDate, setToDate]           = useState(initialFilters.toDate);
 
   const [createOpen, setCreateOpen]   = useState(false);
   const [createLoading, setCreateLoading] = useState(false);
@@ -113,7 +127,17 @@ export default function LateEntriesTab() {
   const isSuperAdmin = user?.role === "super_admin";
   const [branches,  setBranches]  = useState<{ id: string; name: string; city: string }[]>([]);
   const [staffList, setStaffList] = useState<{ id: string; name: string }[]>([]);
-  const [selectedBranch, setSelectedBranch] = useState("");
+  const [selectedBranch, setSelectedBranch] = useState(initialFilters.selectedBranch);
+
+  useEffect(() => {
+    savePersistedFilters(storageKey, {
+      search,
+      penaltyFilter,
+      fromDate,
+      toDate,
+      selectedBranch,
+    });
+  }, [storageKey, search, penaltyFilter, fromDate, toDate, selectedBranch]);
 
   const [drawerOpen, setDrawerOpen]       = useState(false);
   const [drawerItem, setDrawerItem]       = useState<LateEntry | null>(null);
@@ -176,8 +200,18 @@ export default function LateEntriesTab() {
     actual_time: "", penalty_type: "warning", notes: "",
   });
 
-  const fetchLateEntries = () => {
-    const rangeErr = validateDateRange(fromDate, toDate, "From date", "To date");
+  const loadLateEntries = (overrides?: {
+    search?: string;
+    penaltyFilter?: string;
+    fromDate?: string;
+    toDate?: string;
+  }) => {
+    const activeSearch = overrides?.search !== undefined ? overrides.search : search;
+    const activePenalty = overrides?.penaltyFilter !== undefined ? overrides.penaltyFilter : penaltyFilter;
+    const activeFrom = overrides?.fromDate !== undefined ? overrides.fromDate : fromDate;
+    const activeTo = overrides?.toDate !== undefined ? overrides.toDate : toDate;
+
+    const rangeErr = validateDateRange(activeFrom, activeTo, "From date", "To date");
     if (rangeErr) {
       setFilterDateError(rangeErr);
       toast.error(rangeErr);
@@ -185,10 +219,10 @@ export default function LateEntriesTab() {
     }
     setFilterDateError(undefined);
     const params = new URLSearchParams();
-    if (search)        params.append("search", search);
-    if (penaltyFilter) params.append("penalty_type", penaltyFilter);
-    if (fromDate)      params.append("from_date", fromDate);
-    if (toDate)        params.append("to_date", toDate);
+    if (activeSearch)  params.append("search", activeSearch);
+    if (activePenalty) params.append("penalty_type", activePenalty);
+    if (activeFrom)    params.append("from_date", activeFrom);
+    if (activeTo)      params.append("to_date", activeTo);
     const endPoint = `${API.LEAVE.LATE_ENTRIES}${params.toString() ? "?" + params.toString() : ""}`;
 
     dispatch({
@@ -205,6 +239,8 @@ export default function LateEntriesTab() {
       getError: (err: any) => toast.error(err?.response?.data?.message || "Failed to load late entries"),
     });
   };
+
+  const fetchLateEntries = () => loadLateEntries();
 
   useEffect(() => { fetchLateEntries(); }, [penaltyFilter]);
 
@@ -354,10 +390,18 @@ export default function LateEntriesTab() {
             <FieldError message={filterDateError} />
           </div>
           <Button variant="outline" className="h-9 text-sm"
-            onClick={() => { setSearch(""); setPenaltyFilter(""); setFromDate(""); setToDate(""); setFilterDateError(undefined); fetchLateEntries(); }}>
+            onClick={() => {
+              setSearch("");
+              setPenaltyFilter("");
+              setFromDate("");
+              setToDate("");
+              setFilterDateError(undefined);
+              clearPersistedFilters(storageKey);
+              loadLateEntries({ search: "", penaltyFilter: "", fromDate: "", toDate: "" });
+            }}>
             Clear
           </Button>
-          <Button variant="outline" className="h-9 text-sm" onClick={fetchLateEntries}>Search</Button>
+          <Button variant="outline" className="h-9 text-sm" onClick={() => fetchLateEntries()}>Search</Button>
         </div>
         {canManage && (
           <Button onClick={() => { setCreateErrors({}); setCreateOpen(true); }} className="h-9 bg-primary hover:bg-primary/90 text-primary-foreground text-sm gap-1.5">

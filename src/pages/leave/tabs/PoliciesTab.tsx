@@ -18,6 +18,11 @@ import { Sheet, SheetContent, SheetHeader, SheetTitle } from "@/components/ui/sh
 import { Badge } from "@/components/ui/badge";
 import { useAuth } from "@/hooks/useAuth";
 import { dropdownActions } from "@/redux/actions";
+import {
+  getFilterStorageKey,
+  loadPersistedFilters,
+  savePersistedFilters,
+} from "@/utils/persistedFilters";
 import ConfirmDialog from "@/components/common/ConfirmDialog";
 import {
   type FieldErrors,
@@ -95,8 +100,15 @@ export default function PoliciesTab() {
 
   const { user } = useAuth();
   const isSuperAdmin = user?.role === "super_admin";
+  const storageKey = getFilterStorageKey("leave_policies", user?.id);
   const [branches, setBranches] = useState<{ id: string; name: string; city: string }[]>([]);
-  const [selectedBranch, setSelectedBranch] = useState("");
+  const [selectedBranch, setSelectedBranch] = useState(
+    () => loadPersistedFilters(storageKey, { selectedBranch: "" }).selectedBranch,
+  );
+
+  useEffect(() => {
+    savePersistedFilters(storageKey, { selectedBranch });
+  }, [storageKey, selectedBranch]);
 
   const [drawerOpen, setDrawerOpen]       = useState(false);
   const [drawerItem, setDrawerItem]       = useState<LeavePolicy | null>(null);

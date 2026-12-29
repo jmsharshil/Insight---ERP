@@ -23,6 +23,12 @@ import { Avatar, AvatarImage, AvatarFallback } from "@/components/ui/avatar";
 import {
   LineChart, Line, XAxis, YAxis, Tooltip, ResponsiveContainer,
 } from "recharts";
+import {
+  clearPersistedFilters,
+  getFilterStorageKey,
+  loadPersistedFilters,
+  savePersistedFilters,
+} from "@/utils/persistedFilters";
 
 function buildQuery(f: Record<string, string>) {
   const p = new URLSearchParams();
@@ -46,15 +52,28 @@ export default function StudentsAttendanceTab({ dropdowns }: { dropdowns?: any }
   }) || [];
   const batches = dropdowns?.batches || [];
 
-  const [filters, setFilters] = useState({
-    search: "", branch_id: (user && user.role === "branch_manager" && user.branch) ? user.branch : "", batch_id: "", course_id: "",
-    attendance_percentage_min: "", attendance_percentage_max: "",
-    date_from: "", date_to: "",
-    late_entries: "", active_violations: "",
-  });
+  const storageKey = getFilterStorageKey("attendance_students", user?.id);
+  const defaultFilters = {
+    search: "",
+    branch_id: (user && user.role === "branch_manager" && user.branch) ? user.branch : "",
+    batch_id: "",
+    course_id: "",
+    attendance_percentage_min: "",
+    attendance_percentage_max: "",
+    date_from: "",
+    date_to: "",
+    late_entries: "",
+    active_violations: "",
+  };
 
-  const fetchStudents = () => {
-    const q = buildQuery(filters);
+  const [filters, setFilters] = useState(() => loadPersistedFilters(storageKey, defaultFilters));
+
+  useEffect(() => {
+    savePersistedFilters(storageKey, filters);
+  }, [storageKey, filters]);
+
+  const fetchStudents = (activeFilters = filters) => {
+    const q = buildQuery(activeFilters);
     dispatch({
       type: attendanceActions.GET_STUDENTS,
       method: "GET",
@@ -69,7 +88,7 @@ export default function StudentsAttendanceTab({ dropdowns }: { dropdowns?: any }
     });
   };
 
-  useEffect(() => { fetchStudents(); }, []);
+  useEffect(() => { fetchStudents(filters); }, []);
 
   const pct = (v: number) => {
     if (v >= 75) return "bg-green-100 text-green-700";
@@ -166,9 +185,11 @@ export default function StudentsAttendanceTab({ dropdowns }: { dropdowns?: any }
               </SelectContent>
             </Select>
           </div>
-          <Button onClick={fetchStudents} className="h-9 bg-primary hover:bg-primary/90 text-primary-foreground text-sm">Apply Filters</Button>
+          <Button onClick={() => fetchStudents(filters)} className="h-9 bg-primary hover:bg-primary/90 text-primary-foreground text-sm">Apply Filters</Button>
           <Button variant="outline" className="h-9 text-sm" onClick={() => {
-            setFilters({ search: "", branch_id: (user && user.role === "branch_manager" && user.branch) ? user.branch : "", batch_id: "", course_id: "", attendance_percentage_min: "", attendance_percentage_max: "", date_from: "", date_to: "", late_entries: "", active_violations: "" });
+            clearPersistedFilters(storageKey);
+            setFilters(defaultFilters);
+            fetchStudents(defaultFilters);
           }}>
             <X className="w-3 h-3 mr-1" /> Clear
           </Button>

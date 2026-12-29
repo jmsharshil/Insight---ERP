@@ -4,6 +4,7 @@ import { useDispatch } from "react-redux";
 import { useAuth } from "@/hooks/useAuth";
 import { useToast } from "@/hooks/useToast";
 import { useDropdown } from "@/hooks/useDropdown";
+import { useIndianCities, useIndianStates } from "@/hooks/useIndianStates";
 import { admissionActions } from "@/redux/actions";
 import { API } from "@/service/api";
 import { AppDispatch } from "@/store";
@@ -79,9 +80,9 @@ import {
 import { financeService } from "@/service/financeService";
 import type {
   SchoFeeCourse,
+  SchoFeeMonthPlan,
   FinanceApplication,
 } from "@/types/finance";
-import { FinanceLoanConfigCard } from "@/components/finance/FinanceLoanConfigCard";
 
 import { THEME } from "@/config/theme";
 import {
@@ -92,6 +93,7 @@ import {
   getQualificationLabel,
 } from "@/utils/courseQualification";
 import { FieldError, errorInputClass } from "@/components/common/FieldError";
+import { LocationSelectField } from "@/components/forms/LocationSelectField";
 import IncentiveAttributionFields, {
   type IncentiveAttributionMeta,
 } from "@/components/forms/IncentiveAttributionFields";
@@ -816,6 +818,8 @@ export default function StudentAdmissionForm() {
   const [financeAdvanceEmis, setFinanceAdvanceEmis] = useState<number>(0);
   const [financeDownPayment, setFinanceDownPayment] = useState<number>(0);
   const [financeApplication, setFinanceApplication] = useState<FinanceApplication | null>(null);
+  const [financeMonthPlans, setFinanceMonthPlans] = useState<SchoFeeMonthPlan[]>([]);
+  const [fetchedFeePlans, setFetchedFeePlans] = useState<SchoFeeMonthPlan[]>([]);
 
   // Admission Entry & Resume Modal state
   const [isChoiceModalOpen, setIsChoiceModalOpen] = useState(!admissionId);
@@ -929,6 +933,8 @@ export default function StudentAdmissionForm() {
   useEffect(() => {
     fetchBranches();
   }, [fetchBranches]);
+
+  const { states: indianStates, loading: statesLoading } = useIndianStates();
 
   /* ─── Populate Fetched Data Helper (all strings in UPPERCASE) ─── */
   /* ─── Robust Date Formatter for HTML5 Date Inputs (YYYY-MM-DD) ─── */
@@ -1249,16 +1255,31 @@ export default function StudentAdmissionForm() {
     }
     if (data.payment_type === "finance") {
       setRazorpayPaymentLink(null);
-      // Restore existing SchoFee finance application if created
-      const lookupId = data.id || data.admission_id;
+      if (Array.isArray(data.schofee_month_plans)) {
+        setFinanceMonthPlans(data.schofee_month_plans);
+      }
+      const embeddedApp = data.finance_application || null;
+      if (embeddedApp) {
+        setFinanceApplication(embeddedApp);
+        if (embeddedApp.number_of_emis) {
+          setFinanceTenure(Number(embeddedApp.number_of_emis));
+        }
+      } else if (Array.isArray(data.schofee_month_plans) && data.schofee_month_plans.length > 0) {
+        setFinanceTenure(Number(data.schofee_month_plans[0].months) || 12);
+      }
+      // Refresh live SchoFee finance application state when available
+      const lookupId = data.admission_code || data.id || data.admission_id;
       if (lookupId) {
         financeService
           .getApplication(lookupId)
           .then((app) => {
-            if (app) setFinanceApplication(app);
+            if (app) {
+              setFinanceApplication(app);
+              if (app.number_of_emis) setFinanceTenure(Number(app.number_of_emis));
+            }
           })
           .catch(() => {
-            // No SchoFee student/loan created yet for this admission
+            // Keep embeddedApp if present; otherwise no SchoFee student/loan created yet
           });
       }
     } else if (data.razorpay_payment_link) {
@@ -1671,6 +1692,8 @@ export default function StudentAdmissionForm() {
     setFinanceAdvanceEmis(0);
     setFinanceDownPayment(0);
     setFinanceApplication(null);
+    setFinanceMonthPlans([]);
+    setFetchedFeePlans([]);
     setFieldErrors({});
     setResumeError(undefined);
     setAutoFetchError(undefined);
@@ -1771,6 +1794,13 @@ export default function StudentAdmissionForm() {
     consent: true,
   });
 
+  const { cities: indianCities, loading: citiesLoading } = useIndianCities(
+    formData.state,
+    indianStates
+  );
+  const [manualState, setManualState] = useState(false);
+  const [manualCity, setManualCity] = useState(false);
+
   // Match SchoFee course for max EMI cap
   const matchedFinanceCourse = useMemo(() => {
     if (!financeCourses.length) return null;
@@ -1820,6 +1850,9 @@ export default function StudentAdmissionForm() {
 
     setFormData((prev) => {
       const updated = { ...prev, [field]: processedValue };
+      if (field === "state" && String(processedValue) !== prev.state) {
+        updated.city = "";
+      }
       if (field === "payment_type" && processedValue === "token" && !prev.payment_mode) {
         updated.payment_mode = "online";
       }
@@ -1850,11 +1883,16 @@ export default function StudentAdmissionForm() {
       return updated;
     });
 
-    if (fieldErrors[field] || (field === "qualification" && fieldErrors.course)) {
+    if (
+      fieldErrors[field] ||
+      (field === "qualification" && fieldErrors.course) ||
+      (field === "state" && fieldErrors.city)
+    ) {
       setFieldErrors((prev) => ({
         ...prev,
         [field]: undefined,
         ...(field === "qualification" ? { course: undefined } : {}),
+        ...(field === "state" ? { city: undefined } : {}),
       }));
     }
   };
@@ -2347,6 +2385,111 @@ interface ModuleOption {
     const modOpts = availableModuleOptions.filter((opt: ModuleOption) => opt.value.startsWith("module_"));
     return modOpts.length > 0 ? modOpts.length : 2;
   }, [availableModuleOptions]);
+
+  // Fetch month-wise SchoFee fee structure plans whenever finance is selected
+  useEffect(() => {
+    if (formData.payment_type !== "finance" || !matchedFee?.id) {
+      setFetchedFeePlans([]);
+      return;
+    }
+    const embedded =
+      (Array.isArray(matchedFee.month_plans) && matchedFee.month_plans) ||
+      (Array.isArray(matchedFee.schofee_month_plans) && matchedFee.schofee_month_plans) ||
+      [];
+    if (embedded.length > 0) {
+      setFetchedFeePlans(embedded);
+    }
+    let cancelled = false;
+    financeService
+      .getFeeStructureSchoFeePlans(matchedFee.id)
+      .then((res) => {
+        if (cancelled) return;
+        const plans = res?.month_plans || res?.results;
+        if (Array.isArray(plans) && plans.length > 0) {
+          setFetchedFeePlans(plans);
+        }
+      })
+      .catch(() => {
+        // Fallback to embedded or locally calculated plans
+      });
+    return () => {
+      cancelled = true;
+    };
+  }, [formData.payment_type, matchedFee?.id, matchedFee?.month_plans, matchedFee?.schofee_month_plans]);
+
+  // Resolve SchoFee month-wise plans from API, admission response, or formula fallback
+  const effectiveFinanceMonthPlans = useMemo<SchoFeeMonthPlan[]>(() => {
+    const serverPlans =
+      fetchedFeePlans.length > 0
+        ? fetchedFeePlans
+        : financeMonthPlans.length > 0
+          ? financeMonthPlans
+          : [];
+    if (serverPlans.length > 0) {
+      return [...serverPlans]
+        .filter((p) => p && Number(p.months) > 0 && p.is_active !== false)
+        .sort((a, b) => Number(a.months) - Number(b.months));
+    }
+
+    if (!matchedFee || !Array.isArray(matchedFee.installment_months)) return [];
+    const monthsList = Array.from(
+      new Set(
+        matchedFee.installment_months
+          .map((m) => Math.trunc(Number(m)))
+          .filter((m) => Number.isFinite(m) && m > 0)
+      )
+    ).sort((a, b) => a - b);
+    if (monthsList.length === 0) return [];
+
+    const instituteBase = getInstituteFee(matchedFee, formData.course, formData.group_module);
+    const regFee = getIcsiRegFees(matchedFee, formData.qualification, formData.course, feeCandidates);
+    const examMultiplier =
+      formData.course !== "cseet" && (formData.group_module === "both" || formData.group_module === "all")
+        ? detectedModuleCount
+        : 1;
+    const examFee = getIcsiExamFees(matchedFee, feeCandidates) * examMultiplier;
+    const icsiFees = regFee + examFee;
+    const schofeeBase = instituteBase + icsiFees;
+    const chargePct = Number(matchedFee.installment_charge_percent ?? 1);
+    const processingPct = Number(matchedFee.schofee_processing_fee_percent ?? 1);
+    const processingFee = Math.round(schofeeBase * (processingPct / 100));
+
+    return monthsList.map((n) => {
+      const perInstBeforeProcessing = Math.round(schofeeBase / n + schofeeBase * (chargePct / 100));
+      const schofeeTotal = perInstBeforeProcessing * n + processingFee;
+      const schofeePerInst = Math.round(schofeeTotal / n);
+      return {
+        months: n,
+        name: `${matchedFee.name || formData.course.toUpperCase()}_${n}M`,
+        institute_base_amount: instituteBase,
+        icsi_fees_amount: icsiFees,
+        schofee_base_amount: schofeeBase,
+        schofee_processing_fee_percent: processingPct,
+        schofee_processing_fee_amount: processingFee,
+        schofee_total_amount: schofeeTotal,
+        schofee_per_installment_amount: schofeePerInst,
+        is_active: true,
+      };
+    });
+  }, [
+    fetchedFeePlans,
+    financeMonthPlans,
+    matchedFee,
+    formData.course,
+    formData.group_module,
+    formData.qualification,
+    feeCandidates,
+    detectedModuleCount,
+  ]);
+
+  // Keep selected finance tenure aligned with available SchoFee month plans
+  useEffect(() => {
+    if (formData.payment_type !== "finance" || effectiveFinanceMonthPlans.length === 0) return;
+    const valid = effectiveFinanceMonthPlans.some((p) => Number(p.months) === Number(financeTenure));
+    if (!valid) {
+      setFinanceTenure(Number(effectiveFinanceMonthPlans[0].months));
+    }
+  }, [formData.payment_type, effectiveFinanceMonthPlans, financeTenure]);
 
   // Synchronize group_module with available options
   useEffect(() => {
@@ -4110,38 +4253,38 @@ interface ModuleOption {
                 />
                 <FieldError message={fieldErrors.street} />
               </div>
-              <div className="space-y-1.5">
-                <Label className="text-xs sm:text-sm font-medium" style={{ color: T.text }}>
-                  City <span style={{ color: T.error }}>*</span>
-                </Label>
-                <Input
-                  required
-                  maxLength={100}
-                  value={formData.city}
-                  onChange={(e) => handleChange("city", e.target.value)}
-                  disabled={isFieldLocked("city")}
-                  className={errorInputClass(Boolean(fieldErrors.city), "h-10 sm:h-11 text-sm uppercase")}
-                  style={{ textTransform: "uppercase" }}
-                  placeholder="E.G. BHUJ"
-                />
-                <FieldError message={fieldErrors.city} />
-              </div>
-              <div className="space-y-1.5">
-                <Label className="text-xs sm:text-sm font-medium" style={{ color: T.text }}>
-                  State <span style={{ color: T.error }}>*</span>
-                </Label>
-                <Input
-                  required
-                  maxLength={100}
-                  value={formData.state}
-                  onChange={(e) => handleChange("state", e.target.value)}
-                  disabled={isFieldLocked("state")}
-                  className={errorInputClass(Boolean(fieldErrors.state), "h-10 sm:h-11 text-sm uppercase")}
-                  style={{ textTransform: "uppercase" }}
-                  placeholder="E.G. KUTCH"
-                />
-                <FieldError message={fieldErrors.state} />
-              </div>
+              <LocationSelectField
+                label="State"
+                value={formData.state}
+                options={indianStates}
+                loading={statesLoading}
+                locked={isFieldLocked("state")}
+                isManual={manualState}
+                onManualChange={(manual) => {
+                  setManualState(manual);
+                  setManualCity(false);
+                }}
+                onChange={(val) => handleChange("state", val)}
+                error={fieldErrors.state}
+                placeholder="Select State"
+                loadingPlaceholder="Loading states..."
+                manualPlaceholder="E.G. GUJARAT"
+              />
+              <LocationSelectField
+                label="City"
+                value={formData.city}
+                options={indianCities}
+                loading={citiesLoading}
+                disabled={!formData.state}
+                locked={isFieldLocked("city")}
+                isManual={manualCity}
+                onManualChange={setManualCity}
+                onChange={(val) => handleChange("city", val)}
+                error={fieldErrors.city}
+                placeholder={!formData.state ? "Select State first" : "Select City"}
+                loadingPlaceholder="Loading cities..."
+                manualPlaceholder="E.G. BHUJ"
+              />
               <div className="space-y-1.5">
                 <Label className="text-xs sm:text-sm font-medium" style={{ color: T.text }}>
                   Pincode <span style={{ color: T.error }}>*</span>
@@ -4730,24 +4873,26 @@ interface ModuleOption {
                   )}
                 </div>
               )}
-              <div className="space-y-1.5">
-                <Label className="text-xs sm:text-sm font-medium" style={{ color: T.text }}>
-                  ICSI Fees Payment <span style={{ color: T.error }}>*</span>
-                </Label>
-                <Select
-                  value={formData.icsi_fees_payment}
-                  onValueChange={(val) => handleChange("icsi_fees_payment", val)}
-                  disabled={isFieldLocked("icsi_fees_payment") || isStep2Completed}
-                >
-                  <SelectTrigger className="h-10 sm:h-11 text-sm">
-                    <SelectValue />
-                  </SelectTrigger>
-                  <SelectContent>
-                    <SelectItem value="pay_yourself">Pay Yourself</SelectItem>
-                    <SelectItem value="pay_through_institute">Pay through Insight Institute</SelectItem>
-                  </SelectContent>
-                </Select>
-              </div>
+              {formData.payment_type !== "finance" && (
+                <div className="space-y-1.5">
+                  <Label className="text-xs sm:text-sm font-medium" style={{ color: T.text }}>
+                    ICSI Fees Payment <span style={{ color: T.error }}>*</span>
+                  </Label>
+                  <Select
+                    value={formData.icsi_fees_payment}
+                    onValueChange={(val) => handleChange("icsi_fees_payment", val)}
+                    disabled={isFieldLocked("icsi_fees_payment") || isStep2Completed}
+                  >
+                    <SelectTrigger className="h-10 sm:h-11 text-sm">
+                      <SelectValue />
+                    </SelectTrigger>
+                    <SelectContent>
+                      <SelectItem value="pay_yourself">Pay Yourself</SelectItem>
+                      <SelectItem value="pay_through_institute">Pay through Insight Institute</SelectItem>
+                    </SelectContent>
+                  </Select>
+                </div>
+              )}
 
               {formData.course === "cseet" && (
                 <div className="col-span-full mt-2 p-4 rounded-2xl border-2 transition-all duration-200 bg-gradient-to-r from-purple-500/5 to-indigo-500/5 dark:from-purple-950/20 dark:to-indigo-950/20 border-purple-200 dark:border-purple-800">
@@ -4847,6 +4992,122 @@ interface ModuleOption {
                     )}
                   </div>
 
+                  {/* ── SchoFee Finance Fee Structure Breakdown ── */}
+                  {formData.payment_type === "finance" ? (() => {
+                    const instituteFee = getInstituteFee(matchedFee, formData.course, formData.group_module);
+                    const regFee = getIcsiRegFees(matchedFee, formData.qualification, formData.course, feeCandidates);
+                    const examFee =
+                      getIcsiExamFees(matchedFee, feeCandidates) *
+                      (formData.course !== "cseet" && (formData.group_module === "both" || formData.group_module === "all")
+                        ? detectedModuleCount
+                        : 1);
+                    const icsiTotal = regFee + examFee;
+                    const fallbackTotal = instituteFee + icsiTotal;
+
+                    return (
+                      <div className="space-y-4">
+                        <div className="rounded-xl border border-indigo-200/80 dark:border-indigo-900 overflow-hidden bg-indigo-50/30 dark:bg-indigo-950/15">
+                          <div className="px-4 py-2.5 bg-indigo-100/60 dark:bg-indigo-900/30 border-b border-indigo-200/60 flex items-center justify-between gap-2">
+                            <div className="flex items-center gap-2">
+                              <div className="w-2 h-2 rounded-full bg-indigo-600" />
+                              <span className="text-xs font-semibold uppercase tracking-wider text-indigo-900 dark:text-indigo-200">
+                                SchoFee Education Loan Fee Structure
+                              </span>
+                            </div>
+                            {formData.category === "sc_st" && (
+                              <span className="text-[11px] font-semibold px-2 py-0.5 rounded-full bg-emerald-500/15 text-emerald-700 dark:text-emerald-300">
+                                SC/ST 50% ICSI Concession
+                              </span>
+                            )}
+                          </div>
+                          <div className="p-4 space-y-2.5 text-sm">
+                            {/* <div className="flex justify-between items-center">
+                              <span className="text-muted-foreground">Insight Institute Fee</span>
+                              <span className="font-medium text-foreground">
+                                {formatCurrency(Number(selectedPlan?.institute_base_amount ?? instituteFee))}
+                              </span>
+                            </div>
+                            <div className="flex justify-between items-center">
+                              <span className="text-muted-foreground">ICSI Fees (Registration + Exam)</span>
+                              <span className="font-medium text-foreground">
+                                {formatCurrency(Number(selectedPlan?.icsi_fees_amount ?? icsiTotal))}
+                              </span>
+                            </div>
+                            <div className="flex justify-between items-center pt-2 border-t border-indigo-200/50">
+                              <span className="font-semibold text-foreground">SchoFee Base Amount</span>
+                              <span className="font-semibold text-foreground">
+                                {formatCurrency(Number(selectedPlan?.schofee_base_amount ?? fallbackTotal))}
+                              </span>
+                            </div>
+                            <div className="flex justify-between items-center text-xs text-muted-foreground">
+                              <span>
+                                Installment Charge ({Number(matchedFee.installment_charge_percent ?? 1).toFixed(2)}% / installment)
+                              </span>
+                              <span>Included in EMI plan</span>
+                            </div>
+                            {selectedPlan?.schofee_processing_fee_amount != null && (
+                              <div className="flex justify-between items-center text-xs text-muted-foreground">
+                                <span>
+                                  Processing Fee ({Number(selectedPlan.schofee_processing_fee_percent ?? matchedFee.schofee_processing_fee_percent ?? 1).toFixed(2)}%)
+                                </span>
+                                <span className="font-medium text-foreground">
+                                  {formatCurrency(Number(selectedPlan.schofee_processing_fee_amount))}
+                                </span>
+                              </div>
+                            )} */}
+
+                            {effectiveFinanceMonthPlans.length > 0 && (
+                              <div className="space-y-2">
+                                <span className="text-xs font-semibold text-foreground block">
+                                  Available Month-Wise SchoFee Plans
+                                </span>
+                                <div className="grid grid-cols-1 sm:grid-cols-2 gap-2">
+                                  {effectiveFinanceMonthPlans.map((plan) => (
+                                    <div
+                                      key={`${plan.months}-${plan.name || plan.id}`}
+                                      className="text-left rounded-xl border border-border bg-card p-3"
+                                    >
+                                      <div className="flex items-center justify-between gap-2">
+                                        <span className="text-xs font-bold text-foreground">
+                                          {plan.months} Months
+                                        </span>
+                                        {(plan.schofee_course_id || plan.is_synced) && (
+                                          <span className="text-[10px] font-semibold px-1.5 py-0.5 rounded bg-emerald-500/15 text-emerald-700">
+                                            Synced
+                                          </span>
+                                        )}
+                                      </div>
+                                      {plan.name && (
+                                        <span className="text-[10px] text-muted-foreground block truncate mt-0.5">
+                                          {plan.name}
+                                        </span>
+                                      )}
+                                      <div className="flex items-baseline justify-between gap-2 mt-2">
+                                        <span className="text-[11px] text-muted-foreground">
+                                          Total: <strong className="text-foreground">{formatCurrency(Number(plan.schofee_total_amount || 0))}</strong>
+                                        </span>
+                                        <span className="text-xs font-extrabold text-indigo-700 dark:text-indigo-300">
+                                          {formatCurrency(Number(plan.schofee_per_installment_amount || 0))}/mo
+                                        </span>
+                                      </div>
+                                    </div>
+                                  ))}
+                                </div>
+                              </div>
+                            )}
+
+                            <div className="flex items-start gap-2 rounded-lg bg-indigo-50/70 dark:bg-indigo-950/30 border border-indigo-200/60 px-3 py-2 text-xs text-indigo-900 dark:text-indigo-200">
+                              <Info className="w-3.5 h-3.5 text-indigo-600 shrink-0 mt-0.5" />
+                              <span>
+                                You will select your preferred installment month option in Step 2 (Loan Application) of the SchoFee form.
+                              </span>
+                            </div>
+                          </div>
+                        </div>
+                      </div>
+                    );
+                  })() : (
+                  <>
                   {/* ── Pay to Institute Section ── */}
                   <div className="rounded-xl border border-border/50 overflow-hidden">
                     <div className="px-4 py-2.5 bg-muted/20 border-b border-border/40">
@@ -5132,6 +5393,8 @@ interface ModuleOption {
                       </div>
                     </div>
                   )}
+                  </>
+                  )}
                 </>
               ) : (
                 <div className="text-center py-6 text-sm text-muted-foreground flex flex-col items-center gap-2">
@@ -5389,8 +5652,24 @@ interface ModuleOption {
                 <SectionCard icon={CreditCard} title="SchoFee Education Loan Portal">
                   <div className="text-center py-8 space-y-4">
                     <p className="text-sm text-muted-foreground max-w-md mx-auto">
-                      Your Installment / Finance application continues on our dedicated SchoFee Education Loan page.
+                      {financeApplication && !financeApplication.is_completed && financeApplication.next_action
+                        ? financeApplication.next_action
+                        : financeApplication?.is_completed
+                          ? "Your SchoFee Education Loan application is complete."
+                          : "Your Installment / Finance application continues on our dedicated SchoFee Education Loan page."}
                     </p>
+                    {financeApplication?.resume_step && (
+                      <div className="flex items-center justify-center gap-2">
+                        <Badge variant="outline" className="font-mono text-xs">
+                          Step: {financeApplication.resume_step}
+                        </Badge>
+                        {financeApplication.status && (
+                          <Badge variant="secondary" className="text-xs">
+                            {financeApplication.status}
+                          </Badge>
+                        )}
+                      </div>
+                    )}
                     <div className="flex items-center justify-center gap-3">
                       <Button type="button" variant="outline" onClick={prevStep}>
                         Back to Course Info
@@ -5401,7 +5680,9 @@ interface ModuleOption {
                         className="font-semibold text-black"
                         style={{ background: T.primary }}
                       >
-                        Open SchoFee Loan Page
+                        {financeApplication && !financeApplication.is_completed
+                          ? "Resume SchoFee Loan"
+                          : "Open SchoFee Loan Page"}
                       </Button>
                     </div>
                   </div>

@@ -28,6 +28,12 @@ import { incentiveService } from "@/service/incentiveService";
 import { axiosRequest } from "@/service/axiosRequest";
 import { API } from "@/service/api";
 import { useToast } from "@/hooks/useToast";
+import { useAuth } from "@/hooks/useAuth";
+import {
+  getFilterStorageKey,
+  loadPersistedFilters,
+  savePersistedFilters,
+} from "@/utils/persistedFilters";
 import type {
   IncentiveBreakdown,
   IncentiveSchool,
@@ -67,12 +73,23 @@ export default function IncentiveSourcesTab({
 }: IncentiveSourcesTabProps) {
   const toast = useToast();
   const navigate = useNavigate();
+  const { user } = useAuth();
+
+  const storageKey = getFilterStorageKey("incentives_sources", user?.id);
+  const persistedFilters = loadPersistedFilters(storageKey, {
+    search: "",
+    typeFilter: "all",
+  });
 
   const [sources, setSources] = useState<IncentiveSource[]>([]);
   const [activeBreakdown, setActiveBreakdown] = useState<IncentiveBreakdown | null>(null);
   const [loading, setLoading] = useState(true);
-  const [search, setSearch] = useState("");
-  const [typeFilter, setTypeFilter] = useState("all");
+  const [search, setSearch] = useState(persistedFilters.search);
+  const [typeFilter, setTypeFilter] = useState(persistedFilters.typeFilter);
+
+  useEffect(() => {
+    savePersistedFilters(storageKey, { search, typeFilter });
+  }, [storageKey, search, typeFilter]);
 
   const [schools, setSchools] = useState<IncentiveSchool[]>([]);
   const [branches, setBranches] = useState<{ id: string; name: string }[]>([]);

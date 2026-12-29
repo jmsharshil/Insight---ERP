@@ -9,7 +9,7 @@ interface ProtectedRouteProps {
 }
 
 export default function ProtectedRoute({ module }: ProtectedRouteProps) {
-  const { isAuthenticated, user, logout } = useAuth();
+  const { isAuthenticated, user, clearSession } = useAuth();
   const { hasModule } = useRole();
   const location = useLocation();
 
@@ -19,7 +19,7 @@ export default function ProtectedRoute({ module }: ProtectedRouteProps) {
 
   // If a student or parent attempts to access protected web ERP routes, redirect to login with popup notice
   if (user?.role === "student" || user?.role === "parents" || user?.role === "parent") {
-    logout();
+    clearSession();
     return <Navigate to="/login?app_required=true" replace />;
   }
 

@@ -21,6 +21,7 @@ import type {
   FinanceProcessingFeeResponse,
   FinanceSubmitOfferResponse,
   FinanceSubmissionStatusResponse,
+  FinanceFeeStructureSyncResponse,
 } from "@/types/finance";
 
 const BASE_URL = import.meta.env.VITE_APP_BASE_URL || "";
@@ -288,6 +289,26 @@ export const financeService = {
     return requestFinance<FinanceSubmissionStatusResponse>(
       "GET",
       API.FINANCE.SUBMISSION_STATUS(pk, submissionId)
+    );
+  },
+
+  // FeeStructure Month-Wise SchoFee Course Sync
+  getFeeStructureSchoFeePlans(
+    feeStructureId: string | number
+  ): Promise<FinanceFeeStructureSyncResponse> {
+    return requestFinance<FinanceFeeStructureSyncResponse>(
+      "GET",
+      API.FEES.STRUCTURE_SYNC_SCHOFEE_COURSES(feeStructureId)
+    );
+  },
+
+  syncFeeStructureSchoFeeCourses(
+    feeStructureId: string | number
+  ): Promise<FinanceFeeStructureSyncResponse> {
+    return requestFinance<FinanceFeeStructureSyncResponse>(
+      "POST",
+      API.FEES.STRUCTURE_SYNC_SCHOFEE_COURSES(feeStructureId),
+      {}
     );
   },
 };

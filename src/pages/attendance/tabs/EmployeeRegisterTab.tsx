@@ -16,6 +16,11 @@ import { Avatar, AvatarFallback } from "@/components/ui/avatar";
 import { CheckCircle2, XCircle, Clock, CalendarDays, HelpCircle, CalendarX } from "lucide-react";
 import { motion } from "framer-motion";
 import { useAuth } from "@/hooks/useAuth";
+import {
+  getFilterStorageKey,
+  loadPersistedFilters,
+  savePersistedFilters,
+} from "@/utils/persistedFilters";
 
 const STATUS_BADGES: Record<string, { label: string; className: string }> = {
   present: { label: "Present", className: "bg-emerald-50 text-emerald-700 border-emerald-200" },
@@ -39,8 +44,19 @@ export default function EmployeeRegisterTab({ dropdowns }: Props) {
   const isBranchManager = user && user.role === "branch_manager";
   const branches = dropdowns?.branches || [];
 
-  const [branchId, setBranchId] = useState(isBranchManager && user.branch ? user.branch : "");
-  const [date, setDate] = useState(new Date().toISOString().split("T")[0]);
+  const storageKey = getFilterStorageKey("attendance_employee_register", user?.id);
+  const defaultFilters = {
+    branchId: isBranchManager && user.branch ? user.branch : "",
+    date: new Date().toISOString().split("T")[0],
+  };
+  const initialPersisted = loadPersistedFilters(storageKey, defaultFilters);
+
+  const [branchId, setBranchId] = useState(initialPersisted.branchId);
+  const [date, setDate] = useState(initialPersisted.date);
+
+  useEffect(() => {
+    savePersistedFilters(storageKey, { branchId, date });
+  }, [storageKey, branchId, date]);
 
   useEffect(() => {
     if (isBranchManager && user.branch && branchId !== user.branch) {

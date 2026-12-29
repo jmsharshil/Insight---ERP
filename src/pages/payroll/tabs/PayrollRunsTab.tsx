@@ -15,6 +15,11 @@ import type { RootState, AppDispatch } from "@/store";
 import { useToast } from "@/hooks/useToast";
 import { useAuth } from "@/hooks/useAuth";
 import { TableSkeleton } from "@/components/common/Skeletons";
+import {
+  getFilterStorageKey,
+  loadPersistedFilters,
+  savePersistedFilters,
+} from "@/utils/persistedFilters";
 import { Button } from "@/components/ui/button";
 import { Badge } from "@/components/ui/badge";
 import { Label } from "@/components/ui/label";
@@ -69,10 +74,21 @@ export default function PayrollRunsTab({ branches, onViewPayslips }: PayrollRuns
 
   // Filter state
   const d = new Date();
-  const [fMonth,    setFMonth]    = useState("all");
-  const [fYear,     setFYear]     = useState(String(d.getFullYear()));
-  const [fStatus,   setFStatus]   = useState("all");
-  const [fBranch,   setFBranch]   = useState("all");
+  const storageKey = getFilterStorageKey("payroll_runs", user?.id);
+  const persistedFilters = loadPersistedFilters(storageKey, {
+    fMonth: "all",
+    fYear: String(d.getFullYear()),
+    fStatus: "all",
+    fBranch: "all",
+  });
+  const [fMonth,    setFMonth]    = useState(persistedFilters.fMonth);
+  const [fYear,     setFYear]     = useState(persistedFilters.fYear);
+  const [fStatus,   setFStatus]   = useState(persistedFilters.fStatus);
+  const [fBranch,   setFBranch]   = useState(persistedFilters.fBranch);
+
+  useEffect(() => {
+    savePersistedFilters(storageKey, { fMonth, fYear, fStatus, fBranch });
+  }, [storageKey, fMonth, fYear, fStatus, fBranch]);
 
   // Generate form state
   const [genMonth,  setGenMonth]  = useState(String(d.getMonth() + 1));

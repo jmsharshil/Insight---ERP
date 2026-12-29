@@ -23,6 +23,12 @@ import {
 } from "@/components/ui/dialog";
 import { incentiveService } from "@/service/incentiveService";
 import { useToast } from "@/hooks/useToast";
+import { useAuth } from "@/hooks/useAuth";
+import {
+  getFilterStorageKey,
+  loadPersistedFilters,
+  savePersistedFilters,
+} from "@/utils/persistedFilters";
 import type {
   IncentiveEntry,
   IncentiveEntryStatus,
@@ -41,12 +47,23 @@ export default function SchoolPayoutsTab({
   onDataChanged,
 }: SchoolPayoutsTabProps) {
   const toast = useToast();
+  const { user } = useAuth();
+
+  const storageKey = getFilterStorageKey("incentives_school_payouts", user?.id);
+  const persistedFilters = loadPersistedFilters(storageKey, {
+    schoolFilter: "all",
+    statusFilter: "all",
+  });
 
   const [data, setData] = useState<SchoolPayoutsData | null>(null);
   const [schools, setSchools] = useState<IncentiveSchool[]>([]);
-  const [schoolFilter, setSchoolFilter] = useState("all");
-  const [statusFilter, setStatusFilter] = useState("all");
+  const [schoolFilter, setSchoolFilter] = useState(persistedFilters.schoolFilter);
+  const [statusFilter, setStatusFilter] = useState(persistedFilters.statusFilter);
   const [loading, setLoading] = useState(true);
+
+  useEffect(() => {
+    savePersistedFilters(storageKey, { schoolFilter, statusFilter });
+  }, [storageKey, schoolFilter, statusFilter]);
 
   const [payingEntry, setPayingEntry] = useState<IncentiveEntry | null>(null);
   const [paymentRef, setPaymentRef] = useState("");

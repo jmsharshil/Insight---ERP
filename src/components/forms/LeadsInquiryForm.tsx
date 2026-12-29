@@ -1,6 +1,7 @@
 import React, { useState, useEffect } from "react";
 import { useDispatch } from "react-redux";
 import { useDropdown } from "@/hooks/useDropdown";
+import { useIndianCities, useIndianStates } from "@/hooks/useIndianStates";
 import { useToast } from "@/hooks/useToast";
 import { leadActions } from "@/redux/actions";
 import { API } from "@/service/api";
@@ -48,6 +49,7 @@ import {
   getDefaultCourseForQualification,
 } from "@/utils/courseQualification";
 import { FieldError, errorInputClass } from "@/components/common/FieldError";
+import { LocationSelectField } from "@/components/forms/LocationSelectField";
 import IncentiveAttributionFields, {
   type IncentiveAttributionMeta,
 } from "@/components/forms/IncentiveAttributionFields";
@@ -160,6 +162,8 @@ export default function LeadsInquiryForm() {
     fetchBranches();
   }, [fetchBranches]);
 
+  const { states: indianStates, loading: statesLoading } = useIndianStates();
+
   // ── Inquiry state
   const [inquiryData, setInquiryData] = useState({
     course: "cseet",
@@ -208,6 +212,13 @@ export default function LeadsInquiryForm() {
     consent: true,
     branch: "",
   });
+
+  const { cities: indianCities, loading: citiesLoading } = useIndianCities(
+    inquiryData.state,
+    indianStates
+  );
+  const [manualState, setManualState] = useState(false);
+  const [manualCity, setManualCity] = useState(false);
 
   // ── Contact state
   const [contactData, setContactData] = useState({
@@ -258,6 +269,9 @@ export default function LeadsInquiryForm() {
 
     setInquiryData((prev) => {
       const updated = { ...prev, [field]: processedValue };
+      if (field === "state" && String(processedValue) !== prev.state) {
+        updated.city = "";
+      }
       const effectiveCourse =
         field === "qualification"
           ? getDefaultCourseForQualification(String(processedValue))
@@ -282,11 +296,16 @@ export default function LeadsInquiryForm() {
       return updated;
     });
 
-    if (fieldErrors[field] || (field === "qualification" && fieldErrors.course)) {
+    if (
+      fieldErrors[field] ||
+      (field === "qualification" && fieldErrors.course) ||
+      (field === "state" && fieldErrors.city)
+    ) {
       setFieldErrors((prev) => ({
         ...prev,
         [field]: undefined,
         ...(field === "qualification" ? { course: undefined } : {}),
+        ...(field === "state" ? { city: undefined } : {}),
       }));
     }
   };
@@ -330,11 +349,16 @@ export default function LeadsInquiryForm() {
       }
       return updated;
     });
-    if (fieldErrors[field] || (field === "qualification" && fieldErrors.course)) {
+    if (
+      fieldErrors[field] ||
+      (field === "qualification" && fieldErrors.course) ||
+      (field === "state" && fieldErrors.city)
+    ) {
       setFieldErrors((prev) => ({
         ...prev,
         [field]: undefined,
         ...(field === "qualification" ? { course: undefined } : {}),
+        ...(field === "state" ? { city: undefined } : {}),
       }));
     }
   };
@@ -1209,36 +1233,36 @@ export default function LeadsInquiryForm() {
                     />
                     <FieldError message={fieldErrors.street} />
                   </div>
-                  <div className="space-y-1.5">
-                    <Label className="text-xs sm:text-sm font-medium" style={{ color: T.text }}>
-                      City <span style={{ color: T.error }}>*</span>
-                    </Label>
-                    <Input
-                      required
-                      maxLength={100}
-                      value={inquiryData.city}
-                      onChange={(e) => handleInquiryChange("city", e.target.value)}
-                      className={errorInputClass(Boolean(fieldErrors.city), "h-10 sm:h-11 text-sm uppercase")}
-                      style={{ textTransform: "uppercase" }}
-                      placeholder="e.g. BHUJ"
-                    />
-                    <FieldError message={fieldErrors.city} />
-                  </div>
-                  <div className="space-y-1.5">
-                    <Label className="text-xs sm:text-sm font-medium" style={{ color: T.text }}>
-                      State <span style={{ color: T.error }}>*</span>
-                    </Label>
-                    <Input
-                      required
-                      maxLength={100}
-                      value={inquiryData.state}
-                      onChange={(e) => handleInquiryChange("state", e.target.value)}
-                      className={errorInputClass(Boolean(fieldErrors.state), "h-10 sm:h-11 text-sm uppercase")}
-                      style={{ textTransform: "uppercase" }}
-                      placeholder="e.g. GUJARAT"
-                    />
-                    <FieldError message={fieldErrors.state} />
-                  </div>
+                  <LocationSelectField
+                    label="State"
+                    value={inquiryData.state}
+                    options={indianStates}
+                    loading={statesLoading}
+                    isManual={manualState}
+                    onManualChange={(manual) => {
+                      setManualState(manual);
+                      setManualCity(false);
+                    }}
+                    onChange={(val) => handleInquiryChange("state", val)}
+                    error={fieldErrors.state}
+                    placeholder="Select State"
+                    loadingPlaceholder="Loading states..."
+                    manualPlaceholder="e.g. GUJARAT"
+                  />
+                  <LocationSelectField
+                    label="City"
+                    value={inquiryData.city}
+                    options={indianCities}
+                    loading={citiesLoading}
+                    disabled={!inquiryData.state}
+                    isManual={manualCity}
+                    onManualChange={setManualCity}
+                    onChange={(val) => handleInquiryChange("city", val)}
+                    error={fieldErrors.city}
+                    placeholder={!inquiryData.state ? "Select State first" : "Select City"}
+                    loadingPlaceholder="Loading cities..."
+                    manualPlaceholder="e.g. BHUJ"
+                  />
                   <div className="space-y-1.5">
                     <Label className="text-xs sm:text-sm font-medium" style={{ color: T.text }}>
                       Pincode <span style={{ color: T.error }}>*</span>

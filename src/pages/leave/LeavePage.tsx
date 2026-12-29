@@ -1,8 +1,14 @@
-import { useEffect } from "react";
+import { useEffect, useState } from "react";
+import { useSearchParams } from "react-router-dom";
 import { useUI } from "@/hooks/useUI";
 import { useAuth } from "@/hooks/useAuth";
 import { Tabs, TabsList, TabsTrigger, TabsContent } from "@/components/ui/tabs";
 import PageHeader from "@/components/layout/PageHeader";
+import {
+  getFilterStorageKey,
+  loadPersistedFilters,
+  savePersistedFilters,
+} from "@/utils/persistedFilters";
 
 import ApplicationsTab from "./tabs/ApplicationsTab";
 import PoliciesTab     from "./tabs/PoliciesTab";
@@ -77,10 +83,33 @@ const getVisibleTabs = (role: string) =>
 export default function LeavePage() {
   const { setPageTitle } = useUI();
   const { user }         = useAuth();
+  const [searchParams]   = useSearchParams();
 
   const role        = user?.role ?? "faculty";
   const visibleTabs = getVisibleTabs(role);
   const defaultTab  = visibleTabs[0]?.value ?? "my_leaves";
+  const urlTab      = searchParams.get("tab");
+  const storageKey  = getFilterStorageKey("leave_page_tab", user?.id);
+
+  const [activeTab, setActiveTab] = useState<string>(() => {
+    if (urlTab && visibleTabs.some((t) => t.value === urlTab)) return urlTab;
+    const saved = loadPersistedFilters(storageKey, { tab: defaultTab }).tab;
+    return visibleTabs.some((t) => t.value === saved) ? saved : defaultTab;
+  });
+
+  useEffect(() => {
+    if (urlTab && visibleTabs.some((t) => t.value === urlTab)) {
+      setActiveTab(urlTab);
+    } else if (!visibleTabs.some((t) => t.value === activeTab)) {
+      setActiveTab(defaultTab);
+    }
+  }, [urlTab, visibleTabs, activeTab, defaultTab]);
+
+  useEffect(() => {
+    if (visibleTabs.some((t) => t.value === activeTab)) {
+      savePersistedFilters(storageKey, { tab: activeTab });
+    }
+  }, [storageKey, activeTab, visibleTabs]);
 
   useEffect(() => {
     setPageTitle("Leave Management");
@@ -90,7 +119,7 @@ export default function LeavePage() {
     <div className="space-y-5">
       {/* <PageHeader title="Leave Management" subtitle="Manage leave applications, policies, holidays, and attendance." /> */}
 
-      <Tabs defaultValue={defaultTab}>
+      <Tabs value={activeTab} onValueChange={setActiveTab}>
         <TabsList className=" flex-wrap gap-1 h-auto p-1">
           {visibleTabs.map(tab => (
             <TabsTrigger key={tab.value} value={tab.value} className="text-sm">

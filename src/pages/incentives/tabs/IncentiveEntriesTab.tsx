@@ -36,6 +36,12 @@ import { incentiveService } from "@/service/incentiveService";
 import { axiosRequest } from "@/service/axiosRequest";
 import { API } from "@/service/api";
 import { useToast } from "@/hooks/useToast";
+import { useAuth } from "@/hooks/useAuth";
+import {
+  getFilterStorageKey,
+  loadPersistedFilters,
+  savePersistedFilters,
+} from "@/utils/persistedFilters";
 import type {
   IncentiveEntry,
   IncentiveEntryStatus,
@@ -75,21 +81,64 @@ export default function IncentiveEntriesTab({
   onDataChanged,
 }: IncentiveEntriesTabProps) {
   const toast = useToast();
+  const { user } = useAuth();
+
+  const storageKey = getFilterStorageKey("incentives_entries", user?.id);
+  const pageStorageKey = `${storageKey}:page`;
+  const persistedFilters = loadPersistedFilters(storageKey, {
+    search: "",
+    statusFilter: "all",
+    roleFilter: "all",
+    sourceFilter: "all",
+    paidFilter: "all",
+    payoutMonth: "all",
+    payoutYear: "all",
+  });
+  const persistedPage = loadPersistedFilters(pageStorageKey, { page: 1 }).page;
 
   const [entries, setEntries] = useState<IncentiveEntry[]>([]);
   const [totalCount, setTotalCount] = useState(0);
-  const [page, setPage] = useState(1);
+  const [page, setPage] = useState<number>(() =>
+    Number.isFinite(Number(persistedPage)) && Number(persistedPage) >= 1
+      ? Number(persistedPage)
+      : 1
+  );
   const pageSize = 25;
   const [loading, setLoading] = useState(true);
 
   // Filters
-  const [search, setSearch] = useState("");
-  const [statusFilter, setStatusFilter] = useState("all");
-  const [roleFilter, setRoleFilter] = useState("all");
-  const [sourceFilter, setSourceFilter] = useState("all");
-  const [paidFilter, setPaidFilter] = useState("all");
-  const [payoutMonth, setPayoutMonth] = useState("all");
-  const [payoutYear, setPayoutYear] = useState("all");
+  const [search, setSearch] = useState(persistedFilters.search);
+  const [statusFilter, setStatusFilter] = useState(persistedFilters.statusFilter);
+  const [roleFilter, setRoleFilter] = useState(persistedFilters.roleFilter);
+  const [sourceFilter, setSourceFilter] = useState(persistedFilters.sourceFilter);
+  const [paidFilter, setPaidFilter] = useState(persistedFilters.paidFilter);
+  const [payoutMonth, setPayoutMonth] = useState(persistedFilters.payoutMonth);
+  const [payoutYear, setPayoutYear] = useState(persistedFilters.payoutYear);
+
+  useEffect(() => {
+    savePersistedFilters(storageKey, {
+      search,
+      statusFilter,
+      roleFilter,
+      sourceFilter,
+      paidFilter,
+      payoutMonth,
+      payoutYear,
+    });
+  }, [
+    storageKey,
+    search,
+    statusFilter,
+    roleFilter,
+    sourceFilter,
+    paidFilter,
+    payoutMonth,
+    payoutYear,
+  ]);
+
+  useEffect(() => {
+    savePersistedFilters(pageStorageKey, { page });
+  }, [pageStorageKey, page]);
 
   // Dropdown references
   const [sources, setSources] = useState<IncentiveSource[]>([]);

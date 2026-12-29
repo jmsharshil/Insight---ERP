@@ -33,6 +33,11 @@ import {
 import { useUI } from "@/hooks/useUI";
 import { useAuth } from "@/hooks/useAuth";
 import { useToast } from "@/hooks/useToast";
+import {
+  getFilterStorageKey,
+  loadPersistedFilters,
+  savePersistedFilters,
+} from "@/utils/persistedFilters";
 import { COURSE_LIST, BATCH_LIST } from "@/constants/dummy/students";
 
 import AdmissionsTab from "./AdmissionsTab";
@@ -45,8 +50,23 @@ export default function StudentsPage() {
   const dispatch = useDispatch<AppDispatch>();
   const [params, setParams] = useSearchParams();
 
-  const activeTab = params.get("tab") || "admissions";
+  const tabStorageKey = getFilterStorageKey("students_active_tab", user?.id);
+  const urlTab = params.get("tab");
+  const [persistedTab, setPersistedTab] = useState<string>(
+    () => loadPersistedFilters(tabStorageKey, { tab: "admissions" }).tab
+  );
+  const activeTab = urlTab || (user?.role === "counsellor" ? "admissions" : persistedTab);
   const [addOpen, setAddOpen] = useState(false);
+
+  useEffect(() => {
+    if (urlTab) {
+      setPersistedTab(urlTab);
+    }
+  }, [urlTab]);
+
+  useEffect(() => {
+    savePersistedFilters(tabStorageKey, { tab: activeTab });
+  }, [tabStorageKey, activeTab]);
 
   const { admissions, count: rawAdmissionsCount, loading: admissionsLoading } = useSelector((state: RootState) => state.admissions);
   const { students, count: rawStudentsCount, loading: studentsLoading } = useSelector((state: RootState) => state.students);
@@ -130,6 +150,7 @@ export default function StudentsPage() {
   }, [rawStudentsCount, students.length]);
 
   const setActiveTab = (tab: string) => {
+    setPersistedTab(tab);
     setParams((prev) => {
       prev.set("tab", tab);
       return prev;

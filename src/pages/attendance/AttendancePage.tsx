@@ -7,6 +7,11 @@ import PageHeader from "@/components/layout/PageHeader";
 import { useUI } from "@/hooks/useUI";
 import { useAuth } from "@/hooks/useAuth";
 import { useToast } from "@/hooks/useToast";
+import {
+  getFilterStorageKey,
+  loadPersistedFilters,
+  savePersistedFilters,
+} from "@/utils/persistedFilters";
 import { Button } from "@/components/ui/button";
 import { LogIn, LogOut } from "lucide-react";
 import DashboardTab from "./tabs/DashboardTab";
@@ -133,8 +138,16 @@ export default function AttendancePage() {
   const defaultTab = isParentOrStudent ? "students" : hideMainTabs ? "my_history" : "dashboard";
   const urlTab = searchParams.get("tab");
 
+  const staffSubTabKey = getFilterStorageKey("attendance_staff_subtab", user?.id);
+
   const [activeTab, setActiveTab] = useState<string>(urlTab || location.state?.tab || defaultTab);
-  const [staffSubTab, setStaffSubTab] = useState<string>("attendance");
+  const [staffSubTab, setStaffSubTab] = useState<string>(() =>
+    loadPersistedFilters(staffSubTabKey, { tab: "attendance" }).tab
+  );
+
+  useEffect(() => {
+    savePersistedFilters(staffSubTabKey, { tab: staffSubTab });
+  }, [staffSubTabKey, staffSubTab]);
 
   useEffect(() => {
     if (urlTab) {

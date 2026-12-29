@@ -1,5 +1,5 @@
 import {
-  LayoutDashboard, Users, GraduationCap, Calendar, ScanLine, CreditCard,
+  LayoutDashboard, Users, GraduationCap, Calendar, CalendarDays, ScanLine, CreditCard,
   BookOpen, Eye, Briefcase, CalendarOff, MessageSquare, Bell, FileText,
   BarChart3, Wallet, Settings, Package, PieChart, LifeBuoy, ReceiptText, Award
 } from "lucide-react";
@@ -15,6 +15,7 @@ export interface NavItem {
 export const NAV_ITEMS: Record<ModuleId, NavItem> = {
   dashboard:        { label: "Dashboard",        icon: LayoutDashboard, path: "/dashboard" },
   crm:              { label: "CRM & Admissions", icon: Users,           path: "/crm" },
+  sales_calendar:   { label: "Sales Calendar",   icon: CalendarDays,    path: "/sales-calendar" },
   students:         { label: "Students",         icon: GraduationCap,   path: "/students" },
   courses_batches:  { label: "Courses & Batches",  icon: BookOpen,        path: "/courses-batches" },
 

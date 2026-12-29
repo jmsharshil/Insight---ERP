@@ -28,6 +28,13 @@ import {
 } from "@/redux/slices/attendanceSlice";
 import type { RootState, AppDispatch } from "@/store";
 import { useToast } from "@/hooks/useToast";
+import { useAuth } from "@/hooks/useAuth";
+import {
+  clearPersistedFilters,
+  getFilterStorageKey,
+  loadPersistedFilters,
+  savePersistedFilters,
+} from "@/utils/persistedFilters";
 import { AttendanceDetailSkeleton } from "@/components/common/Skeletons";
 import { Button } from "@/components/ui/button";
 import { Badge } from "@/components/ui/badge";
@@ -57,16 +64,25 @@ export default function FacultyAttendanceDetailPage() {
   const [searchParams, setSearchParams] = useSearchParams();
   const dispatch = useDispatch<AppDispatch>();
   const toast = useToast();
+  const { user } = useAuth();
   
   const { selectedFaculty, selectedFacultyLoading } = useSelector((s: RootState) => s.attendance);
 
+  const storageKey = getFilterStorageKey("attendance_faculty_detail", user?.id);
   const defaultRange = getDefaultDateRange();
-  const initialFromDate = searchParams.get("from_date") || defaultRange.from_date;
-  const initialToDate = searchParams.get("to_date") || defaultRange.to_date;
+  const savedRange = loadPersistedFilters(storageKey, defaultRange);
+  const urlFrom = searchParams.get("from_date");
+  const urlTo = searchParams.get("to_date");
+  const initialFromDate = urlFrom !== null ? urlFrom : savedRange.from_date;
+  const initialToDate = urlTo !== null ? urlTo : savedRange.to_date;
 
   const [fromDate, setFromDate] = useState(initialFromDate);
   const [toDate, setToDate] = useState(initialToDate);
   const [isFiltering, setIsFiltering] = useState(false);
+
+  useEffect(() => {
+    savePersistedFilters(storageKey, { from_date: fromDate, to_date: toDate });
+  }, [storageKey, fromDate, toDate]);
 
   const fetchFacultyDetail = (
     facultyId: string, 
@@ -103,9 +119,12 @@ export default function FacultyAttendanceDetailPage() {
 
   useEffect(() => {
     if (id) {
-      const defaultRange = getDefaultDateRange();
-      const pFrom = searchParams.get("from_date") || defaultRange.from_date;
-      const pTo = searchParams.get("to_date") || defaultRange.to_date;
+      const range = getDefaultDateRange();
+      const persisted = loadPersistedFilters(storageKey, range);
+      const qFrom = searchParams.get("from_date");
+      const qTo = searchParams.get("to_date");
+      const pFrom = qFrom !== null ? qFrom : persisted.from_date;
+      const pTo = qTo !== null ? qTo : persisted.to_date;
       setFromDate(pFrom);
       setToDate(pTo);
       fetchFacultyDetail(id, {
@@ -133,6 +152,7 @@ export default function FacultyAttendanceDetailPage() {
   };
 
   const handleClearFilter = () => {
+    clearPersistedFilters(storageKey);
     setFromDate("");
     setToDate("");
     setSearchParams({});

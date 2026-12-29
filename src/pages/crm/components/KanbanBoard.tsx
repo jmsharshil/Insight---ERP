@@ -1,4 +1,4 @@
-import { useState, useMemo } from "react";
+import { useState, useMemo, useEffect } from "react";
 import { motion, AnimatePresence } from "framer-motion";
 import { DragDropContext, Droppable, Draggable, type DropResult } from "@hello-pangea/dnd";
 import {
@@ -25,6 +25,12 @@ import { Input } from "@/components/ui/input";
 import AssignLeadDialog from "./AssignLeadDialog";
 import TransferRequestDialog from "./TransferRequestDialog";
 import { useAuth } from "@/hooks/useAuth";
+import {
+  clearPersistedFilters,
+  getFilterStorageKey,
+  loadPersistedFilters,
+  savePersistedFilters,
+} from "@/utils/persistedFilters";
 
 const COURSE_LABELS: Record<string, string> = {
   cs_executive: "CS Executive",
@@ -110,8 +116,15 @@ export default function KanbanBoard({
 }: KanbanBoardProps) {
   const [assignLead, setAssignLead] = useState<APILead | null>(null);
   const [transferLead, setTransferLead] = useState<APILead | null>(null);
-  const [searchQuery, setSearchQuery] = useState("");
   const { user } = useAuth();
+  const storageKey = getFilterStorageKey("crm_kanban", user?.id);
+  const [searchQuery, setSearchQuery] = useState(
+    () => loadPersistedFilters(storageKey, { searchQuery: "" }).searchQuery
+  );
+
+  useEffect(() => {
+    savePersistedFilters(storageKey, { searchQuery });
+  }, [storageKey, searchQuery]);
   const canReassign = ["sales_senior_executive", "branch_manager", "super_admin"].includes(user?.role || "");
   const canTransfer = ["tele_caller", "counsellor"].includes(user?.role || "");
 
@@ -196,7 +209,10 @@ export default function KanbanBoard({
             {searchQuery && (
               <button
                 type="button"
-                onClick={() => setSearchQuery("")}
+                onClick={() => {
+                  clearPersistedFilters(storageKey);
+                  setSearchQuery("");
+                }}
                 className="absolute right-2 top-1/2 -translate-y-1/2 text-muted-foreground hover:text-foreground"
               >
                 <X className="w-3.5 h-3.5" />

@@ -19,6 +19,7 @@ const SchoFeeLoanPage = lazy(() => import("@/pages/finance/SchoFeeLoanPage"));
 /* ─── Lazy-loaded pages ─────────────────────────────────────── */
 
 const CRMPage = lazy(() => import("@/pages/crm/CRMPage"));
+const SalesCalendarPage = lazy(() => import("@/pages/sales-calendar/SalesCalendarPage"));
 const StudentsPage = lazy(() => import("@/pages/students/StudentsPage"));
 import StudentDetailPage from "@/pages/students/StudentDetailPage";
 import StudentAdmissionDetailedPage from "@/pages/students/StudentAdmissionDetailedPage";
@@ -143,6 +144,7 @@ const router = createBrowserRouter([
    * ────────────────────────────────────────────────────────── */
   ...[
     { module: "crm", path: "/crm", element: withSuspense(<CRMPage />) },
+    { module: "sales_calendar", path: "/sales-calendar", element: withSuspense(<SalesCalendarPage />) },
     { module: "crm", path: "/leads/:id", element: <RedirectWithParams buildTo={({ id }) => `/crm?leadId=${encodeURIComponent(id || "")}`} /> },
     { module: "students", path: "/students", element: withSuspense(<StudentsPage />) },
     { module: "students", path: "/students/:id", element: <StudentDetailPage /> },

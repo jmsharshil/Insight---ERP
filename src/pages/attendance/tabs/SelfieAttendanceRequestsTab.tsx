@@ -27,9 +27,15 @@ import {
   DialogDescription,
 } from "@/components/ui/dialog";
 import DataTable, { DataTableColumn } from "@/components/common/DataTable";
+import {
+  clearPersistedFilters,
+  getFilterStorageKey,
+  loadPersistedFilters,
+  savePersistedFilters,
+} from "@/utils/persistedFilters";
 import { validateRequired } from "@/utils/formValidation";
-import { FieldError, errorInputClass } from "@/components/common/FieldError";
- 
+import { errorInputClass, FieldError } from "@/components/common/FieldError";
+
 export interface SalesAttendanceApproval {
   id: string;
   user: string;
@@ -93,13 +99,20 @@ export default function SelfieAttendanceRequestsTab() {
   const isSuperAdmin = role === "super_admin";
   const canAct = isCMO || isSuperAdmin;
 
-  const [rows, setRows] = useState<SalesAttendanceApproval[]>([]);
-  const [loading, setLoading] = useState(false);
-  const [filters, setFilters] = useState({
+  const storageKey = getFilterStorageKey("attendance_selfie_requests", user?.id);
+  const defaultFilters = {
     status: "pending",
     approval_type: ALL,
     date: "",
-  });
+  };
+
+  const [rows, setRows] = useState<SalesAttendanceApproval[]>([]);
+  const [loading, setLoading] = useState(false);
+  const [filters, setFilters] = useState(() => loadPersistedFilters(storageKey, defaultFilters));
+
+  useEffect(() => {
+    savePersistedFilters(storageKey, filters);
+  }, [storageKey, filters]);
 
   const [previewUrl, setPreviewUrl] = useState<string | null>(null);
   const [actionId, setActionId] = useState<string | null>(null);
@@ -369,9 +382,9 @@ export default function SelfieAttendanceRequestsTab() {
   ];
 
   const resetFilters = () => {
-    const cleared = { status: "pending", approval_type: ALL, date: "" };
-    setFilters(cleared);
-    fetchApprovals(cleared);
+    clearPersistedFilters(storageKey);
+    setFilters(defaultFilters);
+    fetchApprovals(defaultFilters);
   };
 
   return (

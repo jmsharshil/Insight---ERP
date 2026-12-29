@@ -31,6 +31,12 @@ import {
 import type { RootState, AppDispatch } from "@/store";
 import { useToast } from "@/hooks/useToast";
 import { useAuth } from "@/hooks/useAuth";
+import {
+  clearPersistedFilters,
+  getFilterStorageKey,
+  loadPersistedFilters,
+  savePersistedFilters,
+} from "@/utils/persistedFilters";
 import { TableSkeleton } from "@/components/common/Skeletons";
 import { Button } from "@/components/ui/button";
 import { Input } from "@/components/ui/input";
@@ -119,11 +125,29 @@ export default function HolidaysTab() {
   );
 
   // ── Filters
-  const [yearFilter, setYearFilter] = useState(String(new Date().getFullYear()));
-  const [monthFilter, setMonthFilter] = useState("all");
-  const [selectedBranch, setSelectedBranch] = useState("all");
-  const [searchQuery, setSearchQuery] = useState("");
+  const defaultYear = String(new Date().getFullYear());
+  const storageKey = getFilterStorageKey("leave_holidays", user?.id);
+  const initialFilters = loadPersistedFilters(storageKey, {
+    yearFilter: defaultYear,
+    monthFilter: "all",
+    selectedBranch: "all",
+    searchQuery: "",
+  });
+
+  const [yearFilter, setYearFilter] = useState(initialFilters.yearFilter);
+  const [monthFilter, setMonthFilter] = useState(initialFilters.monthFilter);
+  const [selectedBranch, setSelectedBranch] = useState(initialFilters.selectedBranch);
+  const [searchQuery, setSearchQuery] = useState(initialFilters.searchQuery);
   const [branches, setBranches] = useState<{ id: string; name: string; city: string }[]>([]);
+
+  useEffect(() => {
+    savePersistedFilters(storageKey, {
+      yearFilter,
+      monthFilter,
+      selectedBranch,
+      searchQuery,
+    });
+  }, [storageKey, yearFilter, monthFilter, selectedBranch, searchQuery]);
 
   // ── Create & Edit
   const [createOpen, setCreateOpen] = useState(false);
@@ -508,10 +532,11 @@ export default function HolidaysTab() {
                 variant="ghost"
                 size="sm"
                 onClick={() => {
-                  setYearFilter(String(new Date().getFullYear()));
+                  setYearFilter(defaultYear);
                   setMonthFilter("all");
                   setSelectedBranch("all");
                   setSearchQuery("");
+                  clearPersistedFilters(storageKey);
                 }}
                 className="h-9 text-xs text-muted-foreground hover:text-foreground"
               >

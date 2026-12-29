@@ -17,6 +17,11 @@ import { useAuth } from "@/hooks/useAuth";
 import { useToast } from "@/hooks/useToast";
 import { useUI } from "@/hooks/useUI";
 import {
+  getFilterStorageKey,
+  loadPersistedFilters,
+  savePersistedFilters,
+} from "@/utils/persistedFilters";
+import {
   NOTIFICATION_TYPES,
   SUPER_ADMIN_TYPE_VALUES,
   getVisibleNotificationTypes,
@@ -51,9 +56,19 @@ export default function NotificationsPage() {
   const { user } = useAuth();
   const isSuperAdmin = user?.role === "super_admin";
   const { setPageTitle } = useUI();
+  const storageKey = getFilterStorageKey("notifications_filters", user?.id);
+  const initialFilters = loadPersistedFilters(storageKey, {
+    activeTab: "all",
+    page: 1,
+  });
+
   const [readTab, setReadTab] = useState<NotificationTab>("unread");
-  const [activeTab, setActiveTab] = useState("all");
-  const [page, setPage] = useState(1);
+  const [activeTab, setActiveTab] = useState(initialFilters.activeTab);
+  const [page, setPage] = useState(initialFilters.page);
+
+  useEffect(() => {
+    savePersistedFilters(storageKey, { activeTab, page });
+  }, [storageKey, activeTab, page]);
   const [hasNext, setHasNext] = useState(false);
   const [hasPrev, setHasPrev] = useState(false);
   const [actionRequiredCount, setActionRequiredCount] = useState<number | null>(null);
@@ -231,9 +246,9 @@ export default function NotificationsPage() {
         }
       />
 
-      <div className="mt-4">
+      {/* <div className="mt-4">
         <BrowserNotificationSettings />
-      </div>
+      </div> */}
 
       <Tabs
         value={effectiveTab}

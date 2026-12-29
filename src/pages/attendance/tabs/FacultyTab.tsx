@@ -21,6 +21,12 @@ import {
   SelectValue,
 } from "@/components/ui/select";
 import DataTable, { DataTableColumn } from "@/components/common/DataTable";
+import {
+  clearPersistedFilters,
+  getFilterStorageKey,
+  loadPersistedFilters,
+  savePersistedFilters,
+} from "@/utils/persistedFilters";
 
 export default function FacultyTab({ dropdowns }: { dropdowns?: any }) {
   const dispatch = useDispatch<AppDispatch>();
@@ -44,21 +50,36 @@ export default function FacultyTab({ dropdowns }: { dropdowns?: any }) {
       return true;
     }) || [];
 
-  const [f, setF] = useState({
+  const storageKey = getFilterStorageKey("attendance_faculty", user?.id);
+  const pageStorageKey = `${storageKey}:page`;
+  const defaultFilters = {
     search: "",
     branch_id: user && user.role === "branch_manager" && user.branch ? user.branch : "",
     from_date: "",
     to_date: "",
     status: "",
+  };
+
+  const [f, setF] = useState(() => loadPersistedFilters(storageKey, defaultFilters));
+
+  const [currentPage, setCurrentPage] = useState<number>(() => {
+    const saved = loadPersistedFilters(pageStorageKey, { page: 1 }).page;
+    return Number.isFinite(Number(saved)) && Number(saved) >= 1 ? Number(saved) : 1;
   });
-  
-  const [currentPage, setCurrentPage] = useState(1);
   const pageSize = 50;
   const totalPages = Math.max(1, Math.ceil(facultyCount / pageSize));
 
-  const fetchFaculty = (page = currentPage) => {
+  useEffect(() => {
+    savePersistedFilters(storageKey, f);
+  }, [storageKey, f]);
+
+  useEffect(() => {
+    savePersistedFilters(pageStorageKey, { page: currentPage });
+  }, [pageStorageKey, currentPage]);
+
+  const fetchFaculty = (page = currentPage, activeFilters = f) => {
     const p = new URLSearchParams();
-    Object.entries(f).forEach(([k, v]) => {
+    Object.entries(activeFilters).forEach(([k, v]) => {
       if (v) p.set(k, v);
     });
     p.set("page", page.toString());
@@ -78,7 +99,7 @@ export default function FacultyTab({ dropdowns }: { dropdowns?: any }) {
   };
 
   useEffect(() => {
-    fetchFaculty(1);
+    fetchFaculty(currentPage, f);
   }, []);
 
   const pct = (v: number) =>
@@ -317,7 +338,7 @@ export default function FacultyTab({ dropdowns }: { dropdowns?: any }) {
         <Button
           onClick={() => {
             setCurrentPage(1);
-            fetchFaculty(1);
+            fetchFaculty(1, f);
           }}
           className="h-9 bg-primary hover:bg-primary/90 text-primary-foreground text-sm"
         >
@@ -327,14 +348,11 @@ export default function FacultyTab({ dropdowns }: { dropdowns?: any }) {
           variant="outline"
           className="h-9 text-sm"
           onClick={() => {
-            setF({
-              search: "",
-              branch_id: user && user.role === "branch_manager" && user.branch ? user.branch : "",
-              from_date: "",
-              to_date: "",
-              status: "",
-            });
+            clearPersistedFilters(storageKey);
+            clearPersistedFilters(pageStorageKey);
+            setF(defaultFilters);
             setCurrentPage(1);
+            fetchFaculty(1, defaultFilters);
           }}
         >
           <X className="w-3 h-3 mr-1" />

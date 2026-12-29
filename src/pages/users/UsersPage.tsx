@@ -23,8 +23,15 @@ import {
   getPaginationRowModel,
   getSortedRowModel,
   type SortingState,
+  type PaginationState,
   type ColumnDef,
 } from "@tanstack/react-table";
+import {
+  clearPersistedFilters,
+  getFilterStorageKey,
+  loadPersistedFilters,
+  savePersistedFilters,
+} from "@/utils/persistedFilters";
 import {
   Table,
   TableBody,
@@ -384,10 +391,33 @@ export default function UsersPage() {
   const [academicLevels, setAcademicLevels] = useState<{ id: string; name: string }[]>([]);
 
   /* ── Server-side filter state ── */
-  const [searchInput, setSearchInput] = useState("");
-  const [searchQuery, setSearchQuery] = useState("");
-  const [roleFilter, setRoleFilter] = useState("");
-  const [statusFilter, setStatusFilter] = useState("");
+  const storageKey = getFilterStorageKey("users_list", user?.id);
+  const initialFilters = loadPersistedFilters(storageKey, {
+    searchInput: "",
+    searchQuery: "",
+    roleFilter: "",
+    statusFilter: "",
+    pageIndex: 0,
+  });
+
+  const [searchInput, setSearchInput] = useState(initialFilters.searchInput);
+  const [searchQuery, setSearchQuery] = useState(initialFilters.searchQuery);
+  const [roleFilter, setRoleFilter] = useState(initialFilters.roleFilter);
+  const [statusFilter, setStatusFilter] = useState(initialFilters.statusFilter);
+  const [pagination, setPagination] = useState<PaginationState>({
+    pageIndex: initialFilters.pageIndex,
+    pageSize: 50,
+  });
+
+  useEffect(() => {
+    savePersistedFilters(storageKey, {
+      searchInput,
+      searchQuery,
+      roleFilter,
+      statusFilter,
+      pageIndex: pagination.pageIndex,
+    });
+  }, [storageKey, searchInput, searchQuery, roleFilter, statusFilter, pagination.pageIndex]);
 
   const debounceRef = useRef<ReturnType<typeof setTimeout> | null>(null);
 
@@ -433,7 +463,11 @@ export default function UsersPage() {
   /* ── Initial load ── */
   useEffect(() => {
     setPageTitle("Users");
-    fetchUsers({ search: "", role: "", is_active: "" });
+    fetchUsers({
+      search: initialFilters.searchQuery || initialFilters.searchInput,
+      role: initialFilters.roleFilter,
+      is_active: initialFilters.statusFilter,
+    });
     fetchBranchOptions();
 
     dispatch({
@@ -532,6 +566,7 @@ export default function UsersPage() {
 
     debounceRef.current = setTimeout(() => {
       setSearchQuery(value);
+      setPagination((prev) => ({ ...prev, pageIndex: 0 }));
       fetchUsers({ search: value });
     }, 1300);
   };
@@ -540,12 +575,14 @@ export default function UsersPage() {
   const handleRoleChange = (value: string) => {
     const newRole = value === "all" ? "" : value;
     setRoleFilter(newRole);
+    setPagination((prev) => ({ ...prev, pageIndex: 0 }));
     fetchUsers({ role: newRole });
   };
 
   const handleStatusChange = (value: string) => {
     const newStatus = value === "all" ? "" : value;
     setStatusFilter(newStatus);
+    setPagination((prev) => ({ ...prev, pageIndex: 0 }));
     fetchUsers({ is_active: newStatus });
   };
 
@@ -554,6 +591,8 @@ export default function UsersPage() {
     setSearchQuery("");
     setRoleFilter("");
     setStatusFilter("");
+    setPagination((prev) => ({ ...prev, pageIndex: 0 }));
+    clearPersistedFilters(storageKey);
     if (debounceRef.current) clearTimeout(debounceRef.current);
     fetchUsers({ search: "", role: "", is_active: "" });
   };
@@ -1024,14 +1063,13 @@ export default function UsersPage() {
   const table = useReactTable({
     data: filteredUsers,
     columns,
-    state: { sorting },
+    state: { sorting, pagination },
     onSortingChange: setSorting,
+    onPaginationChange: setPagination,
+    autoResetPageIndex: false,
     getCoreRowModel: getCoreRowModel(),
     getSortedRowModel: getSortedRowModel(),
     getPaginationRowModel: getPaginationRowModel(),
-    initialState: {
-      pagination: { pageSize: 50 },
-    },
   });
 
   return (

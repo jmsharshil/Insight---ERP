@@ -12,6 +12,12 @@ import { Input } from "@/components/ui/input";
 import { Select, SelectContent, SelectItem, SelectTrigger, SelectValue } from "@/components/ui/select";
 import { Button } from "@/components/ui/button";
 import { X } from "lucide-react";
+import {
+  clearPersistedFilters,
+  getFilterStorageKey,
+  loadPersistedFilters,
+  savePersistedFilters,
+} from "@/utils/persistedFilters";
 
 export default function StudentPersonalHistoryTab({ dropdowns }: { dropdowns?: any }) {
   const dispatch = useDispatch();
@@ -21,20 +27,27 @@ export default function StudentPersonalHistoryTab({ dropdowns }: { dropdowns?: a
   const [loading, setLoading] = useState(false);
   const [studentData, setStudentData] = useState<any>(null);
 
-  const [f, setF] = useState({
+  const storageKey = getFilterStorageKey("attendance_student_personal_history", user?.id);
+  const defaultFilters = {
     date: "",
     status: "",
     student_id: user?.linked_students?.[0] || user?.id || "",
-  });
+  };
 
-  const fetchHistory = () => {
-    const studentId = f.student_id;
+  const [f, setF] = useState(() => loadPersistedFilters(storageKey, defaultFilters));
+
+  useEffect(() => {
+    savePersistedFilters(storageKey, f);
+  }, [storageKey, f]);
+
+  const fetchHistory = (activeFilters = f) => {
+    const studentId = activeFilters.student_id;
     if (!studentId) return;
 
     setLoading(true);
     const params = new URLSearchParams();
-    if (f.date) params.append("date", f.date);
-    if (f.status && f.status !== "all") params.append("status", f.status);
+    if (activeFilters.date) params.append("date", activeFilters.date);
+    if (activeFilters.status && activeFilters.status !== "all") params.append("status", activeFilters.status);
 
     const qs = params.toString();
     const endPoint = `${API.ATTENDANCE.STUDENT_DETAIL(studentId)}${qs ? `?${qs}` : ""}`;
@@ -96,7 +109,12 @@ export default function StudentPersonalHistoryTab({ dropdowns }: { dropdowns?: a
     }
   };
 
-  const clear = () => setF((prev) => ({ ...prev, date: "", status: "" }));
+  const clear = () => {
+    clearPersistedFilters(storageKey);
+    const cleared = { ...f, date: "", status: "" };
+    setF(cleared);
+    fetchHistory(cleared);
+  };
 
   const records = Array.isArray(studentData) ? studentData : (studentData?.day_wise_attendance || studentData?.data || []);
 
@@ -149,7 +167,7 @@ export default function StudentPersonalHistoryTab({ dropdowns }: { dropdowns?: a
             </SelectContent>
           </Select>
           <Button
-            onClick={fetchHistory}
+            onClick={() => fetchHistory(f)}
             className="h-9 bg-primary hover:bg-primary/90 text-primary-foreground text-sm"
           >
             Apply

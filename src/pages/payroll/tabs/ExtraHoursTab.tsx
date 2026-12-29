@@ -7,6 +7,12 @@ import { API } from "@/service/api";
 import { setExtraHours, setExtraHoursLoading, updateExtraHourInList } from "@/redux/slices/payrollSlice";
 import type { RootState, AppDispatch } from "@/store";
 import { useToast } from "@/hooks/useToast";
+import { useAuth } from "@/hooks/useAuth";
+import {
+  getFilterStorageKey,
+  loadPersistedFilters,
+  savePersistedFilters,
+} from "@/utils/persistedFilters";
 import { TableSkeleton } from "@/components/common/Skeletons";
 import { Button } from "@/components/ui/button";
 import { Badge } from "@/components/ui/badge";
@@ -31,13 +37,24 @@ const STATUS_BADGE: Record<string, string> = {
 export default function ExtraHoursTab() {
   const dispatch = useDispatch<AppDispatch>();
   const toast = useToast();
+  const { user } = useAuth();
   const { extraHours, extraHoursLoading } = useSelector((s: RootState) => s.payroll);
 
   const d = new Date();
-  const [month,  setMonth]  = useState(String(d.getMonth() + 1));
-  const [year,   setYear]   = useState(String(d.getFullYear()));
-  const [status, setStatus] = useState("pending");
+  const storageKey = getFilterStorageKey("payroll_extra_hours", user?.id);
+  const persistedFilters = loadPersistedFilters(storageKey, {
+    month: String(d.getMonth() + 1),
+    year: String(d.getFullYear()),
+    status: "pending",
+  });
+  const [month,  setMonth]  = useState(persistedFilters.month);
+  const [year,   setYear]   = useState(persistedFilters.year);
+  const [status, setStatus] = useState(persistedFilters.status);
   const [actionId, setActionId] = useState<string | null>(null);
+
+  useEffect(() => {
+    savePersistedFilters(storageKey, { month, year, status });
+  }, [storageKey, month, year, status]);
 
   const fetch = () => {
     const p = new URLSearchParams();

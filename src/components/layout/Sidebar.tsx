@@ -6,7 +6,7 @@ import { LogOut, Pin, PinOff } from "lucide-react";
 import logo from "@/assets/logo.png";
 import { useAuth } from "@/hooks/useAuth";
 import { useUI } from "@/hooks/useUI";
-import { ROLES } from "@/constants/roles";
+import { ROLES, isSalesCalendarAllowed } from "@/constants/roles";
 import { NAV_ITEMS } from "@/constants/navigation";
 import { Avatar, AvatarFallback } from "@/components/ui/avatar";
 import RoleBadge from "@/components/common/RoleBadge";
@@ -86,7 +86,18 @@ export default function Sidebar({ mobile = false }: { mobile?: boolean }) {
   }
   if (!Array.isArray(rawModules)) rawModules = [];
   
-  let modules = rawModules.filter((m) => m !== "support" && m !== "dashboard" && m !== "incentives");
+  let modules = rawModules.filter(
+    (m) => m !== "support" && m !== "dashboard" && m !== "incentives" && m !== "sales_calendar"
+  );
+
+  if (isSalesCalendarAllowed(user?.role, (user as any)?.is_superuser) || rawModules.includes("sales_calendar")) {
+    const crmIdx = modules.indexOf("crm");
+    if (crmIdx >= 0) {
+      modules.splice(crmIdx + 1, 0, "sales_calendar");
+    } else {
+      modules.unshift("sales_calendar");
+    }
+  }
 
   if (user?.role === "super_admin") {
     const payrollIdx = modules.indexOf("payroll");
@@ -321,8 +332,8 @@ export default function Sidebar({ mobile = false }: { mobile?: boolean }) {
       <ConfirmDialog
         open={showLogoutDialog}
         onOpenChange={setShowLogoutDialog}
-        onConfirm={() => {
-          logout();
+        onConfirm={async () => {
+          await logout();
           navigate("/login");
         }}
         title="Sign out"

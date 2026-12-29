@@ -7,6 +7,11 @@ import type { LeaveBalance } from "@/redux/slices/leaveSlice";
 import type { RootState, AppDispatch } from "@/store";
 import { useToast } from "@/hooks/useToast";
 import { useAuth } from "@/hooks/useAuth";
+import {
+  getFilterStorageKey,
+  loadPersistedFilters,
+  savePersistedFilters,
+} from "@/utils/persistedFilters";
 import { TableSkeleton } from "@/components/common/Skeletons";
 import { Button } from "@/components/ui/button";
 import { Input } from "@/components/ui/input";
@@ -35,10 +40,19 @@ export default function BalancesTab() {
   const { myBalance, myBalanceLoading, viewedUserBalance, viewedUserBalanceLoading } = useSelector((s: RootState) => s.leave);
 
   const isAdmin = ADMIN_ROLES.includes(user?.role ?? "");
+  const storageKey = getFilterStorageKey("leave_balances", user?.id);
+  const initialFilters = loadPersistedFilters(storageKey, {
+    lookupUserId: "",
+    lookupYear: String(new Date().getFullYear()),
+  });
 
   // Admin user lookup
-  const [lookupUserId, setLookupUserId] = useState("");
-  const [lookupYear, setLookupYear]     = useState(String(new Date().getFullYear()));
+  const [lookupUserId, setLookupUserId] = useState(initialFilters.lookupUserId);
+  const [lookupYear, setLookupYear]     = useState(initialFilters.lookupYear);
+
+  useEffect(() => {
+    savePersistedFilters(storageKey, { lookupUserId, lookupYear });
+  }, [storageKey, lookupUserId, lookupYear]);
 
   const [staffList, setStaffList] = useState<{ id: string; name: string }[]>([]);
 
@@ -76,6 +90,9 @@ export default function BalancesTab() {
       },
       getError: (err: any) => toast.error(err?.response?.data?.message || "Failed to load balance"),
     });
+    if (isAdmin && initialFilters.lookupUserId.trim()) {
+      handleLookup();
+    }
   }, []);
 
   const handleLookup = () => {

@@ -5,9 +5,6 @@ import StatCard from "@/components/common/StatCard";
 import { useAuth } from "@/hooks/useAuth";
 import { useUI } from "@/hooks/useUI";
 import { greeting } from "@/lib/utils";
-import { NotificationPopup } from "./NotificationPopup";
-
-import { useLocation } from "react-router-dom";
 
 export interface StatItem {
   title: string;
@@ -28,7 +25,6 @@ interface DashboardLayoutProps {
 export default function DashboardLayout({ pageTitle, stats, children }: DashboardLayoutProps) {
   const { user } = useAuth();
   const { setPageTitle } = useUI();
-  const location = useLocation();
 
   useEffect(() => {
     setPageTitle(pageTitle);
@@ -56,8 +52,6 @@ export default function DashboardLayout({ pageTitle, stats, children }: Dashboar
       </div>
 
       {children}
-      
-      {location.pathname === "/dashboard" && <NotificationPopup />}
     </div>
   );
 }

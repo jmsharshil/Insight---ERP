@@ -18,6 +18,7 @@ import type {
   FinanceKYCData,
   FinanceOfferItem,
   SchoFeeCourse,
+  SchoFeeMonthPlan,
 } from "@/types/finance";
 
 const T = {
@@ -32,7 +33,7 @@ const createInitialKYC = (admission?: any): FinanceKYCData => ({
   studentGender: "M",
   studentAadhaarFile: null,
   studentPhotoFile: null,
-  applicantType: "student",
+  applicantType: "parent",
   applicantName: admission
     ? `${admission.father_name || ""} ${admission.surname || ""}`.trim()
     : "",
@@ -106,8 +107,25 @@ export default function SchoFeeLoanPage() {
           method: "GET",
         });
         const admData = admRes?.data?.data || admRes?.data || admRes;
+        const admMonthPlans: SchoFeeMonthPlan[] = Array.isArray(admData?.schofee_month_plans)
+          ? admData.schofee_month_plans
+          : [];
+        const embeddedApp: FinanceApplication | null = admData?.finance_application || null;
+
         if (!cancelled) {
           setAdmission(admData);
+          if (embeddedApp) {
+            setApplication(embeddedApp);
+          }
+          if (embeddedApp?.number_of_emis) {
+            setTenure(Number(embeddedApp.number_of_emis));
+          } else if (
+            admMonthPlans.length > 0 &&
+            !searchParams.get("tenure") &&
+            !admMonthPlans.some((p) => Number(p.months) === Number(tenureParam))
+          ) {
+            setTenure(Number(admMonthPlans[0].months));
+          }
           setKycData((prev) => ({
             ...prev,
             applicantName:
@@ -118,10 +136,11 @@ export default function SchoFeeLoanPage() {
           }));
         }
 
-        const lookupPk = admData?.id || admData?.admission_id || admissionIdParam;
-        const app = await financeService.getApplication(lookupPk).catch(() => null);
+        const lookupPk = admData?.admission_code || admData?.id || admData?.admission_id || admissionIdParam;
+        const app = await financeService.getApplication(lookupPk).catch(() => embeddedApp);
         if (!cancelled && app) {
           setApplication(app);
+          if (app.number_of_emis) setTenure(Number(app.number_of_emis));
         }
       } catch (err: any) {
         if (!cancelled) {
@@ -146,17 +165,40 @@ export default function SchoFeeLoanPage() {
     admission?.admission_id || admission?.id || admissionIdParam || ""
   );
 
+  const schofeeMonthPlans: SchoFeeMonthPlan[] = Array.isArray(admission?.schofee_month_plans)
+    ? admission.schofee_month_plans
+    : [];
+
   const matchedFinanceCourse = financeCourses.find(
     (c) =>
       c.is_active &&
       c.local_course_slug?.toLowerCase() === String(admission?.course || "").toLowerCase()
   ) || financeCourses[0] || null;
 
+  const activeMonthPlans = schofeeMonthPlans
+    .filter((p) => p && Number(p.months) > 0 && p.is_active !== false)
+    .sort((a, b) => Number(a.months) - Number(b.months));
+
+  const effectiveTenure = Number(
+    application?.number_of_emis ||
+      (activeMonthPlans.length > 0 && !activeMonthPlans.some((p) => Number(p.months) === Number(tenure))
+        ? activeMonthPlans[0].months
+        : tenure) ||
+      activeMonthPlans[0]?.months ||
+      12
+  );
+  const matchedMonthPlan =
+    application?.matched_month_plan ||
+    schofeeMonthPlans.find((p) => Number(p.months) === effectiveTenure) ||
+    null;
+
   const totalCourseFees = Number(
-    admission?.total_fees || matchedFinanceCourse?.schofee_course_fees || 0
+    matchedMonthPlan?.schofee_total_amount ??
+      admission?.total_fees ??
+      matchedFinanceCourse?.schofee_course_fees ??
+      0
   );
 
-  const effectiveTenure = Number(application?.number_of_emis || tenure || 12);
   const effectiveAdvanceEmis = Number(application?.number_of_advance_emi ?? advanceEmis ?? 0);
   const effectiveDownPayment = Number(application?.downpayment_amount ?? downPayment ?? 0);
 
@@ -324,6 +366,7 @@ export default function SchoFeeLoanPage() {
               onDownPaymentChange={setDownPayment}
               totalCourseFees={totalCourseFees}
               maxTenureMonths={matchedFinanceCourse?.max_emi_months || 24}
+              schofeeMonthPlans={schofeeMonthPlans}
               existingDocs={{
                 doc_id_card: admission?.doc_id_card || null,
                 doc_pan_card: admission?.doc_pan_card || null,
@@ -336,7 +379,15 @@ export default function SchoFeeLoanPage() {
                 navigate(`/insight/student/admission-form?id=${resolvedAdmissionId}`)
               }
               onEnrolled={(_sub, app) => {
-                if (app) setApplication({ ...app, status: "ENROLLED" });
+                if (app) {
+                  setApplication({
+                    ...app,
+                    status: "ENROLLED",
+                    resume_step: "COMPLETED",
+                    is_completed: true,
+                    next_action: undefined,
+                  });
+                }
               }}
               onNextDocuments={() =>
                 navigate(`/insight/student/admission-form?id=${resolvedAdmissionId}&step=4`)

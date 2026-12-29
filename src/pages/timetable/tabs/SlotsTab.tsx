@@ -21,6 +21,12 @@ import { Dialog, DialogContent, DialogHeader, DialogTitle } from "@/components/u
 import ConfirmDialog from "@/components/common/ConfirmDialog";
 import SlotForm, { buildSlotPayload, type SlotFormValues } from "../components/SlotForm";
 import TimetableGridView from "../components/TimetableGridView";
+import {
+  clearPersistedFilters,
+  getFilterStorageKey,
+  loadPersistedFilters,
+  savePersistedFilters,
+} from "@/utils/persistedFilters";
 
 const DAY_TO_NUM: Record<string, string> = {
   Monday: "0", Tuesday: "1", Wednesday: "2",
@@ -79,8 +85,21 @@ export default function SlotsTab({
     return facultyList.find(f => f.user_id === user.id || f.name.toLowerCase() === user.name?.toLowerCase());
   }, [facultyList, isFaculty, user]);
 
-  const [filters, setFilters] = useState({ batch_id: "", day_of_week: "", faculty_id: "", subject_id: "", session_type: "" });
+  const storageKey = getFilterStorageKey("timetable_slots", user?.id);
+  const defaultFilters = {
+    batch_id: "",
+    day_of_week: "",
+    faculty_id: "",
+    subject_id: "",
+    session_type: "",
+  };
+
+  const [filters, setFilters] = useState(() => loadPersistedFilters(storageKey, defaultFilters));
   const [gridBatchId, setGridBatchId] = useState("");
+
+  useEffect(() => {
+    savePersistedFilters(storageKey, filters);
+  }, [storageKey, filters]);
   
   useEffect(() => {
     onFiltersChange?.({
@@ -106,9 +125,9 @@ export default function SlotsTab({
   const canEdit = !!user && ["super_admin", "branch_manager", "admin_senior_executive", "admin"].includes(user.role ?? "");
   const canDelete = !!user && ["super_admin", "branch_manager", "admin"].includes(user.role ?? "");
 
-  const fetchSlots = () => {
+  const fetchSlots = (activeFilters = filters) => {
     const p = new URLSearchParams();
-    Object.entries(filters).forEach(([k, v]) => { if (v) p.set(k, v); });
+    Object.entries(activeFilters).forEach(([k, v]) => { if (v) p.set(k, v); });
     
     if (isBranchManager && user?.branch) {
       p.set("branch_id", user.branch);
@@ -136,7 +155,7 @@ export default function SlotsTab({
 
   useEffect(() => {
     // If faculty, wait until faculty list is loaded (if possible) or just fetch anyway
-    fetchSlots(); 
+    fetchSlots(filters); 
   // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [currentFacultyProfile?.id]);
 
@@ -499,8 +518,12 @@ export default function SlotsTab({
         <Input placeholder="Batch UUID"   className="h-9 text-sm w-40" value={filters.batch_id}   onChange={e => setFilters(f => ({ ...f, batch_id:   e.target.value }))} />
         <Input placeholder="Faculty UUID" className="h-9 text-sm w-40" value={filters.faculty_id} onChange={e => setFilters(f => ({ ...f, faculty_id: e.target.value }))} />
         <Input placeholder="Subject UUID" className="h-9 text-sm w-40" value={filters.subject_id} onChange={e => setFilters(f => ({ ...f, subject_id: e.target.value }))} />
-        <Button onClick={fetchSlots} className="h-9 bg-primary hover:bg-primary/90 text-primary-foreground text-sm">Apply</Button>
-        <Button variant="outline" className="h-9 text-sm" onClick={() => setFilters({ batch_id: "", day_of_week: "", faculty_id: "", subject_id: "", session_type: "" })}>
+        <Button onClick={() => fetchSlots(filters)} className="h-9 bg-primary hover:bg-primary/90 text-primary-foreground text-sm">Apply</Button>
+        <Button variant="outline" className="h-9 text-sm" onClick={() => {
+          clearPersistedFilters(storageKey);
+          setFilters(defaultFilters);
+          fetchSlots(defaultFilters);
+        }}>
           <X className="w-3 h-3 mr-1" />Clear
         </Button>
         {canEdit && (

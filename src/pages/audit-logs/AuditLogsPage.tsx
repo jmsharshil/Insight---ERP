@@ -25,6 +25,13 @@ import {
 } from "@/components/ui/table";
 import { Tabs, TabsContent, TabsList, TabsTrigger } from "@/components/ui/tabs";
 import { useToast } from "@/hooks/useToast";
+import { useAuth } from "@/hooks/useAuth";
+import {
+  clearPersistedFilters,
+  getFilterStorageKey,
+  loadPersistedFilters,
+  savePersistedFilters,
+} from "@/utils/persistedFilters";
 import { FileSearch } from "lucide-react";
 import ViolationsTab from "@/pages/attendance/tabs/ViolationsTab";
 
@@ -59,14 +66,27 @@ function statusColor(code: number) {
 export default function AuditLogsPage() {
   const dispatch = useDispatch<AppDispatch>();
   const toast = useToast();
+  const { user } = useAuth();
   const { logs, loading, count, next, previous, currentPage } = useSelector((state: RootState) => state.auditLog);
 
+  const storageKey = getFilterStorageKey("audit_logs", user?.id);
+  const initialFilters = loadPersistedFilters(storageKey, {
+    userFilter: "all",
+    actionFilter: "all",
+    methodFilter: "all",
+    dateFilter: "",
+    searchQuery: "",
+    page: 1,
+    activeTab: "audit-logs",
+  });
+
   const [selected, setSelected] = useState<AuditLogEntry | null>(null);
-  const [userFilter, setUserFilter] = useState("all");
-  const [actionFilter, setActionFilter] = useState("all");
-  const [methodFilter, setMethodFilter] = useState("all");
-  const [dateFilter, setDateFilter] = useState("");
-  const [searchQuery, setSearchQuery] = useState("");
+  const [userFilter, setUserFilter] = useState(initialFilters.userFilter);
+  const [actionFilter, setActionFilter] = useState(initialFilters.actionFilter);
+  const [methodFilter, setMethodFilter] = useState(initialFilters.methodFilter);
+  const [dateFilter, setDateFilter] = useState(initialFilters.dateFilter);
+  const [searchQuery, setSearchQuery] = useState(initialFilters.searchQuery);
+  const [page, setPage] = useState<number>(initialFilters.page);
   const [usersOptions, setUsersOptions] = useState<{id: string, name: string}[]>([]);
 
   // ── Fetch logs (server-side paginated) ──────────────────────────────────────
@@ -126,8 +146,8 @@ export default function AuditLogsPage() {
   }, [dispatch, toast, actionFilter, methodFilter, dateFilter, searchQuery, userFilter]);
 
   useEffect(() => {
-    fetchLogs(1);
-  }, [fetchLogs]);
+    fetchLogs(page);
+  }, [fetchLogs, page]);
 
   useEffect(() => {
     dispatch({
@@ -157,9 +177,9 @@ export default function AuditLogsPage() {
   const PAGE_SIZE = 50; // DRF default
   const totalPages = Math.max(1, Math.ceil(count / PAGE_SIZE));
 
-  const goToPage = (page: number) => {
-    if (page < 1 || page > totalPages) return;
-    fetchLogs(page);
+  const goToPage = (nextPage: number) => {
+    if (nextPage < 1 || nextPage > totalPages) return;
+    setPage(nextPage);
   };
 
   // ── Flush handler ───────────────────────────────────────────────────────────
@@ -190,11 +210,25 @@ export default function AuditLogsPage() {
     setMethodFilter("all");
     setDateFilter("");
     setSearchQuery("");
+    setPage(1);
+    clearPersistedFilters(storageKey);
   };
 
   // ── Render ──────────────────────────────────────────────────────────────────
 
-  const [activeTab, setActiveTab] = useState("audit-logs");
+  const [activeTab, setActiveTab] = useState(initialFilters.activeTab);
+
+  useEffect(() => {
+    savePersistedFilters(storageKey, {
+      userFilter,
+      actionFilter,
+      methodFilter,
+      dateFilter,
+      searchQuery,
+      page,
+      activeTab,
+    });
+  }, [storageKey, userFilter, actionFilter, methodFilter, dateFilter, searchQuery, page, activeTab]);
 
   return (
     <div>
@@ -223,10 +257,10 @@ export default function AuditLogsPage() {
             placeholder="Search event…"
             className="h-9 pl-9 text-sm"
             value={searchQuery}
-            onChange={e => setSearchQuery(e.target.value)}
+            onChange={e => { setSearchQuery(e.target.value); setPage(1); }}
           />
         </div>
-        <Select value={userFilter} onValueChange={setUserFilter}>
+        <Select value={userFilter} onValueChange={(v) => { setUserFilter(v); setPage(1); }}>
           <SelectTrigger className="h-9 text-sm w-40">
             <SelectValue placeholder="User">
               {userFilter === "all" ? "All Users" : usersOptions.find(u => String(u.id) === userFilter)?.name || "User"}
@@ -239,7 +273,7 @@ export default function AuditLogsPage() {
             ))}
           </SelectContent>
         </Select>
-        <Select value={actionFilter} onValueChange={setActionFilter}>
+        <Select value={actionFilter} onValueChange={(v) => { setActionFilter(v); setPage(1); }}>
           <SelectTrigger className="h-9 text-sm w-36"><SelectValue placeholder="Action" /></SelectTrigger>
           <SelectContent>
             <SelectItem value="all">All Actions</SelectItem>
@@ -248,7 +282,7 @@ export default function AuditLogsPage() {
             ))}
           </SelectContent>
         </Select>
-        <Select value={methodFilter} onValueChange={setMethodFilter}>
+        <Select value={methodFilter} onValueChange={(v) => { setMethodFilter(v); setPage(1); }}>
           <SelectTrigger className="h-9 text-sm w-32"><SelectValue placeholder="Method" /></SelectTrigger>
           <SelectContent>
             <SelectItem value="all">All Methods</SelectItem>
@@ -261,7 +295,7 @@ export default function AuditLogsPage() {
           type="date"
           className="h-9 text-sm w-44"
           value={dateFilter}
-          onChange={e => setDateFilter(e.target.value)}
+          onChange={e => { setDateFilter(e.target.value); setPage(1); }}
         />
         <Button variant="outline" className="h-9 text-sm gap-1.5" onClick={clearFilters}>
           Clear

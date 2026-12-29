@@ -34,6 +34,12 @@ import {
   SelectValue,
 } from "@/components/ui/select";
 import { TrendingUp, X } from "lucide-react";
+import {
+  clearPersistedFilters,
+  getFilterStorageKey,
+  loadPersistedFilters,
+  savePersistedFilters,
+} from "@/utils/persistedFilters";
 
 const CHART_COLORS = [
   "#F7A900",
@@ -62,8 +68,21 @@ export default function AnalyticsTab({ dropdowns }: { dropdowns?: any }) {
   
   const allBatches = dropdowns?.batches || [];
 
-  const [filters, setFilters] = useState({ branch_id: (isBranchManager && user?.branch) ? user.branch : "", batch_id: "", date_from: "", date_to: "", trend_type: "daily" });
+  const storageKey = getFilterStorageKey("attendance_analytics", user?.id);
+  const defaultFilters = {
+    branch_id: (isBranchManager && user?.branch) ? user.branch : "",
+    batch_id: "",
+    date_from: "",
+    date_to: "",
+    trend_type: "daily",
+  };
+
+  const [filters, setFilters] = useState(() => loadPersistedFilters(storageKey, defaultFilters));
   const [batchWiseData, setBatchWiseData] = useState<any[]>([]);
+
+  useEffect(() => {
+    savePersistedFilters(storageKey, filters);
+  }, [storageKey, filters]);
 
   const filteredBatches = isBranchManager 
     ? allBatches 
@@ -74,9 +93,9 @@ export default function AnalyticsTab({ dropdowns }: { dropdowns?: any }) {
         })
       : allBatches;
 
-  const fetchAnalytics = () => {
+  const fetchAnalytics = (activeFilters = filters) => {
     const p = new URLSearchParams();
-    Object.entries(filters).forEach(([k, v]) => {
+    Object.entries(activeFilters).forEach(([k, v]) => {
       if (v) p.set(k, v);
     });
     dispatch({
@@ -100,11 +119,11 @@ export default function AnalyticsTab({ dropdowns }: { dropdowns?: any }) {
     });
   };
 
-  const fetchBatchWise = () => {
+  const fetchBatchWise = (activeFilters = filters) => {
     const p = new URLSearchParams();
-    if (filters.date_from) p.set("date_from", filters.date_from);
-    if (filters.date_to) p.set("date_to", filters.date_to);
-    if (filters.branch_id) p.set("branch", filters.branch_id);
+    if (activeFilters.date_from) p.set("date_from", activeFilters.date_from);
+    if (activeFilters.date_to) p.set("date_to", activeFilters.date_to);
+    if (activeFilters.branch_id) p.set("branch", activeFilters.branch_id);
 
     dispatch({
       type: "GET_DROPDOWN", // Use a generic dispatch to just fetch and callback
@@ -119,8 +138,8 @@ export default function AnalyticsTab({ dropdowns }: { dropdowns?: any }) {
   };
 
   useEffect(() => {
-    fetchAnalytics();
-    fetchBatchWise();
+    fetchAnalytics(filters);
+    fetchBatchWise(filters);
   }, []);
 
   if (analyticsLoading && !analytics)
@@ -203,10 +222,15 @@ export default function AnalyticsTab({ dropdowns }: { dropdowns?: any }) {
           />
         </div>
         <Button onClick={() => {
-            fetchAnalytics();
-            fetchBatchWise();
+            fetchAnalytics(filters);
+            fetchBatchWise(filters);
           }} className="h-9 bg-primary hover:bg-primary/90 text-primary-foreground text-sm">Apply</Button>
-        <Button variant="outline" className="h-9 text-sm" onClick={() => setFilters({ branch_id: (isBranchManager && user?.branch) ? user.branch : "", batch_id: "", date_from: "", date_to: "", trend_type: "daily" })}><X className="w-3 h-3 mr-1" />Clear</Button>
+        <Button variant="outline" className="h-9 text-sm" onClick={() => {
+          clearPersistedFilters(storageKey);
+          setFilters(defaultFilters);
+          fetchAnalytics(defaultFilters);
+          fetchBatchWise(defaultFilters);
+        }}><X className="w-3 h-3 mr-1" />Clear</Button>
       </div>
 
       {analytics && (

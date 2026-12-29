@@ -10,7 +10,13 @@ import { cn } from "@/lib/utils";
 import type { TimetableSlot } from "@/redux/slices/timetableNewSlice";
 import { timetableActions } from "@/redux/actions";
 import { useToast } from "@/hooks/useToast";
+import { useAuth } from "@/hooks/useAuth";
 import type { AppDispatch } from "@/store";
+import {
+  getFilterStorageKey,
+  loadPersistedFilters,
+  savePersistedFilters,
+} from "@/utils/persistedFilters";
 
 // ─── Constants ────────────────────────────────────────────────────────────────
 
@@ -145,11 +151,33 @@ function getTodayStr(): string {
 export default function TimetableGridView({
   slots, batches, canEdit, canDelete, onAddClick, onSlotClick, onDeleteSlot, onDuplicateSlot, onActiveBatchChange,
 }: TimetableGridViewProps) {
-  const [selectedBatchId, setSelectedBatchId] = useState(batches[0]?.id ?? "");
-  const [viewMode, setViewMode] = useState<"grid" | "list">("grid");
-  const [weekOffset, setWeekOffset] = useState(0);
-  const [showExtraSlots, setShowExtraSlots] = useState(false);
+  const { user } = useAuth();
+  const storageKey = getFilterStorageKey("timetable_grid", user?.id);
+  const initialPersisted = loadPersistedFilters(storageKey, {
+    selectedBatchId: batches[0]?.id ?? "",
+    viewMode: "grid" as "grid" | "list",
+    weekOffset: 0,
+    showExtraSlots: false,
+  });
+
+  const [selectedBatchId, setSelectedBatchId] = useState(initialPersisted.selectedBatchId || batches[0]?.id || "");
+  const [viewMode, setViewMode] = useState<"grid" | "list">(
+    initialPersisted.viewMode === "list" ? "list" : "grid"
+  );
+  const [weekOffset, setWeekOffset] = useState<number>(
+    Number.isFinite(Number(initialPersisted.weekOffset)) ? Number(initialPersisted.weekOffset) : 0
+  );
+  const [showExtraSlots, setShowExtraSlots] = useState<boolean>(Boolean(initialPersisted.showExtraSlots));
   const [isPublishing, setIsPublishing] = useState(false);
+
+  useEffect(() => {
+    savePersistedFilters(storageKey, {
+      selectedBatchId,
+      viewMode,
+      weekOffset,
+      showExtraSlots,
+    });
+  }, [storageKey, selectedBatchId, viewMode, weekOffset, showExtraSlots]);
   
   const dispatch = useDispatch<AppDispatch>();
   const toast = useToast();

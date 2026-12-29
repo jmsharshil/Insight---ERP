@@ -235,6 +235,28 @@ export default function StructuresTab({
                               </span>
                             ))}
                           </div>
+                          {(() => {
+                            const plans = fs.month_plans || fs.schofee_month_plans || [];
+                            if (!Array.isArray(plans) || plans.length === 0) return null;
+                            const syncedCount = plans.filter(
+                              (p: any) => Boolean(p?.schofee_course_id || p?.is_synced)
+                            ).length;
+                            return (
+                              <div className="flex justify-between items-center pt-1 border-t border-border/50 text-[10px]">
+                                <span className="text-muted-foreground">SchoFee Courses</span>
+                                <span
+                                  className={cn(
+                                    "font-semibold",
+                                    syncedCount === plans.length
+                                      ? "text-emerald-600"
+                                      : "text-amber-700"
+                                  )}
+                                >
+                                  {syncedCount}/{plans.length} synced
+                                </span>
+                              </div>
+                            );
+                          })()}
                         </div>
                       );
                     })()}

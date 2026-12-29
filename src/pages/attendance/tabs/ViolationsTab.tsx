@@ -19,6 +19,12 @@ import { Textarea } from "@/components/ui/textarea";
 import { Tabs, TabsList, TabsTrigger, TabsContent } from "@/components/ui/tabs";
 import { validateRequired, validateDateRange } from "@/utils/formValidation";
 import { FieldError, errorInputClass } from "@/components/common/FieldError";
+import {
+  clearPersistedFilters,
+  getFilterStorageKey,
+  loadPersistedFilters,
+  savePersistedFilters,
+} from "@/utils/persistedFilters";
 
 const VIOLATION_BADGE: Record<string, string> = {
   absent:       "bg-red-100 text-red-700",
@@ -50,7 +56,24 @@ export default function ViolationsTab({ dropdowns }: { dropdowns?: any }) {
     return true;
   }) || [];
 
-  const [violationType, setViolationType] = useState<"student" | "employee">("employee");
+  const storageKey = getFilterStorageKey("attendance_violations", user?.id);
+  const pageStorageKey = `${storageKey}:page`;
+  const typeStorageKey = `${storageKey}:type`;
+  const defaultFilters = {
+    student_id: "",
+    employee_id: "",
+    branch_id: (isBranchManager && user?.branch) ? user.branch : "",
+    violation_type: "",
+    is_resolved: "",
+    date_from: "",
+    date_to: "",
+    search: "",
+  };
+
+  const [violationType, setViolationType] = useState<"student" | "employee">(() => {
+    const saved = loadPersistedFilters(typeStorageKey, { violationType: "employee" }).violationType;
+    return saved === "student" ? "student" : "employee";
+  });
 
   const filteredViolations = useMemo(() => {
     if (!isBranchManager) return violations;
@@ -79,16 +102,29 @@ export default function ViolationsTab({ dropdowns }: { dropdowns?: any }) {
     }
   }, [violations, isBranchManager, user, studentsList, facultyList, violationType]);
 
-  const [f, setF] = useState({
-    student_id: "", employee_id: "", branch_id: (isBranchManager && user?.branch) ? user.branch : "", violation_type: "", is_resolved: "", date_from: "", date_to: "", search: "",
-  });
+  const [f, setF] = useState(() => loadPersistedFilters(storageKey, defaultFilters));
 
   const [resolveModal, setResolveModal] = useState({ isOpen: false, violationId: "", note: "", submitting: false });
   const [resolveError, setResolveError] = useState<string | undefined>(undefined);
   const [dateRangeError, setDateRangeError] = useState<string | undefined>(undefined);
 
-  const [currentPage, setCurrentPage] = useState(1);
+  const [currentPage, setCurrentPage] = useState<number>(() => {
+    const saved = loadPersistedFilters(pageStorageKey, { page: 1 }).page;
+    return Number.isFinite(Number(saved)) && Number(saved) >= 1 ? Number(saved) : 1;
+  });
   const pageSize = 50;
+
+  useEffect(() => {
+    savePersistedFilters(storageKey, f);
+  }, [storageKey, f]);
+
+  useEffect(() => {
+    savePersistedFilters(pageStorageKey, { page: currentPage });
+  }, [pageStorageKey, currentPage]);
+
+  useEffect(() => {
+    savePersistedFilters(typeStorageKey, { violationType });
+  }, [typeStorageKey, violationType]);
 
   const totalPages = Math.max(1, Math.ceil(violationsCount / pageSize));
 
@@ -136,9 +172,10 @@ export default function ViolationsTab({ dropdowns }: { dropdowns?: any }) {
 
   const handleClear = () => {
     setDateRangeError(undefined);
-    const newF = { student_id: "", employee_id: "", branch_id: (isBranchManager && user?.branch) ? user.branch : "", violation_type: "", is_resolved: "", date_from: "", date_to: "", search: "" };
-    setF(newF);
-    if (currentPage === 1) fetchViolations(1, newF, violationType);
+    clearPersistedFilters(storageKey);
+    clearPersistedFilters(pageStorageKey);
+    setF(defaultFilters);
+    if (currentPage === 1) fetchViolations(1, defaultFilters, violationType);
     else setCurrentPage(1);
   };
 

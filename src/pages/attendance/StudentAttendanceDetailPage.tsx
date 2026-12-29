@@ -9,6 +9,13 @@ import {
 } from "@/redux/slices/attendanceSlice";
 import type { RootState, AppDispatch } from "@/store";
 import { useToast } from "@/hooks/useToast";
+import { useAuth } from "@/hooks/useAuth";
+import {
+  clearPersistedFilters,
+  getFilterStorageKey,
+  loadPersistedFilters,
+  savePersistedFilters,
+} from "@/utils/persistedFilters";
 import { TableSkeleton, AttendanceDetailSkeleton } from "@/components/common/Skeletons";
 import { Button } from "@/components/ui/button";
 import { Badge } from "@/components/ui/badge";
@@ -24,23 +31,44 @@ export default function StudentAttendanceDetailPage() {
   const navigate = useNavigate();
   const dispatch = useDispatch<AppDispatch>();
   const toast = useToast();
+  const { user } = useAuth();
   
   const { selectedStudent, selectedStudentLoading } = useSelector((s: RootState) => s.attendance);
 
-  const [dateMode, setDateMode] = useState<"single" | "range">("single");
-  const [filters, setFilters] = useState({
+  const storageKey = getFilterStorageKey("attendance_student_detail", user?.id);
+  const defaultState = {
+    dateMode: "single" as "single" | "range",
     date: "",
     start_date: "",
     end_date: "",
     status: "",
+  };
+  const initialPersisted = loadPersistedFilters(storageKey, defaultState);
+
+  const [dateMode, setDateMode] = useState<"single" | "range">(
+    initialPersisted.dateMode === "range" ? "range" : "single"
+  );
+  const [filters, setFilters] = useState({
+    date: initialPersisted.date,
+    start_date: initialPersisted.start_date,
+    end_date: initialPersisted.end_date,
+    status: initialPersisted.status,
   });
 
-  const fetchStudentDetail = (studentId: string, customFilters?: typeof filters) => {
+  useEffect(() => {
+    savePersistedFilters(storageKey, { dateMode, ...filters });
+  }, [storageKey, dateMode, filters]);
+
+  const fetchStudentDetail = (
+    studentId: string,
+    customFilters?: typeof filters,
+    mode: "single" | "range" = dateMode
+  ) => {
     dispatch(setSelectedStudent(null));
     
     const params = new URLSearchParams();
     if (customFilters) {
-      if (dateMode === "single") {
+      if (mode === "single") {
         if (customFilters.date) params.append("date", customFilters.date);
       } else {
         if (customFilters.start_date) params.append("start_date", customFilters.start_date);
@@ -71,7 +99,7 @@ export default function StudentAttendanceDetailPage() {
 
   useEffect(() => {
     if (id) {
-      fetchStudentDetail(id);
+      fetchStudentDetail(id, filters, dateMode);
     }
     return () => {
       dispatch(setSelectedStudent(null));
@@ -79,10 +107,11 @@ export default function StudentAttendanceDetailPage() {
   }, [id]);
 
   const handleClearFilters = () => {
+    clearPersistedFilters(storageKey);
     const cleared = { date: "", start_date: "", end_date: "", status: "" };
     setFilters(cleared);
     if (id) {
-      fetchStudentDetail(id, cleared);
+      fetchStudentDetail(id, cleared, dateMode);
     }
   };
 

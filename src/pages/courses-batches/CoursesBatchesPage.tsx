@@ -34,6 +34,11 @@ import {
 } from "@/redux/slices/classroomSlice";
 import { API } from "@/service/api";
 import { getAvailableYears } from "@/lib/utils";
+import {
+  getFilterStorageKey,
+  loadPersistedFilters,
+  savePersistedFilters,
+} from "@/utils/persistedFilters";
 
 import CoursesTab from "./components/CoursesTab";
 import CourseSheet from "./components/CourseSheet";
@@ -59,8 +64,16 @@ export default function CoursesBatchesPage() {
   const isStudent = user?.role === "student" || user?.role === "parent" || user?.role === "parents";
   const { students } = useSelector((state: RootState) => state.students);
 
+  const storageKey = getFilterStorageKey("courses_batches_page", user?.id);
+  const initialPersisted = loadPersistedFilters(storageKey, {
+    tab: "courses",
+    selectedLinkedStudentId: "",
+  });
+
   // Student detail state — used to filter courses & batches for student role
-  const [selectedLinkedStudentId, setSelectedLinkedStudentId] = useState<string | null>(null);
+  const [selectedLinkedStudentId, setSelectedLinkedStudentId] = useState<string | null>(
+    initialPersisted.selectedLinkedStudentId || null
+  );
   const [studentDetail, setStudentDetail] = useState<any>(null);
   const [studentDetailLoading, setStudentDetailLoading] = useState(false);
 
@@ -112,7 +125,15 @@ export default function CoursesBatchesPage() {
   }, [studentDetail]);
 
   const [params, setParams] = useSearchParams();
-  const activeSubTab = params.get("tab") || "courses";
+  const urlTab = params.get("tab");
+  const activeSubTab = urlTab || initialPersisted.tab || "courses";
+
+  useEffect(() => {
+    savePersistedFilters(storageKey, {
+      tab: activeSubTab,
+      selectedLinkedStudentId: selectedLinkedStudentId || "",
+    });
+  }, [storageKey, activeSubTab, selectedLinkedStudentId]);
 
   const setActiveSubTab = (tab: string) => {
     setParams(

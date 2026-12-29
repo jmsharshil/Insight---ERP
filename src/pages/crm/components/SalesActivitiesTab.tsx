@@ -1,4 +1,5 @@
 import { useState, useEffect, useCallback, useMemo } from "react";
+import { useSearchParams } from "react-router-dom";
 import { useDispatch, useSelector } from "react-redux";
 import { RootState, AppDispatch } from "@/store";
 import { salesActions, userActions } from "@/redux/actions";
@@ -51,6 +52,12 @@ import { useToast } from "@/hooks/useToast";
 import { useAuth } from "@/hooks/useAuth";
 import { API } from "@/service/api";
 import {
+  clearPersistedFilters,
+  getFilterStorageKey,
+  loadPersistedFilters,
+  savePersistedFilters,
+} from "@/utils/persistedFilters";
+import {
   SalesDailyActivity,
   SalesActivityPhoto,
   SalesPhotoType,
@@ -91,17 +98,58 @@ const PHOTO_TYPES: { value: SalesPhotoType; label: string; isMeter?: boolean }[]
 export default function SalesActivitiesTab() {
   const toast = useToast();
   const { user } = useAuth();
+  const [searchParams] = useSearchParams();
 
   const dispatch = useDispatch<AppDispatch>();
   const { plans, odometerReadings, loading } = useSelector((state: RootState) => state.sales);
-  const [dateFilter, setDateFilter] = useState("today");
+
+  const storageKey = getFilterStorageKey("crm_sales_activities", user?.id);
+  const persistedFilters = loadPersistedFilters(storageKey, {
+    dateFilter: "today",
+    fromDate: "",
+    toDate: "",
+    userIdFilter: "all",
+    statusFilter: "all",
+    isPaidFilter: "all",
+    search: "",
+  });
+
+  const urlUserId = searchParams.get("user_id");
+  const urlFromDate = searchParams.get("from_date");
+  const urlToDate = searchParams.get("to_date");
+  const urlStatus = searchParams.get("status");
+  const urlSearch = searchParams.get("search");
+  const urlDate = searchParams.get("date");
+
+  const [dateFilter, setDateFilter] = useState(urlDate ?? persistedFilters.dateFilter);
   // Filters
-  const [fromDate, setFromDate] = useState("");
-  const [toDate, setToDate] = useState("");
-  const [userIdFilter, setUserIdFilter] = useState("all");
-  const [statusFilter, setStatusFilter] = useState("all");
-  const [isPaidFilter, setIsPaidFilter] = useState("all");
-  const [search, setSearch] = useState("");
+  const [fromDate, setFromDate] = useState(urlFromDate ?? persistedFilters.fromDate);
+  const [toDate, setToDate] = useState(urlToDate ?? persistedFilters.toDate);
+  const [userIdFilter, setUserIdFilter] = useState(urlUserId ?? persistedFilters.userIdFilter);
+  const [statusFilter, setStatusFilter] = useState(urlStatus ?? persistedFilters.statusFilter);
+  const [isPaidFilter, setIsPaidFilter] = useState(persistedFilters.isPaidFilter);
+  const [search, setSearch] = useState(urlSearch ?? persistedFilters.search);
+
+  useEffect(() => {
+    if (urlDate !== null) setDateFilter(urlDate);
+    if (urlFromDate !== null) setFromDate(urlFromDate);
+    if (urlToDate !== null) setToDate(urlToDate);
+    if (urlUserId !== null) setUserIdFilter(urlUserId);
+    if (urlStatus !== null) setStatusFilter(urlStatus);
+    if (urlSearch !== null) setSearch(urlSearch);
+  }, [urlDate, urlFromDate, urlToDate, urlUserId, urlStatus, urlSearch]);
+
+  useEffect(() => {
+    savePersistedFilters(storageKey, {
+      dateFilter,
+      fromDate,
+      toDate,
+      userIdFilter,
+      statusFilter,
+      isPaidFilter,
+      search,
+    });
+  }, [storageKey, dateFilter, fromDate, toDate, userIdFilter, statusFilter, isPaidFilter, search]);
 
   const [teamUsers, setTeamUsers] = useState<any[]>([]);
 
@@ -725,12 +773,14 @@ export default function SalesActivitiesTab() {
               size="sm"
               className="h-9"
               onClick={() => {
+                clearPersistedFilters(storageKey);
                 setSearch("");
                 setFromDate("");
                 setToDate("");
                 setUserIdFilter("all");
                 setStatusFilter("all");
                 setIsPaidFilter("all");
+                setDateFilter("today");
               }}
             >
               Clear

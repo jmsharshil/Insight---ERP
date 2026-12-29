@@ -1,5 +1,25 @@
 import { createSlice, PayloadAction } from "@reduxjs/toolkit";
 
+export interface FeeStructureMonthPlan {
+  id?: string;
+  months: number;
+  name?: string;
+  institute_base_amount?: string | number;
+  institute_per_installment_amount?: string | number;
+  institute_total_amount?: string | number;
+  icsi_fees_amount?: string | number;
+  schofee_base_amount?: string | number;
+  schofee_processing_fee_percent?: string | number;
+  schofee_processing_fee_amount?: string | number;
+  schofee_total_amount?: string | number;
+  schofee_per_installment_amount?: string | number;
+  schofee_course_id?: string | null;
+  schofee_course_code?: string | null;
+  is_synced?: boolean;
+  is_active?: boolean;
+  payload?: Record<string, any>;
+}
+
 export interface FeesStructure {
   id: string;
   name: string;
@@ -23,6 +43,9 @@ export interface FeesStructure {
   after_24_hours_till_15_days_amount?: string | number | null;
   installment_months?: number[] | null;
   installment_charge_percent?: string | number | null;
+  schofee_processing_fee_percent?: string | number | null;
+  month_plans?: FeeStructureMonthPlan[] | null;
+  schofee_month_plans?: FeeStructureMonthPlan[] | null;
   installment_1_amount?: string | number | null;
   installment_2_amount?: string | number | null;
   installment_3_amount?: string | number | null;

@@ -1,5 +1,6 @@
 import { createSlice, PayloadAction } from "@reduxjs/toolkit";
 import type { AuthState, AuthUser } from "@/types/api.auth.types";
+import { clearAllPersistedFilters } from "@/utils/persistedFilters";
 
 const initialState: AuthState = {
   user: null,
@@ -36,6 +37,7 @@ const apiAuthSlice = createSlice({
       state.loading = false;
       state.error = null;
       localStorage.removeItem("Insight_Login_Data");
+      clearAllPersistedFilters();
     },
     updateUser(state, action: PayloadAction<Partial<AuthUser>>) {
       if (state.user) {

@@ -8,6 +8,13 @@ import { setItems, setItemsLoading, addItem, updateItemInList, removeItem, addTr
 import type { InventoryItem } from "@/redux/slices/inventorySlice";
 import type { RootState, AppDispatch } from "@/store";
 import { useToast } from "@/hooks/useToast";
+import { useAuth } from "@/hooks/useAuth";
+import {
+  clearPersistedFilters,
+  getFilterStorageKey,
+  loadPersistedFilters,
+  savePersistedFilters,
+} from "@/utils/persistedFilters";
 import { TableSkeleton } from "@/components/common/Skeletons";
 import { Button } from "@/components/ui/button";
 import { Input } from "@/components/ui/input";
@@ -83,10 +90,21 @@ const blankTxnForm = () => ({
 export default function ItemsTab() {
   const dispatch = useDispatch<AppDispatch>();
   const toast    = useToast();
+  const { user } = useAuth();
   const { items, itemsCount, itemsLoading, categories } = useSelector((s: RootState) => s.inventory);
 
-  const [search, setSearch]                 = useState("");
-  const [categoryFilter, setCategoryFilter] = useState("");
+  const storageKey = getFilterStorageKey("inventory_items", user?.id);
+  const initialFilters = loadPersistedFilters(storageKey, {
+    search: "",
+    categoryFilter: "",
+  });
+
+  const [search, setSearch]                 = useState(initialFilters.search);
+  const [categoryFilter, setCategoryFilter] = useState(initialFilters.categoryFilter);
+
+  useEffect(() => {
+    savePersistedFilters(storageKey, { search, categoryFilter });
+  }, [storageKey, search, categoryFilter]);
 
   const [drawerOpen, setDrawerOpen]         = useState(false);
   const [drawerItem, setDrawerItem]         = useState<InventoryItem | null>(null);
@@ -108,10 +126,12 @@ export default function ItemsTab() {
   const [editErrors, setEditErrors]         = useState<FieldErrors<"name" | "reorder_level" | "unit_price">>({});
   const [stockErrors, setStockErrors]       = useState<FieldErrors<"transaction_type" | "quantity">>({});
 
-  const fetchItems = () => {
+  const loadItems = (overrides?: { search?: string; categoryFilter?: string }) => {
+    const activeCategory = overrides?.categoryFilter !== undefined ? overrides.categoryFilter : categoryFilter;
+    const activeSearch = overrides?.search !== undefined ? overrides.search : search;
     const params = new URLSearchParams();
-    if (categoryFilter) params.append("category", categoryFilter);
-    if (search)         params.append("search", search);
+    if (activeCategory) params.append("category", activeCategory);
+    if (activeSearch)   params.append("search", activeSearch);
     const endPoint = `${API.INVENTORY.ITEMS}${params.toString() ? "?" + params.toString() : ""}`;
     dispatch({
       type: inventoryActions.GET_ITEMS,
@@ -127,6 +147,8 @@ export default function ItemsTab() {
       getError: (err: any) => toast.error(err?.response?.data?.message || "Failed to load items"),
     });
   };
+
+  const fetchItems = () => loadItems();
 
   useEffect(() => { fetchItems(); }, [categoryFilter]);
 
@@ -296,8 +318,13 @@ export default function ItemsTab() {
             </SelectContent>
           </Select>
           <Button variant="outline" className="h-9 text-sm"
-            onClick={() => { setSearch(""); setCategoryFilter(""); fetchItems(); }}>Clear</Button>
-          <Button variant="outline" className="h-9 text-sm" onClick={fetchItems}>Search</Button>
+            onClick={() => {
+              setSearch("");
+              setCategoryFilter("");
+              clearPersistedFilters(storageKey);
+              loadItems({ search: "", categoryFilter: "" });
+            }}>Clear</Button>
+          <Button variant="outline" className="h-9 text-sm" onClick={() => fetchItems()}>Search</Button>
         </div>
         <Button onClick={() => { setForm(blankItemForm()); setCreateErrors({}); setCreateOpen(true); }}
           className="h-9 bg-primary hover:bg-primary/90 text-primary-foreground text-sm gap-1.5">

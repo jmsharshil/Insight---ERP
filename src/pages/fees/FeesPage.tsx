@@ -118,6 +118,12 @@ import {
 import { useUI } from "@/hooks/useUI";
 import { useAuth } from "@/hooks/useAuth";
 import { useToast } from "@/hooks/useToast";
+import {
+  clearPersistedFilters,
+  getFilterStorageKey,
+  loadPersistedFilters,
+  savePersistedFilters,
+} from "@/utils/persistedFilters";
 import { cn, formatCurrency, formatDate } from "@/lib/utils";
 import {
   DUMMY_FEE_TXNS,
@@ -157,23 +163,76 @@ export default function FeesPage() {
   const toast = useToast();
   const dispatch = useDispatch<AppDispatch>();
 
+  const role = user?.role;
+
+  const sfFiltersKey = getFilterStorageKey("fees_student_fees", user?.id);
+  const payFiltersKey = getFilterStorageKey("fees_payments", user?.id);
+  const payPageKey = `${payFiltersKey}:page`;
+  const instFiltersKey = getFilterStorageKey("fees_installments", user?.id);
+  const refFiltersKey = getFilterStorageKey("fees_refunds", user?.id);
+  const bankFiltersKey = getFilterStorageKey("fees_bank_accounts", user?.id);
+  const feesTabKey = getFilterStorageKey("fees_active_tab", user?.id);
+  const reportFiltersKey = getFilterStorageKey("fees_reports", user?.id);
+
+  const initialSfFilters = loadPersistedFilters(sfFiltersKey, {
+    sfStudentName: "",
+    sfStatus: "all",
+    sfBatch: "all",
+    sfDateFrom: "",
+    sfDateTo: "",
+  });
+  const initialPayFilters = loadPersistedFilters(payFiltersKey, {
+    payStudentName: "",
+    payStatus: "all",
+    payMode: "all",
+    payDateFrom: "",
+    payDateTo: "",
+    payOrdering: "-latest_payment_date",
+  });
+  const savedPayPage = Number(loadPersistedFilters(payPageKey, { page: 1 }).page);
+  const initialInstFilters = loadPersistedFilters(instFiltersKey, {
+    instStudentName: "",
+    instStatus: "all",
+  });
+  const initialRefFilters = loadPersistedFilters(refFiltersKey, {
+    refStudentName: "",
+    refStatus: "all",
+  });
+  const initialBankFilters = loadPersistedFilters(bankFiltersKey, {
+    bankSearch: "",
+    bankAvailableFilter: "all",
+    bankLimitFilter: "all",
+    bankActiveFilter: "all",
+    bankOrdering: "default",
+  });
+  const defaultActiveTab = ["accountant", "super_admin", "branch_manager"].includes(role as string)
+    ? "reports"
+    : "payments";
+  const initialActiveTab = loadPersistedFilters(feesTabKey, { tab: defaultActiveTab }).tab;
+  const initialReportFilters = loadPersistedFilters(reportFiltersKey, {
+    reportMonth: new Date().getMonth() + 1,
+    reportYear: new Date().getFullYear(),
+  });
+
   // API Query Filters
-  const [sfStudentName, setSfStudentName] = useState("");
-  const [debouncedSfStudentName, setDebouncedSfStudentName] = useState("");
-  const [sfStatus, setSfStatus] = useState("all");
-  const [sfBatch, setSfBatch] = useState("all");
-  const [sfDateFrom, setSfDateFrom] = useState("");
-  const [sfDateTo, setSfDateTo] = useState("");
+  const [sfStudentName, setSfStudentName] = useState(initialSfFilters.sfStudentName);
+  const [debouncedSfStudentName, setDebouncedSfStudentName] = useState(initialSfFilters.sfStudentName);
+  const [sfStatus, setSfStatus] = useState(initialSfFilters.sfStatus);
+  const [sfBatch, setSfBatch] = useState(initialSfFilters.sfBatch);
+  const [sfDateFrom, setSfDateFrom] = useState(initialSfFilters.sfDateFrom);
+  const [sfDateTo, setSfDateTo] = useState(initialSfFilters.sfDateTo);
   const [batchesList, setBatchesList] = useState<any[]>([]);
 
-  const [payStudentName, setPayStudentName] = useState("");
-  const [debouncedPayStudentName, setDebouncedPayStudentName] = useState("");
-  const [payStatus, setPayStatus] = useState("all");
-  const [payMode, setPayMode] = useState("all");
-  const [payDateFrom, setPayDateFrom] = useState("");
-  const [payDateTo, setPayDateTo] = useState("");
-  const [payOrdering, setPayOrdering] = useState("-latest_payment_date");
-  const [payPage, setPayPage] = useState(1);
+  const [payStudentName, setPayStudentName] = useState(initialPayFilters.payStudentName);
+  const [debouncedPayStudentName, setDebouncedPayStudentName] = useState(initialPayFilters.payStudentName);
+  const [payStatus, setPayStatus] = useState(initialPayFilters.payStatus);
+  const [payMode, setPayMode] = useState(initialPayFilters.payMode);
+  const [payDateFrom, setPayDateFrom] = useState(initialPayFilters.payDateFrom);
+  const [payDateTo, setPayDateTo] = useState(initialPayFilters.payDateTo);
+  const [payOrdering, setPayOrdering] = useState(initialPayFilters.payOrdering);
+  const [payPage, setPayPage] = useState(
+    Number.isFinite(savedPayPage) && savedPayPage >= 1 ? savedPayPage : 1
+  );
   const [paymentsMeta, setPaymentsMeta] = useState<{
     count: number;
     next: string | null;
@@ -182,9 +241,9 @@ export default function FeesPage() {
   }>({ count: 0, next: null, previous: null, page_size: 50 });
   const [paymentsRefreshKey, setPaymentsRefreshKey] = useState(0);
 
-  const [instStudentName, setInstStudentName] = useState("");
-  const [debouncedInstStudentName, setDebouncedInstStudentName] = useState("");
-  const [instStatus, setInstStatus] = useState("all");
+  const [instStudentName, setInstStudentName] = useState(initialInstFilters.instStudentName);
+  const [debouncedInstStudentName, setDebouncedInstStudentName] = useState(initialInstFilters.instStudentName);
+  const [instStatus, setInstStatus] = useState(initialInstFilters.instStatus);
 
   // Fetch Batches
   useEffect(() => {
@@ -236,8 +295,6 @@ export default function FeesPage() {
     }, 400);
     return () => clearTimeout(handler);
   }, [instStudentName]);
-
-  const role = user?.role;
 
   const isStudentLike = role === "student" || role === "parent" || role === "parents";
   const isSuperAdmin = role === "super_admin";
@@ -360,12 +417,12 @@ export default function FeesPage() {
   const [deleteBankAccountOpen, setDeleteBankAccountOpen] = useState<any | null>(null);
   const [deleteBankAccountLoading, setDeleteBankAccountLoading] = useState(false);
   const [bankAccountFormLoading, setBankAccountFormLoading] = useState(false);
-  const [bankSearch, setBankSearch] = useState("");
-  const [debouncedBankSearch, setDebouncedBankSearch] = useState("");
-  const [bankAvailableFilter, setBankAvailableFilter] = useState("all");
-  const [bankLimitFilter, setBankLimitFilter] = useState("all");
-  const [bankActiveFilter, setBankActiveFilter] = useState("all");
-  const [bankOrdering, setBankOrdering] = useState("default");
+  const [bankSearch, setBankSearch] = useState(initialBankFilters.bankSearch);
+  const [debouncedBankSearch, setDebouncedBankSearch] = useState(initialBankFilters.bankSearch);
+  const [bankAvailableFilter, setBankAvailableFilter] = useState(initialBankFilters.bankAvailableFilter);
+  const [bankLimitFilter, setBankLimitFilter] = useState(initialBankFilters.bankLimitFilter);
+  const [bankActiveFilter, setBankActiveFilter] = useState(initialBankFilters.bankActiveFilter);
+  const [bankOrdering, setBankOrdering] = useState(initialBankFilters.bankOrdering);
 
   const [createOpen, setCreateOpen] = useState(false);
   const [editingStructure, setEditingStructure] = useState<FeesStructure | null>(null);
@@ -376,13 +433,11 @@ export default function FeesPage() {
   const [feeStructuresLoading, setFeeStructuresLoading] = useState(false);
   const [feeStructuresFetched, setFeeStructuresFetched] = useState(false);
   const [studentFeesLoading, setStudentFeesLoading] = useState(false);
-  const [activeTab, setActiveTab] = useState(() =>
-    ["accountant", "super_admin", "branch_manager"].includes(role as string) ? "reports" : "payments"
-  );
+  const [activeTab, setActiveTab] = useState(initialActiveTab);
   const [reportData, setReportData] = useState<any>(null);
   const [reportLoading, setReportLoading] = useState(false);
-  const [reportMonth, setReportMonth] = useState<number>(new Date().getMonth() + 1); // 1-12
-  const [reportYear, setReportYear] = useState<number>(new Date().getFullYear());
+  const [reportMonth, setReportMonth] = useState<number>(initialReportFilters.reportMonth); // 1-12
+  const [reportYear, setReportYear] = useState<number>(initialReportFilters.reportYear);
   const [viewingStructure, setViewingStructure] = useState<FeesStructure | null>(null);
   const [viewLoadingId, setViewLoadingId] = useState<string | null>(null);
 
@@ -415,11 +470,69 @@ export default function FeesPage() {
   // Refund states
   const [refunds, setRefunds] = useState<any[]>([]);
   const [refundsLoading, setRefundsLoading] = useState(false);
-  const [refStudentName, setRefStudentName] = useState("");
-  const [debouncedRefStudentName, setDebouncedRefStudentName] = useState("");
-  const [refStatus, setRefStatus] = useState("all");
+  const [refStudentName, setRefStudentName] = useState(initialRefFilters.refStudentName);
+  const [debouncedRefStudentName, setDebouncedRefStudentName] = useState(initialRefFilters.refStudentName);
+  const [refStatus, setRefStatus] = useState(initialRefFilters.refStatus);
   const [createRefundOpen, setCreateRefundOpen] = useState(false);
   const [createRefundLoading, setCreateRefundLoading] = useState(false);
+
+  useEffect(() => {
+    savePersistedFilters(feesTabKey, { tab: activeTab });
+  }, [feesTabKey, activeTab]);
+
+  useEffect(() => {
+    savePersistedFilters(sfFiltersKey, {
+      sfStudentName,
+      sfStatus,
+      sfBatch,
+      sfDateFrom,
+      sfDateTo,
+    });
+  }, [sfFiltersKey, sfStudentName, sfStatus, sfBatch, sfDateFrom, sfDateTo]);
+
+  useEffect(() => {
+    savePersistedFilters(payFiltersKey, {
+      payStudentName,
+      payStatus,
+      payMode,
+      payDateFrom,
+      payDateTo,
+      payOrdering,
+    });
+  }, [payFiltersKey, payStudentName, payStatus, payMode, payDateFrom, payDateTo, payOrdering]);
+
+  useEffect(() => {
+    savePersistedFilters(payPageKey, { page: payPage });
+  }, [payPageKey, payPage]);
+
+  useEffect(() => {
+    savePersistedFilters(instFiltersKey, { instStudentName, instStatus });
+  }, [instFiltersKey, instStudentName, instStatus]);
+
+  useEffect(() => {
+    savePersistedFilters(refFiltersKey, { refStudentName, refStatus });
+  }, [refFiltersKey, refStudentName, refStatus]);
+
+  useEffect(() => {
+    savePersistedFilters(bankFiltersKey, {
+      bankSearch,
+      bankAvailableFilter,
+      bankLimitFilter,
+      bankActiveFilter,
+      bankOrdering,
+    });
+  }, [
+    bankFiltersKey,
+    bankSearch,
+    bankAvailableFilter,
+    bankLimitFilter,
+    bankActiveFilter,
+    bankOrdering,
+  ]);
+
+  useEffect(() => {
+    savePersistedFilters(reportFiltersKey, { reportMonth, reportYear });
+  }, [reportFiltersKey, reportMonth, reportYear]);
 
   // My-fees (student self-service) states
   const [myFeesData, setMyFeesData] = useState<any>(null);
@@ -1722,6 +1835,7 @@ export default function FeesPage() {
               ordering={bankOrdering}
               onOrderingChange={setBankOrdering}
               onResetFilters={() => {
+                clearPersistedFilters(bankFiltersKey);
                 setBankSearch("");
                 setDebouncedBankSearch("");
                 setBankAvailableFilter("all");
@@ -1859,6 +1973,10 @@ export default function FeesPage() {
         open={!!viewingStructure}
         onClose={() => setViewingStructure(null)}
         structure={viewingStructure}
+        canSyncSchoFee={isAdmin || isAccountant}
+        onSynced={() => {
+          if (viewingStructure?.id) handleCardClick(viewingStructure.id);
+        }}
       />
 
       <AssignStudentFeeDialog

@@ -3,6 +3,11 @@ import { useSearchParams } from "react-router-dom";
 import { useUI } from "@/hooks/useUI";
 import { useAuth } from "@/hooks/useAuth";
 import { Tabs, TabsList, TabsTrigger, TabsContent } from "@/components/ui/tabs";
+import {
+  getFilterStorageKey,
+  loadPersistedFilters,
+  savePersistedFilters,
+} from "@/utils/persistedFilters";
 
 import ItemsTab from "./tabs/ItemsTab";
 import CategoriesTab from "./tabs/CategoriesTab";
@@ -24,6 +29,8 @@ export default function InventoryPage() {
   const { user } = useAuth();
   const [searchParams] = useSearchParams();
   const urlTab = searchParams.get("tab");
+  const urlAllocationId = searchParams.get("allocationId");
+  const storageKey = getFilterStorageKey("inventory_page_tab", user?.id);
 
   useEffect(() => {
     setPageTitle("Inventory Management");
@@ -53,7 +60,9 @@ export default function InventoryPage() {
   const [activeTab, setActiveTab] = useState(() => {
     if (isSalesOnly) return "allocations";
     if (urlTab && ALL_TABS.some((t) => t.value === urlTab)) return urlTab;
-    return "categories";
+    if (urlAllocationId) return "allocations";
+    const saved = loadPersistedFilters(storageKey, { tab: "categories" }).tab;
+    return ALL_TABS.some((t) => t.value === saved) ? saved : "categories";
   });
 
   useEffect(() => {
@@ -61,8 +70,16 @@ export default function InventoryPage() {
       setActiveTab("allocations");
     } else if (urlTab && visibleTabs.some((t) => t.value === urlTab)) {
       setActiveTab(urlTab);
+    } else if (urlAllocationId && visibleTabs.some((t) => t.value === "allocations")) {
+      setActiveTab("allocations");
     }
-  }, [isSalesOnly, urlTab, visibleTabs]);
+  }, [isSalesOnly, urlTab, urlAllocationId, visibleTabs]);
+
+  useEffect(() => {
+    if (!isSalesOnly && visibleTabs.some((t) => t.value === activeTab)) {
+      savePersistedFilters(storageKey, { tab: activeTab });
+    }
+  }, [storageKey, activeTab, isSalesOnly, visibleTabs]);
 
   return (
     <div className="space-y-5">
