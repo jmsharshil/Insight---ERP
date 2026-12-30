@@ -1,5 +1,5 @@
 import React from "react";
-import { ShieldCheck, Upload, UserCheck, CheckCircle2, X } from "lucide-react";
+import { ShieldCheck, Upload, UserCheck, CheckCircle2, X, Info } from "lucide-react";
 import { Label } from "@/components/ui/label";
 import { Input } from "@/components/ui/input";
 import {
@@ -214,6 +214,12 @@ export const FinanceKYCSection: React.FC<FinanceKYCSectionProps> = ({
         </div>
 
         <div className="space-y-4 bg-muted/20 p-4 rounded-xl border border-border/50">
+          <div className="flex items-start gap-2 rounded-lg border border-amber-300/70 bg-amber-50/70 dark:bg-amber-950/30 px-3 py-2 text-xs text-amber-900 dark:text-amber-200">
+            <Info className="w-4 h-4 text-amber-600 shrink-0 mt-0.5" />
+            <span>
+              <strong>Important:</strong> Please enter the applicant&apos;s full name exactly as printed on their <strong>PAN card</strong>.
+            </span>
+          </div>
           <div className="grid grid-cols-1 sm:grid-cols-3 gap-3">
             <div className="space-y-1.5">
               <Label className="text-xs font-medium">Applicant Full Name *</Label>
@@ -222,9 +228,10 @@ export const FinanceKYCSection: React.FC<FinanceKYCSectionProps> = ({
                 disabled={disabled}
                 maxLength={120}
                 onChange={(e) => updateField("applicantName", { applicantName: e.target.value })}
-                placeholder="Parent full name"
+                placeholder="Name as per PAN card"
                 className={errorInputClass(Boolean(err("applicantName")), "h-10 text-xs sm:text-sm")}
               />
+              <p className="text-[11px] text-muted-foreground">Must match the name on PAN card.</p>
               <FieldError message={err("applicantName")} />
             </div>
             <div className="space-y-1.5">

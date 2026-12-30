@@ -128,6 +128,19 @@ export default function StructuresTab({
                   </span>
                 </div>
               )}
+              {fs.course_tenure !== undefined &&
+                fs.course_tenure !== null &&
+                String(fs.course_tenure).trim() !== "" && (
+                  <div className="flex items-center gap-2 text-xs text-muted-foreground">
+                    <Calendar className="w-3.5 h-3.5 flex-shrink-0" />
+                    <span className="font-medium">Course Tenure:</span>
+                    <span className="text-card-foreground font-semibold truncate">
+                      {/^\d+$/.test(String(fs.course_tenure).trim())
+                        ? `${String(fs.course_tenure).trim()} Months`
+                        : String(fs.course_tenure)}
+                    </span>
+                  </div>
+                )}
               <div className="flex items-center gap-2 text-xs text-muted-foreground">
                 <Calendar className="w-3.5 h-3.5 flex-shrink-0" />
                 <span className="font-medium">Created:</span>

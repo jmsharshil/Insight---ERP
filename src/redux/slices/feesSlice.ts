@@ -56,6 +56,7 @@ export interface FeesStructure {
   group_module?: string;
   attempt?: string;
   attempt_display?: string;
+  course_tenure?: number | string | null;
   batch?: string | null;
   batch_name?: string | null;
   year?: string;
