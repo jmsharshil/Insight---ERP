@@ -288,14 +288,6 @@ export function ViewFeeStructureDialog({
                           installment
                         </span>
                       </div>
-                      <div className="flex justify-between items-center pb-1.5 border-b border-border/50">
-                        <span className="text-muted-foreground font-medium">
-                          SchoFee Processing Fee (%)
-                        </span>
-                        <span className="font-semibold">
-                          {Number(structure.schofee_processing_fee_percent ?? 1).toFixed(2)}%
-                        </span>
-                      </div>
                     </>
                   )}
               </>

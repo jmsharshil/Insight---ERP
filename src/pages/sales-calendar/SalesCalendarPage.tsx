@@ -380,28 +380,6 @@ export default function SalesCalendarPage() {
         }
       />
 
-      {/* KPI Summary */}
-      <div className="grid grid-cols-1 sm:grid-cols-3 gap-4">
-        <StatCard
-          title={`Events in ${monthData?.month_name || monthInputValue}`}
-          value={monthData?.total_events ?? 0}
-          icon={CalendarDays}
-          index={0}
-        />
-        <StatCard
-          title="Active Event Days"
-          value={monthData?.total_event_days ?? 0}
-          icon={CalendarDays}
-          index={1}
-        />
-        <StatCard
-          title={`Selected Date (${selectedDate})`}
-          value={dayData?.total_events ?? monthData?.days?.[selectedDate]?.event_count ?? 0}
-          icon={CalendarDays}
-          index={2}
-        />
-      </div>
-
       {/* Filters Toolbar */}
       <div className="rounded-2xl border border-border bg-card p-4 shadow-sm space-y-3">
         <div className="flex flex-wrap items-center justify-between gap-3">

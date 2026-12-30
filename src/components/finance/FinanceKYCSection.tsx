@@ -217,7 +217,7 @@ export const FinanceKYCSection: React.FC<FinanceKYCSectionProps> = ({
           <div className="flex items-start gap-2 rounded-lg border border-amber-300/70 bg-amber-50/70 dark:bg-amber-950/30 px-3 py-2 text-xs text-amber-900 dark:text-amber-200">
             <Info className="w-4 h-4 text-amber-600 shrink-0 mt-0.5" />
             <span>
-              <strong>Important:</strong> Please enter the applicant&apos;s full name exactly as printed on their <strong>PAN card</strong>.
+              <strong>Important:</strong>Please enter the applicant&apos;s full name exactly as printed on their <strong>PAN card</strong>.
             </span>
           </div>
           <div className="grid grid-cols-1 sm:grid-cols-3 gap-3">
