@@ -15,6 +15,35 @@ export interface SalesCalendarQueryParams {
   date?: string;
 }
 
+export type SalesInventoryStatus = "pending" | "ready" | "not_ready" | string;
+
+export interface SalesCalendarInventoryItem {
+  allocation_id: string;
+  item_id: string;
+  item_name: string;
+  item_category?: string;
+  quantity: number;
+  allocation_status?: string;
+  notes?: string;
+}
+
+export interface SalesPlanInventoryStatusResponse {
+  success: boolean;
+  message: string;
+  plan_id: string;
+  plan_date?: string;
+  type?: string;
+  has_inventory: boolean;
+  inventory_status: SalesInventoryStatus;
+  inventory_status_display?: string;
+  inventory_notes?: string;
+  inventory_updated_by?: string | null;
+  inventory_updated_by_name?: string;
+  inventory_updated_at?: string | null;
+  inventory_24h_reminder_sent?: boolean;
+  inventory_items?: SalesCalendarInventoryItem[];
+}
+
 export interface SalesCalendarEventSummary {
   id: string;
   source: string;
@@ -52,6 +81,17 @@ export interface SalesCalendarEventSummary {
   target_name?: string;
   self_vehicle?: boolean;
   can_view_details: boolean;
+  can_view_inventory?: boolean;
+  can_update_inventory?: boolean;
+  has_inventory?: boolean;
+  inventory_status?: SalesInventoryStatus;
+  inventory_status_display?: string;
+  inventory_notes?: string;
+  inventory_updated_by?: string | null;
+  inventory_updated_by_name?: string;
+  inventory_updated_at?: string | null;
+  inventory_24h_reminder_sent?: boolean;
+  inventory_items?: SalesCalendarInventoryItem[];
   created_at?: string;
   updated_at?: string;
 }
@@ -160,6 +200,8 @@ export interface SalesCalendarMonthResponse {
   start_date: string;
   end_date: string;
   can_view_details: boolean;
+  can_view_inventory?: boolean;
+  can_update_inventory?: boolean;
   total_events: number;
   total_event_days: number;
   dates_with_events: string[];
@@ -171,6 +213,8 @@ export interface SalesCalendarDateResponse {
   date: string;
   day_of_week: string;
   can_view_details: boolean;
+  can_view_inventory?: boolean;
+  can_update_inventory?: boolean;
   total_events: number;
   events: SalesCalendarDayEvent[];
 }

@@ -4,6 +4,7 @@ import type {
   SalesCalendarDateResponse,
   SalesCalendarMonthResponse,
   SalesCalendarQueryParams,
+  SalesPlanInventoryStatusResponse,
 } from "@/types/salesCalendar";
 
 const BASE_URL = import.meta.env.VITE_APP_BASE_URL || "";
@@ -58,6 +59,20 @@ export const salesCalendarService = {
       baseURL: BASE_URL,
       url: `${API.SALES.CALENDAR_DATE(dateStr)}${buildQuery(params)}`,
       method: "GET",
+      headers: { ...getAuthHeaders() },
+    });
+    return res.data;
+  },
+
+  async updatePlanInventoryStatus(
+    planId: string,
+    payload: { inventory_status: "ready" | "not_ready"; notes?: string }
+  ): Promise<SalesPlanInventoryStatusResponse> {
+    const res = await axiosRequest({
+      baseURL: BASE_URL,
+      url: API.SALES.PLAN_INVENTORY_STATUS(planId),
+      method: "PATCH",
+      data: payload,
       headers: { ...getAuthHeaders() },
     });
     return res.data;

@@ -25,7 +25,11 @@ import {
 } from "@/components/ui/dialog";
 import { Badge } from "@/components/ui/badge";
 import { Button } from "@/components/ui/button";
-import type { SalesCalendarDayEvent } from "@/types/salesCalendar";
+import type {
+  SalesCalendarDayEvent,
+  SalesPlanInventoryStatusResponse,
+} from "@/types/salesCalendar";
+import { SalesCalendarInventorySection } from "./SalesCalendarInventorySection";
 import {
   formatFlexibleDateTime,
   formatShortDate,
@@ -37,6 +41,7 @@ interface SalesCalendarEventModalProps {
   event: SalesCalendarDayEvent | null;
   open: boolean;
   onOpenChange: (open: boolean) => void;
+  onInventoryUpdated?: (res: SalesPlanInventoryStatusResponse) => void;
 }
 
 /**
@@ -46,6 +51,7 @@ export const SalesCalendarEventModal: React.FC<SalesCalendarEventModalProps> = (
   event,
   open,
   onOpenChange,
+  onInventoryUpdated,
 }) => {
   const [previewUrl, setPreviewUrl] = useState<string | null>(null);
 
@@ -166,6 +172,12 @@ export const SalesCalendarEventModal: React.FC<SalesCalendarEventModalProps> = (
                 <p className="text-muted-foreground whitespace-pre-wrap">{event.description}</p>
               </div>
             )}
+
+            {/* Inventory Readiness & Actions */}
+            <SalesCalendarInventorySection
+              event={event}
+              onUpdated={onInventoryUpdated}
+            />
 
             {/* Seminar / Target Details */}
             {seminar && (

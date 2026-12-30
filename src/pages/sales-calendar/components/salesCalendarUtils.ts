@@ -105,6 +105,35 @@ export function getEventStatusBadge(status?: string): { label: string; className
   }
 }
 
+export function getInventoryStatusBadge(status?: string): {
+  label: string;
+  className: string;
+  dotClassName: string;
+} {
+  const normalized = (status || "").toLowerCase();
+  switch (normalized) {
+    case "ready":
+      return {
+        label: "Ready",
+        className: "bg-emerald-50 text-emerald-700 border-emerald-200 dark:bg-emerald-950/40 dark:text-emerald-300",
+        dotClassName: "bg-emerald-500",
+      };
+    case "not_ready":
+      return {
+        label: "Not Ready",
+        className: "bg-rose-50 text-rose-700 border-rose-200 dark:bg-rose-950/40 dark:text-rose-300",
+        dotClassName: "bg-rose-500",
+      };
+    case "pending":
+    default:
+      return {
+        label: "Pending",
+        className: "bg-amber-50 text-amber-800 border-amber-200 dark:bg-amber-950/40 dark:text-amber-300",
+        dotClassName: "bg-amber-500",
+      };
+  }
+}
+
 export function getEventChipAccent(type?: string, status?: string): string {
   if ((status || "").toLowerCase() === "cancelled") {
     return "bg-rose-50/90 text-rose-700 border-rose-200 line-through";

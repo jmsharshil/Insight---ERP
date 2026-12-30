@@ -34,6 +34,7 @@ import type {
   SalesCalendarDateResponse,
   SalesCalendarDayEvent,
   SalesCalendarMonthResponse,
+  SalesPlanInventoryStatusResponse,
 } from "@/types/salesCalendar";
 import {
   getFilterStorageKey,
@@ -45,6 +46,7 @@ import { SalesCalendarEventModal } from "./components/SalesCalendarEventModal";
 import {
   formatCalendarTime,
   getEventChipAccent,
+  getInventoryStatusBadge,
   getMonthGridDays,
   getTodayStr,
   toDateStr,
@@ -319,6 +321,30 @@ export default function SalesCalendarPage() {
 
   const gridCells = useMemo(() => getMonthGridDays(year, month), [year, month]);
   const canViewDetails = monthData?.can_view_details ?? dayData?.can_view_details ?? false;
+  const canViewInventory = monthData?.can_view_inventory ?? dayData?.can_view_inventory ?? false;
+
+  const handleInventoryUpdated = useCallback(
+    (res: SalesPlanInventoryStatusResponse) => {
+      setActiveEventModal((prev) =>
+        prev && (prev.plan_id || prev.id) === res.plan_id
+          ? {
+              ...prev,
+              inventory_status: res.inventory_status,
+              inventory_status_display: res.inventory_status_display,
+              inventory_notes: res.inventory_notes,
+              inventory_updated_by: res.inventory_updated_by,
+              inventory_updated_by_name: res.inventory_updated_by_name,
+              inventory_updated_at: res.inventory_updated_at,
+              inventory_24h_reminder_sent: res.inventory_24h_reminder_sent,
+              inventory_items: res.inventory_items ?? prev.inventory_items,
+            }
+          : prev
+      );
+      fetchSelectedDay();
+      fetchMonth();
+    },
+    [fetchSelectedDay, fetchMonth]
+  );
 
   if (forbiddenError) {
     return (
@@ -352,6 +378,10 @@ export default function SalesCalendarPage() {
                 {canViewDetails ? (
                   <>
                     <Eye className="w-3.5 h-3.5 mr-1.5" /> Full Detail Access
+                  </>
+                ) : canViewInventory ? (
+                  <>
+                    <Lock className="w-3.5 h-3.5 mr-1.5" /> Timing + Inventory Access
                   </>
                 ) : (
                   <>
@@ -579,23 +609,38 @@ export default function SalesCalendarPage() {
                         </div>
 
                         <div className="space-y-1 flex-1 w-full overflow-hidden">
-                          {visibleEvents.map((ev) => (
-                            <div
-                              key={`${ev.id}-${cell.dateStr}`}
-                              className={`px-1.5 py-0.5 rounded border text-[10px] leading-tight truncate ${getEventChipAccent(
-                                ev.type,
-                                ev.status
-                              )}`}
-                              title={`${ev.title || ev.name} (${ev.user_name})`}
-                            >
-                              {ev.start_time && (
-                                <span className="font-semibold mr-1">
-                                  {formatCalendarTime(ev.start_time)}
+                          {visibleEvents.map((ev) => {
+                            const invBadge =
+                              ev.can_view_inventory && ev.has_inventory
+                                ? getInventoryStatusBadge(ev.inventory_status)
+                                : null;
+                            return (
+                              <div
+                                key={`${ev.id}-${cell.dateStr}`}
+                                className={`px-1.5 py-0.5 rounded border text-[10px] leading-tight truncate flex items-center gap-1 ${getEventChipAccent(
+                                  ev.type,
+                                  ev.status
+                                )}`}
+                                title={`${ev.title || ev.name} (${ev.user_name})${
+                                  invBadge ? ` • Inventory: ${ev.inventory_status_display || invBadge.label}` : ""
+                                }`}
+                              >
+                                {invBadge && (
+                                  <span
+                                    className={`w-1.5 h-1.5 rounded-full shrink-0 ${invBadge.dotClassName}`}
+                                  />
+                                )}
+                                <span className="truncate">
+                                  {ev.start_time && (
+                                    <span className="font-semibold mr-1">
+                                      {formatCalendarTime(ev.start_time)}
+                                    </span>
+                                  )}
+                                  {ev.title || ev.name || ev.type}
                                 </span>
-                              )}
-                              <span>{ev.title || ev.name || ev.type}</span>
-                            </div>
-                          ))}
+                              </div>
+                            );
+                          })}
                           {overflowCount > 0 && (
                             <div className="text-[10px] font-medium text-muted-foreground px-1">
                               +{overflowCount} more
@@ -619,6 +664,7 @@ export default function SalesCalendarPage() {
             error={dayError}
             onRetry={fetchSelectedDay}
             onSelectEvent={(ev) => setActiveEventModal(ev)}
+            onInventoryUpdated={handleInventoryUpdated}
           />
         </div>
       </div>
@@ -627,6 +673,7 @@ export default function SalesCalendarPage() {
         event={activeEventModal}
         open={Boolean(activeEventModal)}
         onOpenChange={(open) => !open && setActiveEventModal(null)}
+        onInventoryUpdated={handleInventoryUpdated}
       />
     </div>
   );
