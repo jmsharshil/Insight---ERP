@@ -56,6 +56,7 @@ export const SalesCalendarInventorySection: React.FC<SalesCalendarInventorySecti
   }
 
   const statusMeta = getInventoryStatusBadge(event.inventory_status);
+  const invStatus = (event.inventory_status || "pending").toLowerCase();
   const items = event.inventory_items || [];
   const planId = event.plan_id || event.id;
   const eventStatusLower = (event.status || "").toLowerCase();
@@ -64,7 +65,8 @@ export const SalesCalendarInventorySection: React.FC<SalesCalendarInventorySecti
     event.has_inventory &&
     event.source === "plan" &&
     eventStatusLower !== "cancelled" &&
-    eventStatusLower !== "rejected";
+    eventStatusLower !== "rejected" &&
+    invStatus !== "ready";
 
   const openActionDialog = (status: "ready" | "not_ready") => {
     setTargetStatus(status);
@@ -187,31 +189,25 @@ export const SalesCalendarInventorySection: React.FC<SalesCalendarInventorySecti
             <Button
               type="button"
               size="sm"
-              variant={event.inventory_status === "ready" ? "default" : "outline"}
-              className={`h-7 text-xs gap-1 flex-1 min-w-[110px] ${
-                event.inventory_status === "ready"
-                  ? "bg-emerald-600 hover:bg-emerald-700 text-white"
-                  : "border-emerald-300 text-emerald-700 hover:bg-emerald-50"
-              }`}
+              variant="outline"
+              className="h-7 text-xs gap-1 flex-1 min-w-[110px] border-emerald-300 text-emerald-700 hover:bg-emerald-50"
               onClick={() => openActionDialog("ready")}
             >
               <CheckCircle2 className="w-3.5 h-3.5" />
               Mark Ready
             </Button>
-            <Button
-              type="button"
-              size="sm"
-              variant={event.inventory_status === "not_ready" ? "destructive" : "outline"}
-              className={`h-7 text-xs gap-1 flex-1 min-w-[120px] ${
-                event.inventory_status === "not_ready"
-                  ? ""
-                  : "border-rose-300 text-rose-700 hover:bg-rose-50"
-              }`}
-              onClick={() => openActionDialog("not_ready")}
-            >
-              <XCircle className="w-3.5 h-3.5" />
-              Mark Not Ready
-            </Button>
+            {invStatus !== "not_ready" && (
+              <Button
+                type="button"
+                size="sm"
+                variant="outline"
+                className="h-7 text-xs gap-1 flex-1 min-w-[120px] border-rose-300 text-rose-700 hover:bg-rose-50"
+                onClick={() => openActionDialog("not_ready")}
+              >
+                <XCircle className="w-3.5 h-3.5" />
+                Mark Not Ready
+              </Button>
+            )}
           </div>
         )}
       </div>
