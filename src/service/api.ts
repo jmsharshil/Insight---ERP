@@ -432,6 +432,7 @@ BATCHES: {
     CALENDAR_DAY: "/api/v1/sales/calendar/day/",
     PLANS: "/api/v1/sales/plans/",
     PLAN_DETAIL: (id: string | number) => `/api/v1/sales/plans/${id}/`,
+    PLAN_INVENTORY_STATUS: (id: string | number) => `/api/v1/sales/plans/${id}/inventory-status/`,
     ACTIVITIES: "/api/v1/sales/activities/",
     PHOTOS: "/api/v1/sales/photos/",
     ACTIVITY_DETAIL: (id: string | number) => `/api/v1/sales/activities/${id}/`,

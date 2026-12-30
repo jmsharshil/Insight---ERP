@@ -16,7 +16,9 @@ import { Skeleton } from "@/components/ui/skeleton";
 import type {
   SalesCalendarDateResponse,
   SalesCalendarDayEvent,
+  SalesPlanInventoryStatusResponse,
 } from "@/types/salesCalendar";
+import { SalesCalendarInventorySection } from "./SalesCalendarInventorySection";
 import {
   formatShortDate,
   formatTimeRange,
@@ -31,6 +33,7 @@ interface SalesCalendarDayPanelProps {
   error: string | null;
   onRetry: () => void;
   onSelectEvent: (event: SalesCalendarDayEvent) => void;
+  onInventoryUpdated?: (res: SalesPlanInventoryStatusResponse) => void;
 }
 
 /**
@@ -45,8 +48,10 @@ export const SalesCalendarDayPanel: React.FC<SalesCalendarDayPanelProps> = ({
   error,
   onRetry,
   onSelectEvent,
+  onInventoryUpdated,
 }) => {
   const canViewDetails = dayData?.can_view_details ?? false;
+  const canViewInventory = dayData?.can_view_inventory ?? false;
   const events = dayData?.events || [];
 
   return (
@@ -81,6 +86,10 @@ export const SalesCalendarDayPanel: React.FC<SalesCalendarDayPanelProps> = ({
             {canViewDetails ? (
               <>
                 <Eye className="w-3 h-3 mr-1" /> Full Details
+              </>
+            ) : canViewInventory ? (
+              <>
+                <Lock className="w-3 h-3 mr-1" /> Timing + Inventory
               </>
             ) : (
               <>
@@ -180,6 +189,12 @@ export const SalesCalendarDayPanel: React.FC<SalesCalendarDayPanelProps> = ({
                     </div>
                   )}
                 </div>
+
+                <SalesCalendarInventorySection
+                  event={ev}
+                  compact
+                  onUpdated={onInventoryUpdated}
+                />
 
                 {showFull && (
                   <div className="pt-2 border-t border-border/60 flex flex-wrap items-center justify-between gap-2">

@@ -1,5 +1,5 @@
-import { useCallback, useEffect, useState } from "react";
-import { Building2, CheckCircle2, Loader2, RefreshCw } from "lucide-react";
+import { useCallback, useEffect, useMemo, useState } from "react";
+import { Building2, CheckCircle2, Loader2, RefreshCw, Search, X } from "lucide-react";
 import { Card, CardContent, CardHeader, CardTitle } from "@/components/ui/card";
 import { Button } from "@/components/ui/button";
 import { Badge } from "@/components/ui/badge";
@@ -53,17 +53,19 @@ export default function SchoolPayoutsTab({
   const persistedFilters = loadPersistedFilters(storageKey, {
     schoolFilter: "all",
     statusFilter: "all",
+    searchQuery: "",
   });
 
   const [data, setData] = useState<SchoolPayoutsData | null>(null);
   const [schools, setSchools] = useState<IncentiveSchool[]>([]);
   const [schoolFilter, setSchoolFilter] = useState(persistedFilters.schoolFilter);
   const [statusFilter, setStatusFilter] = useState(persistedFilters.statusFilter);
+  const [searchQuery, setSearchQuery] = useState(persistedFilters.searchQuery || "");
   const [loading, setLoading] = useState(true);
 
   useEffect(() => {
-    savePersistedFilters(storageKey, { schoolFilter, statusFilter });
-  }, [storageKey, schoolFilter, statusFilter]);
+    savePersistedFilters(storageKey, { schoolFilter, statusFilter, searchQuery });
+  }, [storageKey, schoolFilter, statusFilter, searchQuery]);
 
   const [payingEntry, setPayingEntry] = useState<IncentiveEntry | null>(null);
   const [paymentRef, setPaymentRef] = useState("");
@@ -119,15 +121,87 @@ export default function SchoolPayoutsTab({
     }
   };
 
-  const summaryList = data?.schools_summary || [];
-  const entries = data?.entries || [];
+  const schoolsById = useMemo(() => {
+    const map = new Map<string, IncentiveSchool>();
+    schools.forEach((s) => map.set(s.id, s));
+    return map;
+  }, [schools]);
+
+  const normalizedQuery = searchQuery.trim().toLowerCase();
+
+  const matchesSchoolMetadata = useCallback(
+    (schoolId?: string | null) => {
+      if (!schoolId) return false;
+      const sch = schoolsById.get(schoolId);
+      if (!sch) return false;
+      const fields = [
+        sch.name,
+        sch.agent_name,
+        sch.contact_person,
+        sch.seminar_reference_by_name,
+        sch.seminar_taken_by_name,
+        ...(Array.isArray(sch.contact_persons) ? sch.contact_persons.map((cp) => cp.name) : []),
+      ];
+      return fields.some((f) => String(f || "").toLowerCase().includes(normalizedQuery));
+    },
+    [schoolsById, normalizedQuery]
+  );
+
+  const summaryList = useMemo(() => {
+    const raw = data?.schools_summary || [];
+    if (!normalizedQuery) return raw;
+    return raw.filter((row) => {
+      if (String(row.school_name || "").toLowerCase().includes(normalizedQuery)) return true;
+      return matchesSchoolMetadata(row.school_id);
+    });
+  }, [data?.schools_summary, normalizedQuery, matchesSchoolMetadata]);
+
+  const entries = useMemo(() => {
+    const raw = data?.entries || [];
+    if (!normalizedQuery) return raw;
+    return raw.filter((entry) => {
+      const fields = [
+        entry.recipient_display_name,
+        entry.recipient_user_name,
+        entry.school_name,
+        entry.school_name_manual,
+        entry.source_name,
+        entry.student_name,
+        entry.payment_reference,
+      ];
+      if (fields.some((f) => String(f || "").toLowerCase().includes(normalizedQuery))) {
+        return true;
+      }
+      return matchesSchoolMetadata(entry.school);
+    });
+  }, [data?.entries, normalizedQuery, matchesSchoolMetadata]);
 
   return (
     <div className="space-y-6">
       {/* Filters */}
       <Card>
         <CardContent className="p-4 flex flex-wrap items-center justify-between gap-3">
-          <div className="flex flex-wrap items-center gap-2.5">
+          <div className="flex flex-wrap items-center gap-2.5 flex-1">
+            <div className="relative w-full sm:w-72">
+              <Search className="w-4 h-4 text-muted-foreground absolute left-2.5 top-1/2 -translate-y-1/2 pointer-events-none" />
+              <Input
+                value={searchQuery}
+                onChange={(e) => setSearchQuery(e.target.value)}
+                placeholder="Search school, institute, or reference..."
+                className="h-9 pl-8 pr-8 text-xs"
+              />
+              {searchQuery && (
+                <button
+                  type="button"
+                  onClick={() => setSearchQuery("")}
+                  aria-label="Clear search"
+                  className="absolute right-2.5 top-1/2 -translate-y-1/2 text-muted-foreground hover:text-foreground"
+                >
+                  <X className="w-3.5 h-3.5" />
+                </button>
+              )}
+            </div>
+
             <Select value={schoolFilter} onValueChange={setSchoolFilter}>
               <SelectTrigger className="w-56 h-9 text-xs">
                 <SelectValue placeholder="Filter by School" />
