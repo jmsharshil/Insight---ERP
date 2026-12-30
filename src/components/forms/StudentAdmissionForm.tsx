@@ -841,6 +841,7 @@ export default function StudentAdmissionForm() {
   });
 
   const isStep2Completed = Boolean(isSetupCompleted);
+  const [generatingPaymentLink, setGeneratingPaymentLink] = useState(false);
 
   const paymentRetryMode = useMemo(
     () =>
@@ -860,7 +861,7 @@ export default function StudentAdmissionForm() {
     if (fieldKey === "consent") {
       return false;
     }
-    if (fieldKey === "payment_mode" && isPaymentRetryRequired) {
+    if (fieldKey === "payment_mode" && (isPaymentRetryRequired || canChangePaymentMode)) {
       return false;
     }
     if (!isSetupCompleted) {
@@ -1794,6 +1795,22 @@ export default function StudentAdmissionForm() {
     consent: true,
   });
 
+  const isPaymentAlreadyApproved =
+    ["paid", "approved", "verified", "captured", "completed"].includes(
+      String(admissionPaymentStatus || "").toLowerCase()
+    ) ||
+    ["confirmed", "enrolled", "approved"].includes(
+      String(admissionStatus || "").toLowerCase()
+    );
+  const canChangePaymentMode =
+    (formData.payment_type === "token" || formData.payment_type === "full_payment") &&
+    !isPaymentAlreadyApproved;
+  const paymentModeChanged =
+    isStep2Completed &&
+    canChangePaymentMode &&
+    Boolean(formData.payment_mode) &&
+    formData.payment_mode.toLowerCase() !== String(admissionPaymentChoice || "").toLowerCase();
+
   const { cities: indianCities, loading: citiesLoading } = useIndianCities(
     formData.state,
     indianStates
@@ -2594,7 +2611,7 @@ interface ModuleOption {
       setFieldErrors({});
     }
 
-    if (currentStep === 2 && isStep2Completed && !isPaymentRetryRequired) {
+    if (currentStep === 2 && isStep2Completed && !isPaymentRetryRequired && !paymentModeChanged) {
       nextStep();
       return;
     }
@@ -2660,9 +2677,109 @@ interface ModuleOption {
     submitData(currentStep);
   };
 
+  const buildStep2SetupPayload = (modeOverride?: string) => {
+    const fd = new FormData();
+    const effectiveMode = modeOverride ?? formData.payment_mode;
+    STEP_2_FIELDS.forEach((key) => {
+      const value = key === "payment_mode" ? effectiveMode : (formData as any)[key];
+      if (key === "fee_structure") {
+        const id = value || (matchedFee?.id ? String(matchedFee.id) : "");
+        if (id) fd.append(key, String(id));
+        return;
+      }
+      if (key === "combo_offer") {
+        fd.append("combo_offer", String(Boolean(formData.combo_offer)));
+        return;
+      }
+      if (key === "payment_mode") {
+        if (formData.payment_type !== "finance" && value) {
+          fd.append("payment_choice", String(value));
+        }
+        return;
+      }
+      if (value !== undefined && value !== null && value !== "") {
+        fd.append(key, String(value));
+      }
+    });
+    if (!fd.has("fee_structure") && matchedFee?.id) {
+      fd.append("fee_structure", String(matchedFee.id));
+    }
+    return fd;
+  };
+
+  const handleUpdatePaymentModeOrLink = async (modeOverride?: string) => {
+    const currentAdmissionId = savedAdmissionId || admissionId;
+    const targetMode = (modeOverride ?? formData.payment_mode ?? "").trim().toLowerCase();
+    if (!currentAdmissionId) {
+      toast.error("Admission ID missing. Please complete Step 1 first.");
+      return;
+    }
+    if (!targetMode || (isPaymentBounced && targetMode === "cheque")) {
+      toast.error(
+        isPaymentBounced
+          ? "Previous payment bounced. Please select Cash or Online Payment."
+          : "Please select a payment mode first."
+      );
+      return;
+    }
+    try {
+      setGeneratingPaymentLink(true);
+      const setupPayload = buildStep2SetupPayload(targetMode);
+      const setupResponse = await axiosRequest({
+        baseURL: import.meta.env.VITE_APP_BASE_URL,
+        method: "POST",
+        url: API.ADMISSIONS.SETUP(currentAdmissionId),
+        data: setupPayload,
+      });
+      const setupData = setupResponse?.data?.data || setupResponse?.data || setupResponse;
+      setFormData((prev) => ({ ...prev, payment_mode: targetMode }));
+      setAdmissionPaymentChoice(targetMode);
+      if (setupData?.status) setAdmissionStatus(setupData.status);
+      if (setupData?.status_display) setAdmissionStatusDisplay(setupData.status_display);
+      if (setupData?.payment_status) {
+        setAdmissionPaymentStatus(String(setupData.payment_status).toLowerCase());
+      } else if (isPaymentRetryRequired) {
+        setAdmissionPaymentStatus("pending");
+      }
+      const newLink = setupData?.razorpay_payment_link || setupData?.payment_link || null;
+      if (targetMode === "online") {
+        if (newLink) setRazorpayPaymentLink(newLink);
+        toast.success(
+          newLink
+            ? "New online payment link generated successfully!"
+            : "Payment mode updated to Online. Check your Email/WhatsApp for the payment link."
+        );
+      } else {
+        setRazorpayPaymentLink(null);
+        toast.success(`Payment mode updated to ${targetMode === "cash" ? "Cash" : "Cheque"}!`);
+      }
+      if (Array.isArray(setupData?.payment_history)) setPaymentHistory(setupData.payment_history);
+      if (setupData?.total_fees != null) setTotalFeesAmount(setupData.total_fees);
+      if (setupData?.remaining_fees != null) setRemainingFeesAmount(setupData.remaining_fees);
+      if (isPaymentRetryRequired) {
+        setPaymentScreenshot(null);
+        setExistingPaymentScreenshot(null);
+        setTransactionId("");
+        setPaymentNote("");
+        setPaymentProofSuccess(false);
+      }
+      setFieldErrors((prev) => ({ ...prev, payment_mode: undefined }));
+    } catch (err: any) {
+      const msg =
+        err?.response?.data?.message ||
+        err?.response?.data?.error ||
+        err?.response?.data?.detail ||
+        err?.message ||
+        "Failed to update payment mode.";
+      toast.error(msg);
+    } finally {
+      setGeneratingPaymentLink(false);
+    }
+  };
+
   /* ── Submit Steps 1-3 ── */
   const submitData = (stepToSubmit: number) => {
-    if (stepToSubmit === 2 && isStep2Completed && !isPaymentRetryRequired) {
+    if (stepToSubmit === 2 && isStep2Completed && !isPaymentRetryRequired && !paymentModeChanged) {
       nextStep();
       return;
     }
@@ -4844,7 +4961,10 @@ interface ModuleOption {
                         : formData.payment_mode || (isPaymentRetryRequired ? "" : "online")
                     }
                     onValueChange={(val) => handleChange("payment_mode", val)}
-                    disabled={(isFieldLocked("payment_mode") || isStep2Completed) && !isPaymentRetryRequired}
+                    disabled={
+                      isFieldLocked("payment_mode") ||
+                      (isStep2Completed && !canChangePaymentMode && !isPaymentRetryRequired)
+                    }
                   >
                     <SelectTrigger className={errorInputClass(Boolean(fieldErrors.payment_mode), "h-10 sm:h-11 text-sm")}>
                       <SelectValue
@@ -4870,6 +4990,34 @@ interface ModuleOption {
                         ? "Cash payment rejected: choose Cash, Cheque, or Online Payment to proceed."
                         : "Payment bounced: choose Cash or Online Payment to proceed."}
                     </p>
+                  )}
+                  {isStep2Completed && canChangePaymentMode && formData.payment_mode === "online" && (
+                    <div className="pt-1 flex flex-wrap items-center gap-2">
+                      <Button
+                        type="button"
+                        size="sm"
+                        variant="outline"
+                        disabled={generatingPaymentLink}
+                        onClick={() => handleUpdatePaymentModeOrLink("online")}
+                        className="h-8 text-xs font-semibold gap-1.5"
+                      >
+                        {generatingPaymentLink ? (
+                          <><Loader2 className="w-3.5 h-3.5 animate-spin" /> Generating...</>
+                        ) : (
+                          <><Link2 className="w-3.5 h-3.5" /> Generate New Payment Link</>
+                        )}
+                      </Button>
+                      {razorpayPaymentLink && (
+                        <a
+                          href={razorpayPaymentLink}
+                          target="_blank"
+                          rel="noopener noreferrer"
+                          className="inline-flex items-center gap-1 text-xs font-semibold text-amber-700 hover:underline"
+                        >
+                          Open Link <ExternalLink className="w-3 h-3" />
+                        </a>
+                      )}
+                    </div>
                   )}
                 </div>
               )}
@@ -5418,7 +5566,7 @@ interface ModuleOption {
                 <Button type="button" variant="outline" onClick={prevStep} className="h-12 px-8 font-semibold">
                   Back
                 </Button>
-                {isStep2Completed && !isPaymentRetryRequired ? (
+                {isStep2Completed && !isPaymentRetryRequired && !paymentModeChanged ? (
                   <Button
                     type="button"
                     onClick={nextStep}
@@ -5433,6 +5581,10 @@ interface ModuleOption {
                       <><Loader2 className="w-5 h-5 mr-2 animate-spin" /> Saving...</>
                     ) : isPaymentRetryRequired ? (
                       "Proceed to New Payment"
+                    ) : paymentModeChanged ? (
+                      formData.payment_mode === "online"
+                        ? "Generate Link & Proceed"
+                        : "Update Mode & Proceed"
                     ) : (
                       formData.payment_type === "finance" ? "Next: SchoFee Loan" : "Next: Payment Proof"
                     )}
@@ -5861,6 +6013,109 @@ interface ModuleOption {
                   Prefer direct UPI or bank transfer? You can upload your payment receipt and enter the transaction reference ID below to complete your admission confirmation.
                 </p>
               </div>
+
+              {/* ── Section: Payment Mode & Generate New Online Link ── */}
+              {canChangePaymentMode && (
+                <SectionCard icon={Link2} title="Payment Mode & Online Payment Link">
+                  <div className="space-y-4">
+                    <div className="grid grid-cols-1 sm:grid-cols-2 gap-4 items-end">
+                      <div className="space-y-1.5">
+                        <Label className="text-xs sm:text-sm font-medium" style={{ color: T.text }}>
+                          Payment Mode
+                        </Label>
+                        <Select
+                          value={
+                            isPaymentBounced && formData.payment_mode === "cheque"
+                              ? ""
+                              : formData.payment_mode || "online"
+                          }
+                          onValueChange={(val) => handleChange("payment_mode", val)}
+                          disabled={generatingPaymentLink}
+                        >
+                          <SelectTrigger className="h-10 sm:h-11 text-sm bg-background">
+                            <SelectValue placeholder="Select Payment Mode" />
+                          </SelectTrigger>
+                          <SelectContent>
+                            <SelectItem value="cash">Cash</SelectItem>
+                            {!isPaymentBounced && <SelectItem value="cheque">Cheque</SelectItem>}
+                            <SelectItem value="online">Online Payment</SelectItem>
+                          </SelectContent>
+                        </Select>
+                      </div>
+
+                      <div className="flex flex-wrap gap-2">
+                        {formData.payment_mode === "online" ? (
+                          <Button
+                            type="button"
+                            disabled={generatingPaymentLink}
+                            onClick={() => handleUpdatePaymentModeOrLink("online")}
+                            className="h-10 sm:h-11 font-semibold text-black gap-1.5"
+                            style={{ background: T.primary }}
+                          >
+                            {generatingPaymentLink ? (
+                              <><Loader2 className="w-4 h-4 animate-spin" /> Generating Link...</>
+                            ) : (
+                              <><Link2 className="w-4 h-4" /> Generate New Payment Link</>
+                            )}
+                          </Button>
+                        ) : (
+                          paymentModeChanged && (
+                            <Button
+                              type="button"
+                              disabled={generatingPaymentLink}
+                              onClick={() => handleUpdatePaymentModeOrLink(formData.payment_mode)}
+                              className="h-10 sm:h-11 font-semibold text-black gap-1.5"
+                              style={{ background: T.primary }}
+                            >
+                              {generatingPaymentLink ? (
+                                <><Loader2 className="w-4 h-4 animate-spin" /> Updating...</>
+                              ) : (
+                                "Update Payment Mode"
+                              )}
+                            </Button>
+                          )
+                        )}
+                      </div>
+                    </div>
+
+                    {formData.payment_mode === "online" && razorpayPaymentLink && (
+                      <div className="p-3.5 sm:p-4 rounded-xl bg-amber-50/80 dark:bg-amber-950/30 border border-amber-300 flex flex-col sm:flex-row sm:items-center justify-between gap-3">
+                        <div className="min-w-0">
+                          <span className="text-xs font-bold uppercase tracking-wider text-amber-900 dark:text-amber-200 flex items-center gap-1.5">
+                            <CreditCard className="w-4 h-4 text-amber-600" />
+                            Active Razorpay Payment Link
+                          </span>
+                          <p className="text-xs text-amber-800/90 dark:text-amber-300/80 truncate mt-0.5 font-mono">
+                            {razorpayPaymentLink}
+                          </p>
+                        </div>
+                        <div className="flex items-center gap-2 shrink-0">
+                          <Button
+                            type="button"
+                            variant="outline"
+                            size="sm"
+                            className="h-9 text-xs gap-1.5 bg-background"
+                            onClick={() => {
+                              navigator.clipboard?.writeText(razorpayPaymentLink);
+                              toast.success("Payment link copied!");
+                            }}
+                          >
+                            <Copy className="w-3.5 h-3.5" /> Copy
+                          </Button>
+                          <a
+                            href={razorpayPaymentLink}
+                            target="_blank"
+                            rel="noopener noreferrer"
+                            className="inline-flex items-center gap-1.5 px-4 h-9 rounded-lg font-bold text-xs text-black bg-amber-400 hover:bg-amber-500 transition-colors"
+                          >
+                            Pay Now <ArrowUpRight className="w-3.5 h-3.5" />
+                          </a>
+                        </div>
+                      </div>
+                    )}
+                  </div>
+                </SectionCard>
+              )}
 
               {/* ── Section: Payment History & Transactions ── */}
               <PaymentHistoryCard

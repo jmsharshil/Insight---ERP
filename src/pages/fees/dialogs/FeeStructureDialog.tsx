@@ -95,6 +95,7 @@ export function FeeStructureDialog({
   const [icsiRegistrationFeesDirect, setIcsiRegistrationFeesDirect] = useState("");
   const [attempt, setAttempt] = useState("june");
   const [year, setYear] = useState(() => getAvailableYears("other", "june")[0]);
+  const [courseTenure, setCourseTenure] = useState("");
   const [description, setDescription] = useState("");
   const [isActive, setIsActive] = useState(true);
   const [isCombo, setIsCombo] = useState(false);
@@ -370,6 +371,13 @@ export function FeeStructureDialog({
       );
       setAttempt(structure.attempt || "june");
       setYear(structure.year ? String(structure.year) : getAvailableYears("other", "june")[0]);
+      setCourseTenure(
+        structure.course_tenure !== undefined &&
+          structure.course_tenure !== null &&
+          String(structure.course_tenure).trim() !== ""
+          ? String(structure.course_tenure)
+          : ""
+      );
       setDescription(structure.description || "");
       setIsActive(structure.is_active !== false);
       setIsCombo(Boolean(structure.is_combo));
@@ -398,6 +406,7 @@ export function FeeStructureDialog({
       setIcsiRegistrationFeesDirect("");
       setAttempt("june");
       setYear(getAvailableYears("other", "june")[0]);
+      setCourseTenure("");
       setDescription("");
       setIsActive(true);
       setIsCombo(false);
@@ -587,6 +596,11 @@ export function FeeStructureDialog({
       group_module: null,
       attempt,
       year,
+      course_tenure: courseTenure.trim()
+        ? /^\d+$/.test(courseTenure.trim())
+          ? Number(courseTenure.trim())
+          : courseTenure.trim()
+        : null,
       description: description.trim(),
       is_active: isActive,
       is_combo: isCombo,
@@ -729,6 +743,23 @@ export function FeeStructureDialog({
               </Select>
               <FieldError message={getFieldError("year")} />
             </div>
+          </div>
+
+          <div>
+            <Label htmlFor="fs-course-tenure">Course Tenure</Label>
+            <Input
+              id="fs-course-tenure"
+              type="text"
+              maxLength={50}
+              value={courseTenure}
+              onChange={(e) => {
+                setCourseTenure(e.target.value);
+                clearFieldError("course_tenure");
+              }}
+              placeholder="e.g. 6 or 6 Months"
+              className={errorInputClass(Boolean(getFieldError("course_tenure")), "mt-1")}
+            />
+            <FieldError message={getFieldError("course_tenure")} />
           </div>
           {isCseet && (
             <div className="flex items-center justify-between p-3 rounded-xl border border-purple-200 bg-purple-50/50 dark:bg-purple-950/20 dark:border-purple-800">

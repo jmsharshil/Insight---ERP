@@ -161,6 +161,18 @@ export function ViewFeeStructureDialog({
               </span>
             </div>
           )}
+          {structure.course_tenure !== undefined &&
+            structure.course_tenure !== null &&
+            String(structure.course_tenure).trim() !== "" && (
+              <div className="flex justify-between items-center pb-1.5 border-b border-border/50">
+                <span className="text-muted-foreground font-medium">Course Tenure</span>
+                <span className="font-semibold">
+                  {/^\d+$/.test(String(structure.course_tenure).trim())
+                    ? `${String(structure.course_tenure).trim()} Months`
+                    : String(structure.course_tenure)}
+                </span>
+              </div>
+            )}
           {(() => {
             const ln = structure.level_name?.toLowerCase() || "";
             const isCseet = ln === "cseet";
