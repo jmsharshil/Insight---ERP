@@ -93,6 +93,8 @@ import {
   getQualificationLabel,
 } from "@/utils/courseQualification";
 import { FieldError, errorInputClass } from "@/components/common/FieldError";
+import { AdmissionFeeBreakdownSheet } from "@/components/forms/AdmissionFeeBreakdownSheet";
+import type { AdmissionFeeBreakdown, LeadScholarship } from "@/types/crm";
 import { LocationSelectField } from "@/components/forms/LocationSelectField";
 import IncentiveAttributionFields, {
   type IncentiveAttributionMeta,
@@ -811,6 +813,8 @@ export default function StudentAdmissionForm() {
   const [totalFeesAmount, setTotalFeesAmount] = useState<string | number | null>(null);
   const [remainingFeesAmount, setRemainingFeesAmount] = useState<string | number | null>(null);
   const [tokenTermsNote, setTokenTermsNote] = useState<string | null>(null);
+  const [admissionScholarship, setAdmissionScholarship] = useState<LeadScholarship | null>(null);
+  const [admissionFeeBreakdown, setAdmissionFeeBreakdown] = useState<AdmissionFeeBreakdown | null>(null);
 
   // SchoFee Finance integration state
   const [financeCourses, setFinanceCourses] = useState<SchoFeeCourse[]>([]);
@@ -1288,6 +1292,8 @@ export default function StudentAdmissionForm() {
     }
     if (data.total_fees != null) setTotalFeesAmount(data.total_fees);
     if (data.remaining_fees != null) setRemainingFeesAmount(data.remaining_fees);
+    if (data.scholarship !== undefined) setAdmissionScholarship(data.scholarship || null);
+    if (data.fee_breakdown !== undefined) setAdmissionFeeBreakdown(data.fee_breakdown || null);
     if (data.status) setAdmissionStatus(data.status);
     if (data.status_display) setAdmissionStatusDisplay(data.status_display);
     const fetchedPaymentChoice =
@@ -2403,9 +2409,9 @@ interface ModuleOption {
     return modOpts.length > 0 ? modOpts.length : 2;
   }, [availableModuleOptions]);
 
-  // Fetch month-wise SchoFee fee structure plans whenever finance is selected
+  // Fetch month-wise SchoFee fee structure plans for the matched fee structure
   useEffect(() => {
-    if (formData.payment_type !== "finance" || !matchedFee?.id) {
+    if (!matchedFee?.id) {
       setFetchedFeePlans([]);
       return;
     }
@@ -2415,6 +2421,9 @@ interface ModuleOption {
       [];
     if (embedded.length > 0) {
       setFetchedFeePlans(embedded);
+    }
+    if (!Array.isArray(matchedFee.installment_months) || matchedFee.installment_months.length === 0) {
+      return;
     }
     let cancelled = false;
     financeService
@@ -2432,7 +2441,7 @@ interface ModuleOption {
     return () => {
       cancelled = true;
     };
-  }, [formData.payment_type, matchedFee?.id, matchedFee?.month_plans, matchedFee?.schofee_month_plans]);
+  }, [matchedFee?.id, matchedFee?.month_plans, matchedFee?.schofee_month_plans, matchedFee?.installment_months]);
 
   // Resolve SchoFee month-wise plans from API, admission response, or formula fallback
   const effectiveFinanceMonthPlans = useMemo<SchoFeeMonthPlan[]>(() => {
@@ -2756,6 +2765,8 @@ interface ModuleOption {
       if (Array.isArray(setupData?.payment_history)) setPaymentHistory(setupData.payment_history);
       if (setupData?.total_fees != null) setTotalFeesAmount(setupData.total_fees);
       if (setupData?.remaining_fees != null) setRemainingFeesAmount(setupData.remaining_fees);
+      if (setupData?.scholarship !== undefined) setAdmissionScholarship(setupData.scholarship || null);
+      if (setupData?.fee_breakdown !== undefined) setAdmissionFeeBreakdown(setupData.fee_breakdown || null);
       if (isPaymentRetryRequired) {
         setPaymentScreenshot(null);
         setExistingPaymentScreenshot(null);
@@ -2964,6 +2975,8 @@ interface ModuleOption {
             if (Array.isArray(setupData?.payment_history)) setPaymentHistory(setupData.payment_history);
             if (setupData?.total_fees != null) setTotalFeesAmount(setupData.total_fees);
             if (setupData?.remaining_fees != null) setRemainingFeesAmount(setupData.remaining_fees);
+            if (setupData?.scholarship !== undefined) setAdmissionScholarship(setupData.scholarship || null);
+            if (setupData?.fee_breakdown !== undefined) setAdmissionFeeBreakdown(setupData.fee_breakdown || null);
             const setupTerms =
               setupData?.token_payment_terms_note ||
               setupData?.terms_note ||
@@ -5140,409 +5153,47 @@ interface ModuleOption {
                     )}
                   </div>
 
-                  {/* ── SchoFee Finance Fee Structure Breakdown ── */}
-                  {formData.payment_type === "finance" ? (() => {
+                  {/* ── Official Fee Breakdown Tables (With & Without Combo) ── */}
+                  {(() => {
                     const instituteFee = getInstituteFee(matchedFee, formData.course, formData.group_module);
                     const regFee = getIcsiRegFees(matchedFee, formData.qualification, formData.course, feeCandidates);
-                    const examFee =
+                    const examFeeTotal =
                       getIcsiExamFees(matchedFee, feeCandidates) *
                       (formData.course !== "cseet" && (formData.group_module === "both" || formData.group_module === "all")
                         ? detectedModuleCount
                         : 1);
-                    const icsiTotal = regFee + examFee;
-                    const fallbackTotal = instituteFee + icsiTotal;
+                    const isComboSelected = Boolean(
+                      formData.combo_offer ||
+                        matchedFee.is_combo ||
+                        (matchedFee.name && /combo/i.test(matchedFee.name))
+                    );
 
                     return (
-                      <div className="space-y-4">
-                        <div className="rounded-xl border border-indigo-200/80 dark:border-indigo-900 overflow-hidden bg-indigo-50/30 dark:bg-indigo-950/15">
-                          <div className="px-4 py-2.5 bg-indigo-100/60 dark:bg-indigo-900/30 border-b border-indigo-200/60 flex items-center justify-between gap-2">
-                            <div className="flex items-center gap-2">
-                              <div className="w-2 h-2 rounded-full bg-indigo-600" />
-                              <span className="text-xs font-semibold uppercase tracking-wider text-indigo-900 dark:text-indigo-200">
-                                SchoFee Education Loan Fee Structure
-                              </span>
-                            </div>
-                            {formData.category === "sc_st" && (
-                              <span className="text-[11px] font-semibold px-2 py-0.5 rounded-full bg-emerald-500/15 text-emerald-700 dark:text-emerald-300">
-                                SC/ST 50% ICSI Concession
-                              </span>
-                            )}
-                          </div>
-                          <div className="p-4 space-y-2.5 text-sm">
-                            {/* <div className="flex justify-between items-center">
-                              <span className="text-muted-foreground">Insight Institute Fee</span>
-                              <span className="font-medium text-foreground">
-                                {formatCurrency(Number(selectedPlan?.institute_base_amount ?? instituteFee))}
-                              </span>
-                            </div>
-                            <div className="flex justify-between items-center">
-                              <span className="text-muted-foreground">ICSI Fees (Registration + Exam)</span>
-                              <span className="font-medium text-foreground">
-                                {formatCurrency(Number(selectedPlan?.icsi_fees_amount ?? icsiTotal))}
-                              </span>
-                            </div>
-                            <div className="flex justify-between items-center pt-2 border-t border-indigo-200/50">
-                              <span className="font-semibold text-foreground">SchoFee Base Amount</span>
-                              <span className="font-semibold text-foreground">
-                                {formatCurrency(Number(selectedPlan?.schofee_base_amount ?? fallbackTotal))}
-                              </span>
-                            </div>
-                            <div className="flex justify-between items-center text-xs text-muted-foreground">
-                              <span>
-                                Installment Charge ({Number(matchedFee.installment_charge_percent ?? 1).toFixed(2)}% / installment)
-                              </span>
-                              <span>Included in EMI plan</span>
-                            </div>
-                            {selectedPlan?.schofee_processing_fee_amount != null && (
-                              <div className="flex justify-between items-center text-xs text-muted-foreground">
-                                <span>
-                                  Processing Fee ({Number(selectedPlan.schofee_processing_fee_percent ?? matchedFee.schofee_processing_fee_percent ?? 1).toFixed(2)}%)
-                                </span>
-                                <span className="font-medium text-foreground">
-                                  {formatCurrency(Number(selectedPlan.schofee_processing_fee_amount))}
-                                </span>
-                              </div>
-                            )} */}
-
-                            {effectiveFinanceMonthPlans.length > 0 && (
-                              <div className="space-y-2">
-                                <span className="text-xs font-semibold text-foreground block">
-                                  Available Month-Wise SchoFee Plans
-                                </span>
-                                <div className="grid grid-cols-1 sm:grid-cols-2 gap-2">
-                                  {effectiveFinanceMonthPlans.map((plan) => (
-                                    <div
-                                      key={`${plan.months}-${plan.name || plan.id}`}
-                                      className="text-left rounded-xl border border-border bg-card p-3"
-                                    >
-                                      <div className="flex items-center justify-between gap-2">
-                                        <span className="text-xs font-bold text-foreground">
-                                          {plan.months} Months
-                                        </span>
-                                        {(plan.schofee_course_id || plan.is_synced) && (
-                                          <span className="text-[10px] font-semibold px-1.5 py-0.5 rounded bg-emerald-500/15 text-emerald-700">
-                                            Synced
-                                          </span>
-                                        )}
-                                      </div>
-                                      {plan.name && (
-                                        <span className="text-[10px] text-muted-foreground block truncate mt-0.5">
-                                          {plan.name}
-                                        </span>
-                                      )}
-                                      <div className="flex items-baseline justify-between gap-2 mt-2">
-                                        <span className="text-[11px] text-muted-foreground">
-                                          Total: <strong className="text-foreground">{formatCurrency(Number(plan.schofee_total_amount || 0))}</strong>
-                                        </span>
-                                        <span className="text-xs font-extrabold text-indigo-700 dark:text-indigo-300">
-                                          {formatCurrency(Number(plan.schofee_per_installment_amount || 0))}/mo
-                                        </span>
-                                      </div>
-                                    </div>
-                                  ))}
-                                </div>
-                              </div>
-                            )}
-
-                            <div className="flex items-start gap-2 rounded-lg bg-indigo-50/70 dark:bg-indigo-950/30 border border-indigo-200/60 px-3 py-2 text-xs text-indigo-900 dark:text-indigo-200">
-                              <Info className="w-3.5 h-3.5 text-indigo-600 shrink-0 mt-0.5" />
-                              <span>
-                                You will select your preferred installment month option in Step 2 (Loan Application) of the SchoFee form.
-                              </span>
-                            </div>
-                          </div>
-                        </div>
-                      </div>
+                      <AdmissionFeeBreakdownSheet
+                        matchedFee={matchedFee}
+                        feeStructuresList={feeStructuresList}
+                        feeCandidates={feeCandidates}
+                        course={formData.course}
+                        groupModule={formData.group_module}
+                        qualification={formData.qualification}
+                        category={formData.category}
+                        paymentType={formData.payment_type}
+                        paymentMode={formData.payment_mode}
+                        icsiFeesPayment={formData.icsi_fees_payment}
+                        isCombo={isComboSelected}
+                        detectedModuleCount={detectedModuleCount}
+                        instituteFee={instituteFee}
+                        regFee={regFee}
+                        examFeeTotal={examFeeTotal}
+                        monthPlans={effectiveFinanceMonthPlans}
+                        tokenTermsNote={tokenTermsNote}
+                        scholarship={admissionScholarship}
+                        feeBreakdown={admissionFeeBreakdown}
+                        getInstituteFee={getInstituteFee}
+                        applyConcession={applyIcsiCategoryConcession}
+                      />
                     );
-                  })() : (
-                  <>
-                  {/* ── Pay to Institute Section ── */}
-                  <div className="rounded-xl border border-border/50 overflow-hidden">
-                    <div className="px-4 py-2.5 bg-muted/20 border-b border-border/40">
-                      <div className="flex items-center gap-2">
-                        <div className="w-2 h-2 rounded-full" style={{ backgroundColor: T.primaryDark }} />
-                        <span className="text-xs font-semibold uppercase tracking-wider text-foreground/80">
-                          Pay to Insight Institute
-                        </span>
-                      </div>
-                    </div>
-                    <div className="p-4 space-y-2.5">
-                      {/* CSEET: Institute Fee */}
-                      {formData.course === "cseet" && (
-                        <div className="flex justify-between items-center text-sm">
-                          <span className="text-muted-foreground">Insight Institute Fee</span>
-                          <span className="font-medium text-foreground">
-                            {formatCurrency(getInstituteFee(matchedFee, formData.course, formData.group_module))}
-                          </span>
-                        </div>
-                      )}
-
-                      {/* CS Exec / Prof: Module-based Institute Fees */}
-                      {formData.course !== "cseet" && (
-                        <div className="flex justify-between items-center text-sm">
-                          <span className="text-muted-foreground">
-                            Insight Institute Fee (
-                            {availableModuleOptions.find((o: ModuleOption) => o.value === formData.group_module)?.label ||
-                              (formData.group_module === "both"
-                                ? (detectedModuleCount === 2 ? "Both Modules" : "All Modules")
-                                : formData.group_module.replace(/_/g, " ").replace(/\b\w/g, (l) => l.toUpperCase()))}
-                            )
-                          </span>
-                          <span className="font-medium text-foreground">
-                            {formatCurrency(getInstituteFee(matchedFee, formData.course, formData.group_module))}
-                          </span>
-                        </div>
-                      )}
-
-                      {/* ICSI fees included when paying through institute */}
-                      {formData.icsi_fees_payment === "pay_through_institute" && (
-                        <>
-                          {formData.category === "sc_st" && (
-                            <div className="flex items-center justify-between text-xs text-emerald-700 dark:text-emerald-300 bg-emerald-500/10 border border-emerald-500/20 rounded-md px-2.5 py-1.5">
-                              <span className="font-medium">SC / ST ICSI Fee Concession</span>
-                              <span className="font-semibold">50% Off Applied</span>
-                            </div>
-                          )}
-                          {formData.course === "cseet" && (
-                            <>
-                              <div className="flex justify-between items-center text-sm">
-                                <span className="text-muted-foreground">ICSI Registration Fees</span>
-                                <span className="font-medium text-foreground">
-                                  {formatCurrency(getIcsiRegFees(matchedFee, formData.qualification, formData.course, feeCandidates))}
-                                </span>
-                              </div>
-                              <div className="flex justify-between items-center text-sm">
-                                <span className="text-muted-foreground">ICSI Exam Fees</span>
-                                <span className="font-medium text-foreground">
-                                  {formatCurrency(getIcsiExamFees(matchedFee, feeCandidates))}
-                                </span>
-                              </div>
-                            </>
-                          )}
-                          {formData.course === "cs_executive" && (
-                            <>
-                              {formData.qualification === "cseet_pass" && (
-                                <div className="flex justify-between items-center text-sm">
-                                  <span className="text-muted-foreground">ICSI Reg. Fees (Via CSEET)</span>
-                                  <span className="font-medium text-foreground">
-                                    {formatCurrency(getIcsiRegFees(matchedFee, formData.qualification, formData.course, feeCandidates))}
-                                  </span>
-                                </div>
-                              )}
-                              {["graduate", "post_graduate"].includes(formData.qualification) && (
-                                <div className="flex justify-between items-center text-sm">
-                                  <span className="text-muted-foreground">ICSI Reg. Fees (Direct Entry)</span>
-                                  <span className="font-medium text-foreground">
-                                    {formatCurrency(getIcsiRegFees(matchedFee, formData.qualification, formData.course, feeCandidates))}
-                                  </span>
-                                </div>
-                              )}
-                            </>
-                          )}
-                          {formData.course === "cs_professional" && (
-                            <div className="flex justify-between items-center text-sm">
-                              <span className="text-muted-foreground">ICSI Registration Fees</span>
-                              <span className="font-medium text-foreground">
-                                {formatCurrency(getIcsiRegFees(matchedFee, formData.qualification, formData.course, feeCandidates))}
-                              </span>
-                            </div>
-                          )}
-                          {formData.course !== "cseet" && (
-                            <div className="flex justify-between items-center text-sm">
-                              <span className="text-muted-foreground">ICSI Exam Fees (Per Module)</span>
-                              <span className="font-medium text-foreground">
-                                {formatCurrency(getIcsiExamFees(matchedFee, feeCandidates) * (formData.course !== "cseet" && (formData.group_module === "both" || formData.group_module === "all") ? detectedModuleCount : 1))}
-                              </span>
-                            </div>
-                          )}
-                        </>
-                      )}
-
-                      {/* ── Total Payable / Payment Breakdown ── */}
-                      {(() => {
-                        const instituteFee = getInstituteFee(matchedFee, formData.course, formData.group_module);
-                        let totalPayable = instituteFee;
-                        if (formData.icsi_fees_payment === "pay_through_institute") {
-                          const regFee = getIcsiRegFees(matchedFee, formData.qualification, formData.course, feeCandidates);
-                          const examFee = getIcsiExamFees(matchedFee, feeCandidates) * (formData.course !== "cseet" && (formData.group_module === "both" || formData.group_module === "all") ? detectedModuleCount : 1);
-                          totalPayable += regFee + examFee;
-                        }
-                        const tokenAmt = Number(matchedFee?.token_amount || 0);
-                        const remainingFees = Math.max(0, instituteFee - tokenAmt);
-
-                        if (formData.payment_type === "token") {
-                          return (
-                            <div className="pt-3 mt-1 border-t border-border/50 space-y-3">
-                              <div className="flex justify-between items-center text-sm">
-                                <span className="text-muted-foreground">Insight Institute Course Fee</span>
-                                <span className="font-medium text-foreground">{formatCurrency(instituteFee)}</span>
-                              </div>
-                              <div className="flex justify-between items-center text-sm bg-amber-500/10 dark:bg-amber-500/20 px-3 py-2 rounded-lg border border-amber-300/60">
-                                <div>
-                                  <span className="font-semibold text-amber-900 dark:text-amber-200 block">Token Amount (Payable Now)</span>
-                                  <span className="text-[11px] text-amber-800/80 dark:text-amber-300/80">
-                                    {formData.payment_mode === "cash"
-                                      ? "Cash payment at branch office"
-                                      : formData.payment_mode === "cheque"
-                                        ? "Cheque payment at branch office"
-                                        : formData.payment_mode === "online"
-                                          ? "Via Razorpay link sent to Email & WhatsApp"
-                                          : "Select Cash or Online Payment"}
-                                  </span>
-                                </div>
-                                <span className="text-base font-bold text-amber-700 dark:text-amber-300">
-                                  {formatCurrency(tokenAmt)}
-                                </span>
-                              </div>
-                              <div className="flex justify-between items-center text-sm">
-                                <div>
-                                  <span className="font-semibold text-foreground block">Remaining Fees</span>
-                                  <span className="text-[11px] text-muted-foreground">Insight Institute Fee − Token Amount</span>
-                                </div>
-                                <span className="text-base font-bold text-foreground">
-                                  {formatCurrency(remainingFees)}
-                                </span>
-                              </div>
-                              <div className="rounded-xl border border-amber-400 bg-amber-50 dark:bg-amber-950/40 p-3.5 space-y-1">
-                                <div className="flex items-center gap-2 font-semibold text-amber-900 dark:text-amber-200 text-xs sm:text-sm">
-                                  <AlertCircle className="w-4 h-4 text-amber-600 shrink-0" />
-                                  <span>15-Day Policy Notice</span>
-                                </div>
-                                <p className="text-xs text-amber-800 dark:text-amber-300 leading-relaxed">
-                                  {tokenTermsNote || (
-                                    <>
-                                      In 15 days you have to pay remaining fees (<strong>{formatCurrency(remainingFees)}</strong>) as per the insight institute fee policy.
-                                    </>
-                                  )}
-                                </p>
-                              </div>
-                            </div>
-                          );
-                        }
-
-                        // if (formData.payment_type === "finance") {
-                        //   return (
-                        //     <div className="pt-3 mt-1 border-t border-border/50">
-                        //       <FinanceLoanConfigCard
-                        //         totalCourseFees={totalPayable}
-                        //         selectedTenure={financeTenure}
-                        //         onTenureChange={setFinanceTenure}
-                        //         advanceEmiCount={financeAdvanceEmis}
-                        //         onAdvanceEmiCountChange={setFinanceAdvanceEmis}
-                        //         downPayment={financeDownPayment}
-                        //         onDownPaymentChange={setFinanceDownPayment}
-                        //         maxTenureMonths={matchedFinanceCourse?.max_emi_months || 24}
-                        //         disabled={isSubmitted || isFieldLocked("payment_type")}
-                        //       />
-                        //     </div>
-                        //   );
-                        // }
-
-                        return (
-                          <div className="pt-3 mt-1 border-t border-border/50 space-y-2">
-                            <div className="flex justify-between items-center">
-                              <div>
-                                <span className="text-sm font-semibold text-foreground block">Total Payable to Insight Institute</span>
-                                <span className="text-[11px] text-muted-foreground">
-                                  {formData.payment_mode === "cash"
-                                    ? "Cash payment at branch office"
-                                    : formData.payment_mode === "cheque"
-                                      ? "Cheque payment at branch office"
-                                      : formData.payment_mode === "online"
-                                        ? "Full payment Razorpay link will be emailed & WhatsApp"
-                                        : "Select Cash or Online Payment"}
-                                </span>
-                              </div>
-                              <span className="text-base font-bold" style={{ color: T.primaryDark }}>
-                                {formatCurrency(totalPayable)}
-                              </span>
-                            </div>
-                          </div>
-                        );
-                      })()}
-                    </div>
-                  </div>
-
-                  {/* ── Pay by Yourself (ICSI) Section ── */}
-                  {formData.icsi_fees_payment === "pay_yourself" && (
-                    <div className="rounded-xl border border-amber-500/30 overflow-hidden bg-amber-50/30 dark:bg-amber-950/10 mt-4">
-                      <div className="px-4 py-2.5 bg-amber-100/50 dark:bg-amber-900/20 border-b border-amber-500/20 flex items-center justify-between gap-2">
-                        <div className="flex items-center gap-2">
-                          <AlertCircle className="w-3.5 h-3.5 text-amber-600 dark:text-amber-400" />
-                          <span className="text-xs font-semibold uppercase tracking-wider text-amber-700 dark:text-amber-400">
-                            Pay by Yourself (Directly to ICSI)
-                          </span>
-                        </div>
-                        {formData.category === "sc_st" && (
-                          <span className="text-[11px] font-semibold px-2 py-0.5 rounded-full bg-emerald-500/15 text-emerald-700 dark:text-emerald-300">
-                            SC/ST 50% Concession
-                          </span>
-                        )}
-                      </div>
-                      <div className="p-4 space-y-2.5">
-                        {formData.course === "cseet" && (
-                          <>
-                            <div className="flex justify-between items-center text-sm">
-                              <span className="text-amber-800/70 dark:text-amber-300/70">ICSI Registration Fees</span>
-                              <span className="font-medium text-amber-800 dark:text-amber-300">
-                                {formatCurrency(getIcsiRegFees(matchedFee, formData.qualification, formData.course, feeCandidates))}
-                              </span>
-                            </div>
-                            <div className="flex justify-between items-center text-sm">
-                              <span className="text-amber-800/70 dark:text-amber-300/70">ICSI Exam Fees</span>
-                              <span className="font-medium text-amber-800 dark:text-amber-300">
-                                {formatCurrency(getIcsiExamFees(matchedFee, feeCandidates))}
-                              </span>
-                            </div>
-                          </>
-                        )}
-                        {formData.course === "cs_executive" && (
-                          <>
-                            {formData.qualification === "cseet_pass" && (
-                              <div className="flex justify-between items-center text-sm">
-                                <span className="text-amber-800/70 dark:text-amber-300/70">ICSI Reg. Fees (Via CSEET)</span>
-                                <span className="font-medium text-amber-800 dark:text-amber-300">
-                                  {formatCurrency(getIcsiRegFees(matchedFee, formData.qualification, formData.course, feeCandidates))}
-                                </span>
-                              </div>
-                            )}
-                            {["graduate", "post_graduate"].includes(formData.qualification) && (
-                              <div className="flex justify-between items-center text-sm">
-                                <span className="text-amber-800/70 dark:text-amber-300/70">ICSI Reg. Fees (Direct Entry)</span>
-                                <span className="font-medium text-amber-800 dark:text-amber-300">
-                                  {formatCurrency(getIcsiRegFees(matchedFee, formData.qualification, formData.course, feeCandidates))}
-                                </span>
-                              </div>
-                            )}
-                          </>
-                        )}
-                        {formData.course === "cs_professional" && (
-                          <div className="flex justify-between items-center text-sm">
-                            <span className="text-amber-800/70 dark:text-amber-300/70">ICSI Registration Fees</span>
-                            <span className="font-medium text-amber-800 dark:text-amber-300">
-                              {formatCurrency(getIcsiRegFees(matchedFee, formData.qualification, formData.course, feeCandidates))}
-                            </span>
-                          </div>
-                        )}
-                        {formData.course !== "cseet" && (
-                          <div className="flex justify-between items-center text-sm">
-                            <span className="text-amber-800/70 dark:text-amber-300/70">ICSI Exam Fees (Per Module)</span>
-                            <span className="font-medium text-amber-800 dark:text-amber-300">
-                              {formatCurrency(getIcsiExamFees(matchedFee, feeCandidates) * (formData.course !== "cseet" && (formData.group_module === "both" || formData.group_module === "all") ? detectedModuleCount : 1))}
-                            </span>
-                          </div>
-                        )}
-                        <div className="flex items-start gap-2 pt-2 mt-1 border-t border-amber-500/20">
-                          <Info className="w-3.5 h-3.5 mt-0.5 text-amber-600/70 dark:text-amber-400/70 shrink-0" />
-                          <span className="text-xs text-amber-700/80 dark:text-amber-400/70">
-                            These fees are to be paid directly to ICSI by you. They are not included in the Insight institute total above.
-                          </span>
-                        </div>
-                      </div>
-                    </div>
-                  )}
-                  </>
-                  )}
+                  })()}
                 </>
               ) : (
                 <div className="text-center py-6 text-sm text-muted-foreground flex flex-col items-center gap-2">

@@ -7,7 +7,7 @@ import { motion } from "framer-motion";
 import { Skeleton } from "@/components/ui/skeleton";
 import { Badge } from "@/components/ui/badge";
 
-export default function FacultyWiseTab() {
+export default function FacultyWiseTab({ isToppersOnly = false }: { isToppersOnly?: boolean }) {
   const { user } = useAuth();
   const [data, setData] = useState<any[]>([]);
   const [loading, setLoading] = useState(true);
@@ -22,7 +22,9 @@ export default function FacultyWiseTab() {
     dispatch({
       type: dropdownActions.GET_DROPDOWN,
       method: "GET",
-      endPoint: API.RESULTS_ANALYTICS.FACULTY_WISE,
+      endPoint: isToppersOnly
+        ? `${API.RESULTS_ANALYTICS.FACULTY_WISE}?is_topper=true`
+        : API.RESULTS_ANALYTICS.FACULTY_WISE,
       auth: true,
       setLoading: (v: boolean) => setLoading(v),
       getResponse: (res: any) => {
@@ -32,7 +34,7 @@ export default function FacultyWiseTab() {
         console.error("Failed to fetch faculty-wise results", err);
       }
     } as any);
-  }, [dispatch, user?.role]);
+  }, [dispatch, user?.role, isToppersOnly]);
 
   if (user?.role === "faculty") {
     return null;

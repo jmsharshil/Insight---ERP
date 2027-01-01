@@ -198,7 +198,7 @@ const isExamInBatch = (exam: any, batch: any): boolean => {
   return false;
 };
 
-export default function BatchWiseTab() {
+export default function BatchWiseTab({ isToppersOnly = false }: { isToppersOnly?: boolean }) {
   const { user } = useAuth();
   const isFaculty = user?.role === "faculty";
 
@@ -239,7 +239,9 @@ export default function BatchWiseTab() {
     dispatch({
       type: dropdownActions.GET_DROPDOWN,
       method: "GET",
-      endPoint: API.RESULTS_ANALYTICS.BATCH_WISE,
+      endPoint: isToppersOnly
+        ? API.RESULTS_ANALYTICS.TOPPERS_BATCH_WISE
+        : API.RESULTS_ANALYTICS.BATCH_WISE,
       auth: true,
       setLoading: (v: boolean) => setLoading(v),
       getResponse: (res: any) => {
@@ -257,7 +259,7 @@ export default function BatchWiseTab() {
         console.error("Failed to fetch batch-wise results", err);
       }
     } as any);
-  }, [dispatch]);
+  }, [dispatch, isToppersOnly]);
 
   // Fetch and filter exams when a batch is clicked
   useEffect(() => {
@@ -396,7 +398,7 @@ export default function BatchWiseTab() {
 
     // Concurrently fetch results for each exam
     batchExams.forEach(exam => {
-      if (Array.isArray(exam.results) && exam.results.length > 0) {
+      if (!isToppersOnly && Array.isArray(exam.results) && exam.results.length > 0) {
         setExamStatsMap(prev => ({
           ...prev,
           [exam.id]: {
@@ -411,7 +413,9 @@ export default function BatchWiseTab() {
       dispatch({
         type: examActions.GET_RESULTS,
         method: "GET",
-        endPoint: API.EXAMS.RESULTS(exam.id),
+        endPoint: isToppersOnly
+          ? API.EXAMS.RESULTS_TOPPERS(exam.id)
+          : API.EXAMS.RESULTS(exam.id),
         auth: true,
         getResponse: (res: any) => {
           const rawResults = Array.isArray(res)
@@ -446,7 +450,7 @@ export default function BatchWiseTab() {
         }
       } as any);
     });
-  }, [batchExams, dispatch]);
+  }, [batchExams, dispatch, isToppersOnly]);
 
   // Filtered exams by search term
   const filteredExams = useMemo(() => {
@@ -521,7 +525,7 @@ export default function BatchWiseTab() {
         </div>
 
         {/* Individual Student Results Tab */}
-        <ResultsTab exam={selectedExam} />
+        <ResultsTab exam={selectedExam} isToppersOnly={isToppersOnly} />
       </motion.div>
     );
   }

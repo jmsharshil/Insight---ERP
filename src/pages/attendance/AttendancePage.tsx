@@ -116,6 +116,7 @@ export default function AttendancePage() {
   }, [dispatch, user]);
  
   const isParentOrStudent = user?.role === "parents" || user?.role === "student";
+  const isSuperAdmin = user?.role === "super_admin";
   const isFaculty = user?.role === "faculty";
   const isExamSupervisor = user?.role === "exam_supervisor" || user?.role === "paper_checker";
   const isSecurityOrHouseKeeping = user?.role === "security" || user?.role === "house_keeping";
@@ -150,12 +151,11 @@ export default function AttendancePage() {
   }, [staffSubTabKey, staffSubTab]);
 
   useEffect(() => {
-    if (urlTab) {
-      setActiveTab(urlTab);
-    } else if (location.state?.tab) {
-      setActiveTab(location.state.tab);
+    const requested = urlTab || location.state?.tab || defaultTab;
+    if (requested === "toppers") {
+      setActiveTab("students");
     } else {
-      setActiveTab(defaultTab);
+      setActiveTab(requested);
     }
   }, [urlTab, defaultTab, location.state?.tab]);
 

@@ -29,6 +29,7 @@ import {
   loadPersistedFilters,
   savePersistedFilters,
 } from "@/utils/persistedFilters";
+import StudentScopeTabs, { type StudentScope } from "@/components/common/StudentScopeTabs";
 
 function buildQuery(f: Record<string, string>) {
   const p = new URLSearchParams();
@@ -43,6 +44,17 @@ export default function StudentsAttendanceTab({ dropdowns }: { dropdowns?: any }
   const { students, studentsLoading } = useSelector((s: RootState) => s.attendance);
   const { user } = useAuth();
   const isParentOrStudent = user?.role === "parents" || user?.role === "student";
+  const isSuperAdmin = user?.role === "super_admin";
+
+  const scopeKey = getFilterStorageKey("attendance_students_scope", user?.id);
+  const [scope, setScope] = useState<StudentScope>(() =>
+    loadPersistedFilters(scopeKey, { scope: "all" as StudentScope }).scope
+  );
+  const isToppersOnly = isSuperAdmin && scope === "toppers";
+
+  useEffect(() => {
+    savePersistedFilters(scopeKey, { scope });
+  }, [scopeKey, scope]);
 
   const branches = dropdowns?.branches?.filter((b: any) => {
     if (user && user.role === "branch_manager" && user.branch) {
@@ -74,10 +86,11 @@ export default function StudentsAttendanceTab({ dropdowns }: { dropdowns?: any }
 
   const fetchStudents = (activeFilters = filters) => {
     const q = buildQuery(activeFilters);
+    const baseUrl = isToppersOnly ? API.ATTENDANCE.TOPPERS_STUDENTS : API.ATTENDANCE.STUDENTS;
     dispatch({
       type: attendanceActions.GET_STUDENTS,
       method: "GET",
-      endPoint: `${API.ATTENDANCE.STUDENTS}${q ? `?${q}` : ""}`,
+      endPoint: `${baseUrl}${q ? `?${q}` : ""}`,
       auth: true,
       setLoading: (v: boolean) => dispatch(setStudentsLoading(v)),
       getResponse: (res: any) => {
@@ -88,7 +101,7 @@ export default function StudentsAttendanceTab({ dropdowns }: { dropdowns?: any }
     });
   };
 
-  useEffect(() => { fetchStudents(filters); }, []);
+  useEffect(() => { fetchStudents(filters); }, [isToppersOnly]);
 
   const pct = (v: number) => {
     if (v >= 75) return "bg-green-100 text-green-700";
@@ -98,6 +111,12 @@ export default function StudentsAttendanceTab({ dropdowns }: { dropdowns?: any }
 
   return (
     <div className="space-y-4">
+      {isSuperAdmin && (
+        <div className="flex items-center justify-between gap-3">
+          <StudentScopeTabs value={scope} onChange={setScope} />
+        </div>
+      )}
+
       {/* Filters */}
       <div className="bg-white rounded-xl border border-border p-4 space-y-3">
         <div className="flex flex-wrap gap-3">

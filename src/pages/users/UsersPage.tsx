@@ -159,6 +159,7 @@ const EMPLOYMENT_TYPE_CHOICES = [
 
 const ALL_MODULES = [
   { id: "crm", label: "CRM" },
+  { id: "calender", label: "Sales Calender" },
   { id: "students", label: "Students" },
   { id: "courses_batches", label: "Courses & Batches" },
   { id: "timetable", label: "Timetable" },
@@ -291,6 +292,8 @@ const columns: ColumnDef<UserRecord>[] = [
   },
 ];
 
+const normalizeModuleKey = (m: string) => (m === "sales_calendar" ? "calender" : m);
+
 const parseAccessibleModules = (user: any): string[] => {
   if (!user) return [];
   let mods: string[] = [];
@@ -312,7 +315,7 @@ const parseAccessibleModules = (user: any): string[] => {
       ...(user.additional_roles?.flatMap((r: string) => (ROLES[r as keyof typeof ROLES] ? ROLES[r as keyof typeof ROLES].modules : [])) || []),
     ];
   }
-  return Array.from(new Set(mods));
+  return Array.from(new Set(mods.map(normalizeModuleKey)));
 };
 
 /* ─── Component ─────────────────────────────────────────────── */
@@ -1508,10 +1511,13 @@ export default function UsersPage() {
                         value={editForm.role}
                         onValueChange={(val) => {
                           const roleDef = ROLES[val as keyof typeof ROLES];
-                          const roleMods = roleDef ? [...roleDef.modules] : [];
+                          const roleMods = roleDef ? roleDef.modules.map(normalizeModuleKey) : [];
                           const remainingAdditional = editForm.additional_roles.filter((r) => r !== val);
                           const additionalMods = remainingAdditional.flatMap(
-                            (r) => (ROLES[r as keyof typeof ROLES] ? ROLES[r as keyof typeof ROLES].modules : [])
+                            (r) =>
+                              ROLES[r as keyof typeof ROLES]
+                                ? ROLES[r as keyof typeof ROLES].modules.map(normalizeModuleKey)
+                                : []
                           );
                           setEditForm((f) => ({
                             ...f,
@@ -1600,17 +1606,24 @@ export default function UsersPage() {
                                       if (checked) {
                                         const roleDef = ROLES[r.value as keyof typeof ROLES];
                                         if (roleDef) {
-                                          newModules = Array.from(new Set([...newModules, ...roleDef.modules]));
+                                          newModules = Array.from(
+                                            new Set([...newModules, ...roleDef.modules.map(normalizeModuleKey)])
+                                          );
                                         }
                                       } else {
                                         const roleDef = ROLES[r.value as keyof typeof ROLES];
                                         if (roleDef) {
+                                          const normalizedRoleMods = roleDef.modules.map(normalizeModuleKey);
                                           const remainingRoleMods = [
-                                            ...(f.role && ROLES[f.role as keyof typeof ROLES] ? ROLES[f.role as keyof typeof ROLES].modules : []),
-                                            ...newRoles.flatMap(nr => ROLES[nr as keyof typeof ROLES]?.modules || [])
+                                            ...(f.role && ROLES[f.role as keyof typeof ROLES]
+                                              ? ROLES[f.role as keyof typeof ROLES].modules.map(normalizeModuleKey)
+                                              : []),
+                                            ...newRoles.flatMap(
+                                              (nr) => ROLES[nr as keyof typeof ROLES]?.modules.map(normalizeModuleKey) || []
+                                            ),
                                           ];
                                           newModules = newModules.filter(
-                                            (m) => remainingRoleMods.includes(m as any) || !roleDef.modules.includes(m as any)
+                                            (m) => remainingRoleMods.includes(m) || !normalizedRoleMods.includes(m)
                                           );
                                         }
                                       }

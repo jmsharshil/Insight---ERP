@@ -69,6 +69,7 @@ export default function SchoFeeLoanPage() {
   const tenureParam = Number(searchParams.get("tenure") || 12) || 12;
   const advanceEmisParam = Number(searchParams.get("advanceEmis") || 0) || 0;
   const downPaymentParam = Number(searchParams.get("downPayment") || 0) || 0;
+  const discountAmountParam = Number(searchParams.get("discountAmount") || 0) || 0;
 
   const [lookupInput, setLookupInput] = useState(admissionIdParam);
   const [lookupError, setLookupError] = useState<string | undefined>(undefined);
@@ -82,6 +83,7 @@ export default function SchoFeeLoanPage() {
   const [tenure, setTenure] = useState<number>(tenureParam);
   const [advanceEmis, setAdvanceEmis] = useState<number>(advanceEmisParam);
   const [downPayment, setDownPayment] = useState<number>(downPaymentParam);
+  const [discountAmount, setDiscountAmount] = useState<number>(discountAmountParam);
 
   useEffect(() => {
     financeService
@@ -201,6 +203,7 @@ export default function SchoFeeLoanPage() {
 
   const effectiveAdvanceEmis = Number(application?.number_of_advance_emi ?? advanceEmis ?? 0);
   const effectiveDownPayment = Number(application?.downpayment_amount ?? downPayment ?? 0);
+  const effectiveDiscountAmount = Number(application?.discount_amount ?? discountAmount ?? 0);
 
   const handleLoadManualId = (e: React.FormEvent) => {
     e.preventDefault();
@@ -361,9 +364,11 @@ export default function SchoFeeLoanPage() {
               tenureMonths={effectiveTenure}
               advanceEmis={effectiveAdvanceEmis}
               downPayment={effectiveDownPayment}
+              discountAmount={effectiveDiscountAmount}
               onTenureChange={setTenure}
               onAdvanceEmisChange={setAdvanceEmis}
               onDownPaymentChange={setDownPayment}
+              onDiscountAmountChange={setDiscountAmount}
               totalCourseFees={totalCourseFees}
               maxTenureMonths={matchedFinanceCourse?.max_emi_months || 24}
               schofeeMonthPlans={schofeeMonthPlans}

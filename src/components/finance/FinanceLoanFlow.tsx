@@ -122,9 +122,11 @@ interface FinanceLoanFlowProps {
   tenureMonths: number;
   advanceEmis: number;
   downPayment: number;
+  discountAmount?: number;
   onTenureChange?: (months: number) => void;
   onAdvanceEmisChange?: (count: number) => void;
   onDownPaymentChange?: (amount: number) => void;
+  onDiscountAmountChange?: (amount: number) => void;
   totalCourseFees?: number;
   maxTenureMonths?: number;
   schofeeMonthPlans?: SchoFeeMonthPlan[];
@@ -149,9 +151,11 @@ export const FinanceLoanFlow: React.FC<FinanceLoanFlowProps> = ({
   tenureMonths,
   advanceEmis,
   downPayment,
+  discountAmount = 0,
   onTenureChange,
   onAdvanceEmisChange,
   onDownPaymentChange,
+  onDiscountAmountChange,
   totalCourseFees = 0,
   maxTenureMonths = 24,
   schofeeMonthPlans = [],
@@ -367,6 +371,7 @@ export const FinanceLoanFlow: React.FC<FinanceLoanFlowProps> = ({
         number_of_emis: chosenMonths,
         number_of_advance_emi: advanceEmis || 0,
         downpayment_amount: Number(downPayment || 0).toFixed(2),
+        discount_amount: Number(discountAmount || 0).toFixed(2),
       });
       onApplicationChange(loanApp);
       if (Array.isArray(loanApp.consents)) setConsents(loanApp.consents);
@@ -1118,6 +1123,8 @@ export const FinanceLoanFlow: React.FC<FinanceLoanFlowProps> = ({
                 onAdvanceEmiCountChange={onAdvanceEmisChange}
                 downPayment={downPayment}
                 onDownPaymentChange={onDownPaymentChange}
+                discountAmount={discountAmount}
+                onDiscountAmountChange={onDiscountAmountChange}
                 maxTenureMonths={maxTenureMonths}
                 schofeeMonthPlans={activePlans}
                 disabled={busy || Boolean(application?.schofee_loan_app_id)}
@@ -1165,10 +1172,40 @@ export const FinanceLoanFlow: React.FC<FinanceLoanFlowProps> = ({
                         {formatInr(selectedPlan.schofee_total_amount)}
                       </span>
                     </div>
+                    {(downPayment || 0) > 0 && (
+                      <div className="flex justify-between items-center text-xs text-muted-foreground">
+                        <span>Less: Down Payment / Token</span>
+                        <span className="font-medium text-foreground">− {formatInr(downPayment)}</span>
+                      </div>
+                    )}
+                    {(discountAmount || 0) > 0 && (
+                      <div className="flex justify-between items-center text-xs text-muted-foreground">
+                        <span>Less: Discount Amount</span>
+                        <span className="font-medium text-emerald-700">− {formatInr(discountAmount)}</span>
+                      </div>
+                    )}
+                    {(advanceEmis || 0) > 0 && (
+                      <div className="flex justify-between items-center text-xs text-muted-foreground">
+                        <span>Advance EMI Count</span>
+                        <span className="font-medium text-foreground">{advanceEmis}</span>
+                      </div>
+                    )}
                     <div className="flex justify-between items-center bg-card/80 rounded-lg border border-indigo-200/60 px-3 py-2">
                       <span className="text-xs font-semibold text-foreground">Estimated Monthly Installment</span>
                       <span className="text-sm font-extrabold text-indigo-700 dark:text-indigo-300">
-                        {formatInr(selectedPlan.schofee_per_installment_amount)} / month
+                        {formatInr(
+                          (downPayment || 0) + (discountAmount || 0) > 0
+                            ? Math.round(
+                                Math.max(
+                                  0,
+                                  Number(selectedPlan.schofee_total_amount || 0) -
+                                    (downPayment || 0) -
+                                    (discountAmount || 0)
+                                ) / Math.max(1, selectedPlanMonths)
+                              )
+                            : selectedPlan.schofee_per_installment_amount
+                        )}{" "}
+                        / month
                       </span>
                     </div>
                   </>
@@ -1178,10 +1215,28 @@ export const FinanceLoanFlow: React.FC<FinanceLoanFlowProps> = ({
                       <span className="text-muted-foreground">Total Course Fee</span>
                       <span className="font-semibold text-foreground">{formatInr(totalCourseFees)}</span>
                     </div>
+                    {(downPayment || 0) > 0 && (
+                      <div className="flex justify-between items-center text-xs text-muted-foreground">
+                        <span>Less: Down Payment / Token</span>
+                        <span className="font-medium text-foreground">− {formatInr(downPayment)}</span>
+                      </div>
+                    )}
+                    {(discountAmount || 0) > 0 && (
+                      <div className="flex justify-between items-center text-xs text-muted-foreground">
+                        <span>Less: Discount Amount</span>
+                        <span className="font-medium text-emerald-700">− {formatInr(discountAmount)}</span>
+                      </div>
+                    )}
                     <div className="flex justify-between items-center pt-2 border-t border-indigo-200/50">
                       <span className="text-xs font-semibold text-foreground">Estimated Monthly Installment ({selectedPlanMonths} Months)</span>
                       <span className="text-sm font-extrabold text-indigo-700 dark:text-indigo-300">
-                        {formatInr(Math.round(Math.max(0, totalCourseFees - (downPayment || 0)) / Math.max(1, selectedPlanMonths)))} / month
+                        {formatInr(
+                          Math.round(
+                            Math.max(0, totalCourseFees - (downPayment || 0) - (discountAmount || 0)) /
+                              Math.max(1, selectedPlanMonths)
+                          )
+                        )}{" "}
+                        / month
                       </span>
                     </div>
                   </>

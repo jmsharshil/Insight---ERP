@@ -143,6 +143,7 @@ export default function LevelDetailPage() {
     end_date: "",
     description: "",
     is_active: true,
+    existing_syllabus: "",
   });
 
   // Modules State
@@ -353,6 +354,7 @@ export default function LevelDetailPage() {
         end_date: syllabus.end_date || "",
         description: syllabus.description || "",
         is_active: syllabus.is_active !== false,
+        existing_syllabus: "",
       });
     } else {
       setEditingSyllabus(null);
@@ -363,6 +365,7 @@ export default function LevelDetailPage() {
         end_date: "",
         description: "",
         is_active: true,
+        existing_syllabus: "",
       });
     }
     setSyllabusModalOpen(true);
@@ -380,7 +383,8 @@ export default function LevelDetailPage() {
       toast.error(firstError(errors) || "Please fix validation errors.");
       return;
     }
-    const payload = {
+    const isEdit = !!editingSyllabus;
+    const payload: Record<string, any> = {
       level: levelId,
       name: syllabusForm.name.trim(),
       year: Number(syllabusForm.year),
@@ -389,7 +393,9 @@ export default function LevelDetailPage() {
       description: syllabusForm.description.trim(),
       is_active: syllabusForm.is_active,
     };
-    const isEdit = !!editingSyllabus;
+    if (!isEdit && syllabusForm.existing_syllabus) {
+      payload.existing_syllabus = syllabusForm.existing_syllabus;
+    }
     dispatch({
       type: isEdit ? syllabusActions.UPDATE_SYLLABUS : syllabusActions.CREATE_SYLLABUS,
       method: isEdit ? "PATCH" : "POST",
@@ -1950,6 +1956,35 @@ export default function LevelDetailPage() {
                 rows={3}
               />
             </div>
+            {!editingSyllabus && Array.isArray(level?.syllabuses) && level.syllabuses.length > 0 && (
+              <div className="space-y-1">
+                <Label>Copy from Existing Syllabus (Optional)</Label>
+                <Select
+                  value={syllabusForm.existing_syllabus || "none"}
+                  onValueChange={(val) =>
+                    setSyllabusForm({
+                      ...syllabusForm,
+                      existing_syllabus: val === "none" ? "" : val,
+                    })
+                  }
+                >
+                  <SelectTrigger>
+                    <SelectValue placeholder="Start from scratch (None)" />
+                  </SelectTrigger>
+                  <SelectContent>
+                    <SelectItem value="none">None (Start from scratch)</SelectItem>
+                    {level.syllabuses.map((syl: any) => (
+                      <SelectItem key={syl.id} value={String(syl.id)}>
+                        {syl.name} {syl.year ? `(${syl.year})` : ""}
+                      </SelectItem>
+                    ))}
+                  </SelectContent>
+                </Select>
+                <p className="text-[11px] text-muted-foreground">
+                  Copies structure from the selected syllabus in this level.
+                </p>
+              </div>
+            )}
             <div className="flex items-center justify-between rounded-lg border border-border px-3 py-2 bg-muted/30">
               <Label htmlFor="syl-active" className="text-sm font-medium cursor-pointer">Active Status</Label>
               <Switch

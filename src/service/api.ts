@@ -64,6 +64,11 @@ export const API = {
     REASSIGN: (id: string | number) => `/api/v1/leads/${id}/reassign/`,
     TRANSFER_REQUESTS: "/api/v1/leads/transfer-requests/",
     TRANSFER_REQUEST_REVIEW: (id: string | number) => `/api/v1/leads/transfer-requests/${id}/review/`,
+    SCHOLARSHIP_CRITERIA: "/api/v1/leads/scholarships/criteria/",
+    SCHOLARSHIPS: "/api/v1/leads/scholarships/",
+    SCHOLARSHIP_DETAIL: (id: string | number) => `/api/v1/leads/scholarships/${id}/`,
+    SCHOLARSHIP_APPROVE: (id: string | number) => `/api/v1/leads/scholarships/${id}/approve/`,
+    SCHOLARSHIP_REJECT: (id: string | number) => `/api/v1/leads/scholarships/${id}/reject/`,
   },
 
   /** Admissions endpoints */
@@ -83,6 +88,9 @@ export const API = {
     LIST: "/api/v1/students/",
     GET: (id: string | number) => `/api/v1/students/${id}/`,
     UPDATE: (id: string | number) => `/api/v1/students/${id}/`,
+    TOPPER: (id: string | number) => `/api/v1/students/${id}/topper/`,
+    TOPPERS: "/api/v1/students/toppers/",
+    TOPPERS_BATCH_WISE: "/api/v1/students/toppers/batch-wise/",
   },
 
   /** Courses endpoints */
@@ -235,6 +243,13 @@ BATCHES: {
       return qs ? `${url}?${qs}` : url;
     },
     EXPORT: "/api/v1/attendance/export/",
+    TOPPERS_BATCH_WISE: "/api/v1/attendance/toppers/batch-wise/",
+    TOPPERS_STUDENTS: "/api/v1/attendance/toppers/students/",
+    TOPPERS_REGISTER: (batchId?: string) =>
+      batchId && batchId !== "all"
+        ? `/api/v1/attendance/toppers/batches/${batchId}/register/`
+        : `/api/v1/attendance/toppers/batches/register/`,
+    TOPPERS_HISTORY: "/api/v1/attendance/toppers/history/",
   },
 
   /** Timetable endpoints (new slot-based API) */
@@ -274,6 +289,7 @@ BATCHES: {
       `/api/v1/exams/${examId}/queries/${queryId}/resolve/`,
     CHECKER_STATUS: (examId: string) => `/api/v1/exams/${examId}/checker-status/`,
     RESULTS: (examId: string) => `/api/v1/exams/${examId}/results/`,
+    RESULTS_TOPPERS: (examId: string) => `/api/v1/exams/${examId}/results/toppers/`,
     PUBLISH_RESULTS: (examId: string) => `/api/v1/exams/${examId}/results/publish/`,
     RESULT_DETAIL: (examId: string, resultId: string) =>
       `/api/v1/exams/${examId}/results/${resultId}/`,
@@ -405,6 +421,12 @@ BATCHES: {
     SUMMARY: "/api/v1/results/summary/",
     ANALYTICS: "/api/v1/results/analytics/",
     EXPORT: "/api/v1/results/export/",
+    TOPPERS_BATCH_WISE: "/api/v1/results/toppers/batch-wise/",
+    TOPPERS_SUBJECT_WISE: "/api/v1/results/toppers/subject-wise/",
+    TOPPERS_STUDENTS: "/api/v1/results/toppers/students/",
+    TOPPERS_SUMMARY: "/api/v1/results/toppers/summary/",
+    TOPPERS_ANALYTICS: "/api/v1/results/toppers/analytics/",
+    TOPPERS_EXPORT: "/api/v1/results/toppers/export/",
   },
 
   /** Audit Logs endpoints */
