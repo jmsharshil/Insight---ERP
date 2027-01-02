@@ -1044,29 +1044,6 @@ export default function FacultyPage() {
         <PageHeader
           title="My Faculty Hub"
           subtitle="Attendance, sessions, leave and payroll in one place"
-          actions={
-            <Button
-              onClick={() => {
-                setSessionReportForm({
-                  faculty_id: isFaculty ? user?.id || "" : "",
-                  batch_id: "",
-                  subject_id: "",
-                  session_date: new Date().toISOString().split("T")[0],
-                  chapter_covered: "",
-                  topics_covered: "",
-                  completion_percentage: 100,
-                  status: "completed",
-                  start_time: "10:00",
-                  end_time: "12:00",
-                  notes: "",
-                });
-                setSessionErrors({});
-                setSessionDialogOpen(true);
-              }}
-            >
-              <Plus className="w-4 h-4 mr-1.5" /> Submit Session Report
-            </Button>
-          }
         />
         <div className="grid sm:grid-cols-2 lg:grid-cols-4 gap-4 mb-6">
           <StatCard title="Hours This Month" value="64" icon={Briefcase} index={0} />
@@ -1340,29 +1317,6 @@ export default function FacultyPage() {
         </TabsContent>
 
         <TabsContent value="sessions" className="mt-4">
-          <div className="flex justify-end mb-4">
-            <Button
-              onClick={() => {
-                setSessionReportForm({
-                  faculty_id: isFaculty ? user?.id || "" : "",
-                  batch_id: "",
-                  subject_id: "",
-                  session_date: new Date().toISOString().split("T")[0],
-                  chapter_covered: "",
-                  topics_covered: "",
-                  completion_percentage: 100,
-                  status: "completed",
-                  start_time: "10:00",
-                  end_time: "12:00",
-                  notes: "",
-                });
-                setSessionErrors({});
-                setSessionDialogOpen(true);
-              }}
-            >
-              <Plus className="w-4 h-4 mr-1.5" /> Submit Session Report
-            </Button>
-          </div>
           <DataTable
             exportable
             data={filteredSessions}

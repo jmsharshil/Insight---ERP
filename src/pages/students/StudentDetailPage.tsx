@@ -5,8 +5,10 @@ import { studentActions, inventoryActions, admissionActions } from "@/redux/acti
 import { setStudentDetail, setStudentDetailLoading, setStudentDetailError } from "@/redux/slices/studentSlice";
 import { RootState, AppDispatch } from "@/store";
 import { API } from "@/service/api";
+import { topperService } from "@/service/topperService";
 import { formatCurrency } from "@/lib/utils";
 import { useUI } from "@/hooks/useUI";
+import { useAuth } from "@/hooks/useAuth";
 import { useToast } from "@/hooks/useToast";
 
 import {
@@ -273,8 +275,29 @@ export default function StudentDetailPage() {
   const dispatch = useDispatch<AppDispatch>();
   const toast = useToast();
   const { setPageTitle } = useUI();
+  const { user } = useAuth();
+  const isSuperAdmin = user?.role === "super_admin";
 
   const { currentStudent: student, loadingDetail, detailError } = useSelector((state: RootState) => state.students);
+  const [topperSaving, setTopperSaving] = useState(false);
+
+  const handleToggleTopper = async () => {
+    if (!student) return;
+    const nextValue = !student.is_topper;
+    setTopperSaving(true);
+    try {
+      const res = await topperService.setStudentTopper(student.id, nextValue);
+      const updatedFlag = res?.data?.is_topper ?? nextValue;
+      dispatch(setStudentDetail({ ...student, is_topper: updatedFlag }));
+      toast.success(
+        res?.message || (updatedFlag ? "Student marked as topper." : "Student removed from toppers.")
+      );
+    } catch (err: any) {
+      toast.error(err?.response?.data?.message || "Failed to update topper status.");
+    } finally {
+      setTopperSaving(false);
+    }
+  };
 
   const [issueOpen, setIssueOpen] = useState(false);
   const [issueMode, setIssueMode] = useState<"single" | "bulk">("single");
@@ -759,6 +782,11 @@ export default function StudentDetailPage() {
               <Badge className={`border ${getStatusColor(student.status)} font-medium`}>
                 {student.status_display}
               </Badge>
+              {student.is_topper && (
+                <Badge className="bg-amber-50 text-amber-700 border border-amber-200 gap-1 font-medium">
+                  <Award className="w-3.5 h-3.5" /> Topper
+                </Badge>
+              )}
               {student.qr_blocked && (
                 <Badge className="bg-red-50 text-red-700 border border-red-200">QR Blocked</Badge>
               )}
@@ -784,6 +812,29 @@ export default function StudentDetailPage() {
               <span className="flex items-center gap-1.5"><Mail className="w-3.5 h-3.5" /> {student.email}</span>
             </div>
           </div>
+
+          {isSuperAdmin && (
+            <div className="shrink-0">
+              <Button
+                variant={student.is_topper ? "outline" : "default"}
+                size="sm"
+                disabled={topperSaving}
+                onClick={handleToggleTopper}
+                className={
+                  student.is_topper
+                    ? "border-amber-300 text-amber-800 hover:bg-amber-50 gap-1.5"
+                    : "bg-amber-500 hover:bg-amber-600 text-white gap-1.5"
+                }
+              >
+                <Award className="w-4 h-4" />
+                {topperSaving
+                  ? "Updating..."
+                  : student.is_topper
+                    ? "Remove from Toppers"
+                    : "Mark as Topper"}
+              </Button>
+            </div>
+          )}
         </div>
       </motion.div>
 

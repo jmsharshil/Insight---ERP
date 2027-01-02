@@ -1,5 +1,5 @@
 import React from "react";
-import { ShieldCheck, Upload, UserCheck, CheckCircle2, X, Info } from "lucide-react";
+import { ShieldCheck, Upload, UserCheck, CheckCircle2, X, Info, ExternalLink } from "lucide-react";
 import { Label } from "@/components/ui/label";
 import { Input } from "@/components/ui/input";
 import {
@@ -18,11 +18,20 @@ import {
 } from "@/utils/formValidation";
 import type { FinanceKYCData } from "@/types/finance";
 
+interface ExistingKYCDocUrls {
+  studentAadhaar?: string | null;
+  studentPhoto?: string | null;
+  applicantPan?: string | null;
+  applicantAadhaar?: string | null;
+  applicantPhoto?: string | null;
+}
+
 interface FinanceKYCSectionProps {
   kycData: FinanceKYCData;
   onChange: (updates: Partial<FinanceKYCData>) => void;
   disabled?: boolean;
   existingStudentAadhaar?: boolean;
+  existingDocUrls?: ExistingKYCDocUrls;
   fieldErrors?: FieldErrors<string>;
   onClearError?: (field: string) => void;
 }
@@ -34,6 +43,7 @@ interface DocPickerProps {
   onFileChange: (f: File | null) => void;
   disabled?: boolean;
   hasFallback?: boolean;
+  existingUrl?: string | null;
   error?: string;
 }
 
@@ -44,6 +54,7 @@ const DocPicker: React.FC<DocPickerProps> = ({
   onFileChange,
   disabled,
   hasFallback,
+  existingUrl,
   error,
 }) => (
   <div className="space-y-1.5">
@@ -65,6 +76,38 @@ const DocPicker: React.FC<DocPickerProps> = ({
             <X className="w-3.5 h-3.5" />
           </button>
         )}
+      </div>
+    ) : existingUrl ? (
+      <div className="flex items-center justify-between gap-2 px-3 py-2 rounded-lg border border-emerald-300 bg-emerald-50/70 dark:bg-emerald-950/30 text-xs">
+        <span className="flex items-center gap-1.5 truncate text-emerald-800 dark:text-emerald-200 font-medium">
+          <CheckCircle2 className="w-3.5 h-3.5 text-emerald-600 shrink-0" />
+          <span className="truncate">Uploaded in SchoFee</span>
+        </span>
+        <div className="flex items-center gap-2 shrink-0">
+          <a
+            href={existingUrl}
+            target="_blank"
+            rel="noopener noreferrer"
+            className="inline-flex items-center gap-1 text-primary hover:underline font-semibold"
+          >
+            View <ExternalLink className="w-3 h-3" />
+          </a>
+          {!disabled && (
+            <label className="text-muted-foreground hover:text-foreground cursor-pointer underline">
+              Replace
+              <input
+                type="file"
+                accept=".pdf,.jpg,.jpeg,.png"
+                className="sr-only"
+                onChange={(e) => {
+                  const picked = e.target.files?.[0] || null;
+                  onFileChange(picked);
+                  e.target.value = "";
+                }}
+              />
+            </label>
+          )}
+        </div>
       </div>
     ) : (
       <label
@@ -103,6 +146,7 @@ export const FinanceKYCSection: React.FC<FinanceKYCSectionProps> = ({
   onChange,
   disabled = false,
   existingStudentAadhaar = false,
+  existingDocUrls,
   fieldErrors,
   onClearError,
 }) => {
@@ -126,22 +170,7 @@ export const FinanceKYCSection: React.FC<FinanceKYCSectionProps> = ({
           </div>
         </div>
 
-        <div className="grid grid-cols-1 sm:grid-cols-3 gap-4">
-          <div className="space-y-1.5">
-            <Label className="text-xs font-medium">
-              Student PAN Number (Optional)
-            </Label>
-            <Input
-              value={kycData.studentPan}
-              disabled={disabled}
-              maxLength={10}
-              onChange={(e) => updateField("studentPan", { studentPan: sanitizePan(e.target.value) })}
-              placeholder="ABCDE1234F"
-              className={errorInputClass(Boolean(err("studentPan")), "h-10 text-xs sm:text-sm font-mono uppercase")}
-            />
-            <FieldError message={err("studentPan")} />
-          </div>
-
+        <div className="grid grid-cols-1 sm:grid-cols-2 gap-4">
           <div className="space-y-1.5">
             <Label className="text-xs font-medium">
               Student Aadhaar Number <span className="text-destructive">*</span>
@@ -152,7 +181,7 @@ export const FinanceKYCSection: React.FC<FinanceKYCSectionProps> = ({
               maxLength={12}
               inputMode="numeric"
               onChange={(e) => updateField("studentAadhaar", { studentAadhaar: sanitizeAadhaar(e.target.value) })}
-              placeholder="12-digit Aadhaar"
+              placeholder={disabled ? "Verified in SchoFee" : "12-digit Aadhaar"}
               className={errorInputClass(Boolean(err("studentAadhaar")), "h-10 text-xs sm:text-sm font-mono")}
             />
             <FieldError message={err("studentAadhaar")} />
@@ -185,6 +214,7 @@ export const FinanceKYCSection: React.FC<FinanceKYCSectionProps> = ({
             onFileChange={(f) => updateField("studentAadhaarFile", { studentAadhaarFile: f })}
             disabled={disabled}
             hasFallback={existingStudentAadhaar}
+            existingUrl={existingDocUrls?.studentAadhaar}
             error={err("studentAadhaarFile")}
           />
           <DocPicker
@@ -192,6 +222,7 @@ export const FinanceKYCSection: React.FC<FinanceKYCSectionProps> = ({
             file={kycData.studentPhotoFile}
             onFileChange={(f) => onChange({ studentPhotoFile: f })}
             disabled={disabled}
+            existingUrl={existingDocUrls?.studentPhoto}
           />
         </div>
       </div>
@@ -281,7 +312,7 @@ export const FinanceKYCSection: React.FC<FinanceKYCSectionProps> = ({
                 maxLength={12}
                 inputMode="numeric"
                 onChange={(e) => updateField("applicantAadhaar", { applicantAadhaar: sanitizeAadhaar(e.target.value) })}
-                placeholder="12-digit Aadhaar"
+                placeholder={disabled ? "Verified in SchoFee" : "12-digit Aadhaar"}
                 className={errorInputClass(Boolean(err("applicantAadhaar")), "h-10 text-xs sm:text-sm font-mono")}
               />
               <FieldError message={err("applicantAadhaar")} />
@@ -305,6 +336,7 @@ export const FinanceKYCSection: React.FC<FinanceKYCSectionProps> = ({
               file={kycData.applicantPanFile}
               onFileChange={(f) => updateField("applicantPanFile", { applicantPanFile: f })}
               disabled={disabled}
+              existingUrl={existingDocUrls?.applicantPan}
               error={err("applicantPanFile")}
             />
             <DocPicker
@@ -313,6 +345,7 @@ export const FinanceKYCSection: React.FC<FinanceKYCSectionProps> = ({
               file={kycData.applicantAadhaarFile}
               onFileChange={(f) => updateField("applicantAadhaarFile", { applicantAadhaarFile: f })}
               disabled={disabled}
+              existingUrl={existingDocUrls?.applicantAadhaar}
               error={err("applicantAadhaarFile")}
             />
             <DocPicker
@@ -320,6 +353,7 @@ export const FinanceKYCSection: React.FC<FinanceKYCSectionProps> = ({
               file={kycData.applicantPhotoFile}
               onFileChange={(f) => onChange({ applicantPhotoFile: f })}
               disabled={disabled}
+              existingUrl={existingDocUrls?.applicantPhoto}
             />
           </div>
         </div>

@@ -66,6 +66,15 @@ type FlowStage = "kyc" | "loan" | "otp" | "credit" | "banking" | "reports_offers
 
 function resolveStageFromApplication(app: FinanceApplication | null): FlowStage {
   if (!app) return "kyc";
+  if (
+    app.submission_id ||
+    app.selected_offer_id ||
+    app.processing_fee_status === "PAYMENT_REQUIRED" ||
+    app.processing_fee_status === "PAID" ||
+    app.is_completed
+  ) {
+    return "submit";
+  }
   switch (app.resume_step) {
     case "CREATE_STUDENT_AND_KYC":
       return "kyc";
@@ -122,14 +131,15 @@ interface FinanceLoanFlowProps {
   tenureMonths: number;
   advanceEmis: number;
   downPayment: number;
+  discountAmount?: number;
   onTenureChange?: (months: number) => void;
   onAdvanceEmisChange?: (count: number) => void;
   onDownPaymentChange?: (amount: number) => void;
+  onDiscountAmountChange?: (amount: number) => void;
   totalCourseFees?: number;
   maxTenureMonths?: number;
   schofeeMonthPlans?: SchoFeeMonthPlan[];
   existingStudentAadhaarFile?: File | null;
-  existingStudentPanFile?: File | null;
   existingStudentPhotoFile?: File | null;
   existingDocs?: Record<string, string | null>;
   kycData: FinanceKYCData;
@@ -149,14 +159,15 @@ export const FinanceLoanFlow: React.FC<FinanceLoanFlowProps> = ({
   tenureMonths,
   advanceEmis,
   downPayment,
+  discountAmount = 0,
   onTenureChange,
   onAdvanceEmisChange,
   onDownPaymentChange,
+  onDiscountAmountChange,
   totalCourseFees = 0,
   maxTenureMonths = 24,
   schofeeMonthPlans = [],
   existingStudentAadhaarFile,
-  existingStudentPanFile,
   existingStudentPhotoFile,
   existingDocs,
   kycData,
@@ -216,6 +227,7 @@ export const FinanceLoanFlow: React.FC<FinanceLoanFlowProps> = ({
   const [processingFee, setProcessingFee] = useState<FinanceProcessingFeeResponse | null>(null);
   const [submissionId, setSubmissionId] = useState<string | null>(null);
   const [submissionStatus, setSubmissionStatus] = useState<FinanceSubmissionStatusResponse | null>(null);
+  const [checkingSubmission, setCheckingSubmission] = useState(false);
 
   // Validation error states across loan stages
   const [kycErrors, setKycErrors] = useState<FieldErrors<string>>({});
@@ -238,7 +250,6 @@ export const FinanceLoanFlow: React.FC<FinanceLoanFlowProps> = ({
   /* ── Stage A: Validate KYC ── */
   const validateKYC = (): boolean => {
     const rawErrors: FieldErrors<string> = {
-      studentPan: validatePan(kycData.studentPan, false, "Student PAN"),
       studentAadhaar: validateAadhaar(kycData.studentAadhaar, true, "Student Aadhaar"),
       studentAadhaarFile:
         !kycData.studentAadhaarFile && !existingStudentAadhaarFile && !existingDocs?.doc_id_card
@@ -279,9 +290,6 @@ export const FinanceLoanFlow: React.FC<FinanceLoanFlowProps> = ({
       const fd = new FormData();
       fd.append("admission_id", String(admissionId));
       fd.append("include_co_applicant", "false");
-      if (kycData.studentPan.trim()) {
-        fd.append("student_pan", kycData.studentPan.trim().toUpperCase());
-      }
       fd.append("aadhaar", kycData.studentAadhaar);
 
       const sAadhaar = kycData.studentAadhaarFile || existingStudentAadhaarFile;
@@ -367,6 +375,7 @@ export const FinanceLoanFlow: React.FC<FinanceLoanFlowProps> = ({
         number_of_emis: chosenMonths,
         number_of_advance_emi: advanceEmis || 0,
         downpayment_amount: Number(downPayment || 0).toFixed(2),
+        discount_amount: Number(discountAmount || 0).toFixed(2),
       });
       onApplicationChange(loanApp);
       if (Array.isArray(loanApp.consents)) setConsents(loanApp.consents);
@@ -480,6 +489,32 @@ export const FinanceLoanFlow: React.FC<FinanceLoanFlowProps> = ({
     }
   };
 
+  const handleRefreshCreditStatus = async () => {
+    if (!appPk) return;
+    try {
+      setBusy(true);
+      const updatedApp = await financeService.getApplication(appPk);
+      if (updatedApp) {
+        onApplicationChange(updatedApp);
+        const rawStatus = (updatedApp.credit_status || "").toUpperCase();
+        const hasScore =
+          updatedApp.schofee_details?.creditScore != null ||
+          updatedApp.schofee_details?.applicants?.[0]?.creditScore != null ||
+          updatedApp.schofee_details?.studentInfo?.creditScore != null;
+        setCreditRes({
+          requestId: updatedApp.credit_request_id || creditRes?.requestId || "",
+          status: hasScore && (!rawStatus || rawStatus === "PROCESSING") ? "COMPLETED" : rawStatus || "PROCESSING",
+          otpRequired: rawStatus === "OTP_REQUIRED",
+        });
+        toast.success(hasScore ? "Credit score loaded!" : `Credit status: ${rawStatus || "PROCESSING"}`);
+      }
+    } catch (err) {
+      toast.error(extractFinanceError(err, "Failed to refresh credit status."));
+    } finally {
+      setBusy(false);
+    }
+  };
+
   /* ── Stage C: Credit Report & Bureau OTP (Step 6) ── */
   const handleRequestCreditReport = async () => {
     try {
@@ -551,7 +586,8 @@ export const FinanceLoanFlow: React.FC<FinanceLoanFlowProps> = ({
 
   /* ── Stage D: Banks & Bank Statements (Step 7) ── */
   useEffect(() => {
-    if (stage === "banking" && banks.length === 0) {
+    if (stage !== "banking") return;
+    if (banks.length === 0) {
       setBanksLoading(true);
       financeService
         .getBanks()
@@ -559,7 +595,15 @@ export const FinanceLoanFlow: React.FC<FinanceLoanFlowProps> = ({
         .catch((err) => toast.error(extractFinanceError(err, "Failed to load supported banks.")))
         .finally(() => setBanksLoading(false));
     }
-  }, [stage, banks.length, toast]);
+    if (appPk && application?.schofee_loan_app_id && !loan360) {
+      financeService
+        .getLoan360(appPk)
+        .then((l360) => {
+          if (l360) setLoan360(l360);
+        })
+        .catch(() => {});
+    }
+  }, [stage, banks.length, appPk, application?.schofee_loan_app_id, loan360, toast]);
 
   const handleUploadBankStatements = async () => {
     const hasNonPdf = statementFiles.some((f) => !f.name.toLowerCase().endsWith(".pdf"));
@@ -760,33 +804,54 @@ export const FinanceLoanFlow: React.FC<FinanceLoanFlowProps> = ({
   };
 
   const checkSubmissionStatusOnce = useCallback(
-    async (subId: string) => {
+    async (subId: string, showFeedback = false) => {
       try {
+        setCheckingSubmission(true);
         const res = await financeService.getSubmissionStatus(appPk, subId);
         setSubmissionStatus(res);
         if (res?.submission?.status === "SUBMITTED" || res?.is_enrolled) {
           toast.success("Loan offer submitted & student auto-enrolled!");
           onEnrolled(res, application);
+        } else if (showFeedback) {
+          const curStatus = res?.submission?.status || "PROCESSING";
+          toast.info(`Current submission status: ${curStatus}. Please check again in a few minutes.`);
         }
       } catch (err) {
-        console.error("Failed polling submission status", err);
+        if (showFeedback) {
+          toast.error(extractFinanceError(err, "Failed to check submission status."));
+        } else {
+          console.error("Failed checking submission status", err);
+        }
+      } finally {
+        setCheckingSubmission(false);
       }
     },
     [appPk, application, onEnrolled, toast]
   );
 
+  // Check submission status once when opening Step 7 (no continuous polling)
   useEffect(() => {
+    const activeId = submissionId || application?.submission_id;
     if (
       stage !== "submit" ||
-      !submissionId ||
-      submissionStatus?.submission?.status === "SUBMITTED" ||
-      submissionStatus?.is_enrolled
+      !activeId ||
+      submissionStatus ||
+      application?.is_completed ||
+      application?.status === "ENROLLED" ||
+      application?.status === "SUBMITTED"
     ) {
       return;
     }
-    const id = setInterval(() => checkSubmissionStatusOnce(submissionId), 4000);
-    return () => clearInterval(id);
-  }, [stage, submissionId, submissionStatus, checkSubmissionStatusOnce]);
+    checkSubmissionStatusOnce(activeId, false);
+  }, [
+    stage,
+    submissionId,
+    application?.submission_id,
+    application?.is_completed,
+    application?.status,
+    submissionStatus,
+    checkSubmissionStatusOnce,
+  ]);
 
   const handleSubmitFinalOffer = async () => {
     if (!selectedOffer) return;
@@ -794,8 +859,18 @@ export const FinanceLoanFlow: React.FC<FinanceLoanFlowProps> = ({
       setBusy(true);
       const subRes = await financeService.submitOffer(appPk, selectedOffer.offerId);
       setSubmissionId(subRes.submissionId);
+      if (application) {
+        onApplicationChange({
+          ...application,
+          selected_offer_id: selectedOffer.offerId,
+          selected_nbfc_id: selectedOffer.nbfcId,
+          submission_id: subRes.submissionId,
+          submission_status: subRes.status || "PROCESSING",
+          resume_step: "SUBMIT_OFFER",
+        });
+      }
       toast.info("Offer submitted to lender. Checking confirmation & enrollment...");
-      await checkSubmissionStatusOnce(subRes.submissionId);
+      await checkSubmissionStatusOnce(subRes.submissionId, false);
     } catch (err) {
       toast.error(extractFinanceError(err, "Failed to submit offer to lender."));
     } finally {
@@ -845,10 +920,18 @@ export const FinanceLoanFlow: React.FC<FinanceLoanFlowProps> = ({
 
     if (application.credit_request_id || application.credit_status) {
       const creditStatus = (application.credit_status || "").toUpperCase();
+      const hasScore =
+        application.schofee_details?.creditScore != null ||
+        application.schofee_details?.applicants?.[0]?.creditScore != null ||
+        application.schofee_details?.studentInfo?.creditScore != null;
+      const resolvedStatus =
+        hasScore && (!creditStatus || creditStatus === "PROCESSING")
+          ? "COMPLETED"
+          : creditStatus || "PROCESSING";
       setCreditRes((prev) =>
         prev || {
           requestId: application.credit_request_id || "",
-          status: creditStatus || "PROCESSING",
+          status: resolvedStatus,
           otpRequired: creditStatus === "OTP_REQUIRED",
         }
       );
@@ -890,6 +973,25 @@ export const FinanceLoanFlow: React.FC<FinanceLoanFlowProps> = ({
       setSubmissionId((prev) => prev || application.submission_id || null);
     }
   }, [application, lastSyncedResumeKey]);
+
+  // Restore selectedOffer from offers API when resuming directly on Step 7
+  useEffect(() => {
+    if (stage !== "submit" || selectedOffer || !appPk || !application?.selected_offer_id) {
+      return;
+    }
+    let cancelled = false;
+    financeService
+      .getOffers(appPk)
+      .then((offs) => {
+        if (cancelled || !offs?.items?.length) return;
+        const matched = offs.items.find((o) => o.offerId === application.selected_offer_id);
+        if (matched) onSelectedOfferChange(matched);
+      })
+      .catch(() => {});
+    return () => {
+      cancelled = true;
+    };
+  }, [stage, selectedOffer, appPk, application?.selected_offer_id, onSelectedOfferChange]);
 
   const isRejected =
     (application?.resume_step || "").toUpperCase() === "REJECTED" ||
@@ -1038,7 +1140,27 @@ export const FinanceLoanFlow: React.FC<FinanceLoanFlowProps> = ({
             kycData={kycData}
             onChange={onKycChange}
             disabled={busy || Boolean(application?.schofee_student_id)}
-            existingStudentAadhaar={Boolean(existingStudentAadhaarFile || existingDocs?.doc_id_card)}
+            existingStudentAadhaar={Boolean(
+              existingStudentAadhaarFile ||
+                existingDocs?.doc_id_card ||
+                application?.schofee_details?.studentInfo?.aadharDocument
+            )}
+            existingDocUrls={{
+              studentAadhaar:
+                application?.schofee_details?.studentInfo?.aadharDocument ||
+                existingDocs?.doc_id_card ||
+                null,
+              studentPhoto:
+                application?.schofee_details?.studentInfo?.photo ||
+                existingDocs?.doc_photo ||
+                null,
+              applicantPan:
+                application?.schofee_details?.applicants?.[0]?.panDocument || null,
+              applicantAadhaar:
+                application?.schofee_details?.applicants?.[0]?.aadharDocument || null,
+              applicantPhoto:
+                application?.schofee_details?.applicants?.[0]?.photo || null,
+            }}
             fieldErrors={kycErrors}
             onClearError={(field) =>
               setKycErrors((prev) => (prev[field] ? { ...prev, [field]: undefined } : prev))
@@ -1088,7 +1210,9 @@ export const FinanceLoanFlow: React.FC<FinanceLoanFlowProps> = ({
           activePlans.find((p) => Number(p.months) === selectedPlanMonths) ||
           null;
         const formatInr = (val?: string | number | null) =>
-          val == null ? "—" : `₹${Number(val).toLocaleString("en-IN")}`;
+          val == null || val === ""
+            ? "—"
+            : `₹${Number(val).toLocaleString("en-IN", { maximumFractionDigits: 2 })}`;
 
         return (
           <div className="rounded-2xl border border-border bg-card p-4 sm:p-6 space-y-6">
@@ -1118,6 +1242,8 @@ export const FinanceLoanFlow: React.FC<FinanceLoanFlowProps> = ({
                 onAdvanceEmiCountChange={onAdvanceEmisChange}
                 downPayment={downPayment}
                 onDownPaymentChange={onDownPaymentChange}
+                discountAmount={discountAmount}
+                onDiscountAmountChange={onDiscountAmountChange}
                 maxTenureMonths={maxTenureMonths}
                 schofeeMonthPlans={activePlans}
                 disabled={busy || Boolean(application?.schofee_loan_app_id)}
@@ -1140,48 +1266,98 @@ export const FinanceLoanFlow: React.FC<FinanceLoanFlowProps> = ({
                 {selectedPlan ? (
                   <>
                     <div className="flex justify-between items-center">
-                      <span className="text-muted-foreground">Institute Fee</span>
+                      <span className="text-muted-foreground">Insight Institute Fee</span>
                       <span className="font-medium text-foreground">{formatInr(selectedPlan.institute_base_amount)}</span>
                     </div>
                     <div className="flex justify-between items-center">
-                      <span className="text-muted-foreground">ICSI Fees (Registration + Exam)</span>
+                      <span className="text-muted-foreground">ICSI Fees</span>
                       <span className="font-medium text-foreground">{formatInr(selectedPlan.icsi_fees_amount)}</span>
                     </div>
                     <div className="flex justify-between items-center pt-2 border-t border-indigo-200/50">
-                      <span className="font-semibold text-foreground">SchoFee Base Amount</span>
+                      <span className="font-semibold text-foreground">Total Fees</span>
                       <span className="font-semibold text-foreground">{formatInr(selectedPlan.schofee_base_amount)}</span>
                     </div>
-                    {selectedPlan.schofee_processing_fee_amount != null && (
-                      <div className="flex justify-between items-center text-xs text-muted-foreground">
-                        <span>
-                          Processing Fee ({Number(selectedPlan.schofee_processing_fee_percent ?? 1).toFixed(2)}%)
-                        </span>
-                        <span className="font-medium text-foreground">{formatInr(selectedPlan.schofee_processing_fee_amount)}</span>
-                      </div>
-                    )}
                     <div className="flex justify-between items-center pt-2 border-t border-indigo-200/60">
-                      <span className="font-bold text-foreground">Total SchoFee Course Amount</span>
+                      <span className="font-bold text-foreground">SchoFee Total Loan Amount</span>
                       <span className="text-base font-extrabold text-indigo-700 dark:text-indigo-300">
                         {formatInr(selectedPlan.schofee_total_amount)}
                       </span>
                     </div>
+                    {(downPayment || 0) > 0 && (
+                      <div className="flex justify-between items-center text-xs text-muted-foreground">
+                        <span>Less: Down Payment / Token</span>
+                        <span className="font-medium text-foreground">− {formatInr(downPayment)}</span>
+                      </div>
+                    )}
+                    {(discountAmount || 0) > 0 && (
+                      <div className="flex justify-between items-center text-xs text-muted-foreground">
+                        <span>Less: Discount Amount</span>
+                        <span className="font-medium text-emerald-700">− {formatInr(discountAmount)}</span>
+                      </div>
+                    )}
+                    <div className="flex justify-between items-center">
+                      <span className="text-muted-foreground">Total EMIs</span>
+                      <span className="font-semibold text-foreground">
+                        {Math.max(1, selectedPlanMonths - (advanceEmis || 0))} EMIs
+                      </span>
+                    </div>
                     <div className="flex justify-between items-center bg-card/80 rounded-lg border border-indigo-200/60 px-3 py-2">
-                      <span className="text-xs font-semibold text-foreground">Estimated Monthly Installment</span>
+                      <span className="text-xs font-semibold text-foreground">Monthly EMI</span>
                       <span className="text-sm font-extrabold text-indigo-700 dark:text-indigo-300">
-                        {formatInr(selectedPlan.schofee_per_installment_amount)} / month
+                        {formatInr(
+                          (downPayment || 0) + (discountAmount || 0) > 0
+                            ? Number(
+                                (
+                                  Math.max(
+                                    0,
+                                    Number(selectedPlan.schofee_total_amount || 0) -
+                                      (downPayment || 0) -
+                                      (discountAmount || 0)
+                                  ) / Math.max(1, selectedPlanMonths)
+                                ).toFixed(2)
+                              )
+                            : selectedPlan.schofee_per_installment_amount
+                        )}{" "}
+                        / month
                       </span>
                     </div>
                   </>
                 ) : (
                   <>
                     <div className="flex justify-between items-center">
-                      <span className="text-muted-foreground">Total Course Fee</span>
+                      <span className="text-muted-foreground">Total Fees</span>
                       <span className="font-semibold text-foreground">{formatInr(totalCourseFees)}</span>
                     </div>
+                    {(downPayment || 0) > 0 && (
+                      <div className="flex justify-between items-center text-xs text-muted-foreground">
+                        <span>Less: Down Payment / Token</span>
+                        <span className="font-medium text-foreground">− {formatInr(downPayment)}</span>
+                      </div>
+                    )}
+                    {(discountAmount || 0) > 0 && (
+                      <div className="flex justify-between items-center text-xs text-muted-foreground">
+                        <span>Less: Discount Amount</span>
+                        <span className="font-medium text-emerald-700">− {formatInr(discountAmount)}</span>
+                      </div>
+                    )}
+                    <div className="flex justify-between items-center">
+                      <span className="text-muted-foreground">Total EMIs</span>
+                      <span className="font-semibold text-foreground">
+                        {Math.max(1, selectedPlanMonths - (advanceEmis || 0))} EMIs
+                      </span>
+                    </div>
                     <div className="flex justify-between items-center pt-2 border-t border-indigo-200/50">
-                      <span className="text-xs font-semibold text-foreground">Estimated Monthly Installment ({selectedPlanMonths} Months)</span>
+                      <span className="text-xs font-semibold text-foreground">Monthly EMI ({selectedPlanMonths} Months)</span>
                       <span className="text-sm font-extrabold text-indigo-700 dark:text-indigo-300">
-                        {formatInr(Math.round(Math.max(0, totalCourseFees - (downPayment || 0)) / Math.max(1, selectedPlanMonths)))} / month
+                        {formatInr(
+                          Number(
+                            (
+                              Math.max(0, totalCourseFees - (downPayment || 0) - (discountAmount || 0)) /
+                              Math.max(1, selectedPlanMonths)
+                            ).toFixed(2)
+                          )
+                        )}{" "}
+                        / month
                       </span>
                     </div>
                   </>
@@ -1365,16 +1541,54 @@ export const FinanceLoanFlow: React.FC<FinanceLoanFlowProps> = ({
       )}
 
       {/* ─── STAGE 3: Credit Report & Bureau OTP (Step 6) ──────── */}
-      {stage === "credit" && (
+      {stage === "credit" && (() => {
+        const primaryApplicant = application?.schofee_details?.applicants?.[0];
+        const creditScore =
+          loan360?.studentDetail?.creditScore ??
+          application?.schofee_details?.creditScore ??
+          primaryApplicant?.creditScore ??
+          application?.schofee_details?.studentInfo?.creditScore ??
+          null;
+        const fetchedAtRaw =
+          primaryApplicant?.lastDateCreditScore ||
+          application?.schofee_details?.studentInfo?.lastTimeCreditScoreFetchDate ||
+          null;
+        const rawCreditStatus = (creditRes?.status || application?.credit_status || "").toUpperCase();
+        const isCreditDone =
+          creditScore != null ||
+          ["COMPLETED", "FETCHED", "READY"].includes(rawCreditStatus);
+        const displayCreditStatus = isCreditDone
+          ? ["COMPLETED", "FETCHED"].includes(rawCreditStatus)
+            ? rawCreditStatus
+            : "COMPLETED"
+          : rawCreditStatus || "PROCESSING";
+        const scoreNum = creditScore != null ? Number(creditScore) : null;
+        const scoreTier =
+          scoreNum == null
+            ? null
+            : scoreNum >= 750
+              ? { label: "Excellent", cls: "bg-emerald-100 text-emerald-800 border-emerald-200" }
+              : scoreNum >= 700
+                ? { label: "Good", cls: "bg-blue-100 text-blue-800 border-blue-200" }
+                : scoreNum >= 650
+                  ? { label: "Fair", cls: "bg-amber-100 text-amber-800 border-amber-200" }
+                  : { label: "Low", cls: "bg-red-100 text-red-800 border-red-200" };
+
+        return (
         <div className="rounded-2xl border border-border bg-card p-4 sm:p-6 space-y-5">
-          <div className="flex items-center gap-2 pb-3 border-b border-border/60">
-            <FileSearch className="w-5 h-5 text-primary" />
-            <div>
-              <h3 className="font-bold text-sm sm:text-base">Step 4: Credit Report &amp; Bureau OTP</h3>
-              <p className="text-xs text-muted-foreground">
-                Request credit bureau report. If Bureau OTP is required, verify below.
-              </p>
+          <div className="flex items-center justify-between gap-2 pb-3 border-b border-border/60">
+            <div className="flex items-center gap-2">
+              <FileSearch className="w-5 h-5 text-primary" />
+              <div>
+                <h3 className="font-bold text-sm sm:text-base">Step 4: Credit Report &amp; Bureau OTP</h3>
+                <p className="text-xs text-muted-foreground">
+                  Request credit bureau report. If Bureau OTP is required, verify below.
+                </p>
+              </div>
             </div>
+            <Button type="button" variant="outline" size="sm" disabled={busy} onClick={handleRefreshCreditStatus}>
+              <RefreshCw className={`w-3.5 h-3.5 mr-1.5 ${busy ? "animate-spin" : ""}`} /> Refresh
+            </Button>
           </div>
 
           {application?.participants && application.participants.length > 1 && (
@@ -1451,11 +1665,79 @@ export const FinanceLoanFlow: React.FC<FinanceLoanFlowProps> = ({
               </div>
             </div>
           ) : (
-            <div className="rounded-xl border border-emerald-300 bg-emerald-50/50 p-4 flex items-center gap-3 text-xs sm:text-sm text-emerald-900">
-              <CheckCircle2 className="w-5 h-5 text-emerald-600 shrink-0" />
-              <span>
-                Credit report request submitted (Status: <strong>{creditRes.status}</strong>). You can proceed to bank statements.
-              </span>
+            <div
+              className={`rounded-2xl border p-4 sm:p-5 space-y-4 ${
+                isCreditDone
+                  ? "border-emerald-300 bg-emerald-50/40 dark:bg-emerald-950/20"
+                  : "border-blue-200 bg-blue-50/40 dark:bg-blue-950/20"
+              }`}
+            >
+              <div className="flex flex-wrap items-center justify-between gap-3">
+                <div className="flex items-center gap-2.5">
+                  {isCreditDone ? (
+                    <CheckCircle2 className="w-5 h-5 text-emerald-600 shrink-0" />
+                  ) : (
+                    <Clock className="w-5 h-5 text-blue-600 shrink-0 animate-pulse" />
+                  )}
+                  <div>
+                    <div className="text-sm font-bold text-foreground">
+                      {isCreditDone ? "Credit Bureau Report Fetched" : "Credit Report Request Submitted"}
+                    </div>
+                    <div className="text-xs text-muted-foreground">
+                      {isCreditDone
+                        ? "Credit profile has been verified and retrieved."
+                        : "Bureau check is in progress. Click Refresh or proceed to bank statements."}
+                    </div>
+                  </div>
+                </div>
+                <Badge
+                  className={
+                    isCreditDone
+                      ? "bg-emerald-600 text-white text-xs"
+                      : "bg-blue-600 text-white text-xs"
+                  }
+                >
+                  {displayCreditStatus}
+                </Badge>
+              </div>
+
+              <div className="grid grid-cols-1 sm:grid-cols-3 gap-3">
+                <div className="rounded-xl border border-border/70 bg-card p-3.5 flex items-center justify-between gap-2">
+                  <div>
+                    <span className="text-[11px] font-medium text-muted-foreground block">Credit Score</span>
+                    <span className="text-2xl font-extrabold text-foreground">
+                      {scoreNum != null ? scoreNum : "—"}
+                    </span>
+                    {scoreNum != null && (
+                      <span className="text-[11px] text-muted-foreground ml-1">/ 900</span>
+                    )}
+                  </div>
+                  {scoreTier && (
+                    <Badge variant="outline" className={`text-[11px] font-semibold ${scoreTier.cls}`}>
+                      {scoreTier.label}
+                    </Badge>
+                  )}
+                </div>
+
+                <div className="rounded-xl border border-border/70 bg-card p-3.5 space-y-0.5">
+                  <span className="text-[11px] font-medium text-muted-foreground block">Applicant</span>
+                  <span className="text-xs sm:text-sm font-semibold text-foreground block truncate">
+                    {primaryApplicant?.name || application?.participants?.[0]?.full_name || "—"}
+                  </span>
+                  {primaryApplicant?.pan && (
+                    <span className="text-[11px] font-mono text-muted-foreground block">
+                      PAN: {primaryApplicant.pan}
+                    </span>
+                  )}
+                </div>
+
+                <div className="rounded-xl border border-border/70 bg-card p-3.5 space-y-0.5">
+                  <span className="text-[11px] font-medium text-muted-foreground block">Last Fetched</span>
+                  <span className="text-xs font-semibold text-foreground block">
+                    {fetchedAtRaw ? new Date(fetchedAtRaw).toLocaleString("en-IN") : "Pending"}
+                  </span>
+                </div>
+              </div>
             </div>
           )}
 
@@ -1472,20 +1754,65 @@ export const FinanceLoanFlow: React.FC<FinanceLoanFlowProps> = ({
             </Button>
           </div>
         </div>
-      )}
+        );
+      })()}
 
       {/* ─── STAGE 4: Bank Statements & Banking Report (Step 7) ── */}
-      {stage === "banking" && (
+      {stage === "banking" && (() => {
+        const isBankingOptional = loan360?.isBankingReportRequired === false;
+
+        return (
         <div className="rounded-2xl border border-border bg-card p-4 sm:p-6 space-y-5">
-          <div className="flex items-center gap-2 pb-3 border-b border-border/60">
-            <Building2 className="w-5 h-5 text-primary" />
-            <div>
-              <h3 className="font-bold text-sm sm:text-base">Step 5: Bank Statements &amp; Banking Report</h3>
-              <p className="text-xs text-muted-foreground">
-                Upload PDF bank statement(s), validate them, and request your banking report.
-              </p>
+          <div className="flex flex-wrap items-center justify-between gap-2 pb-3 border-b border-border/60">
+            <div className="flex items-center gap-2">
+              <Building2 className="w-5 h-5 text-primary" />
+              <div>
+                <h3 className="font-bold text-sm sm:text-base">Step 5: Bank Statements &amp; Banking Report</h3>
+                <p className="text-xs text-muted-foreground">
+                  {isBankingOptional
+                    ? "Bank statement upload is not required for this application."
+                    : "Upload PDF bank statement(s), validate them, and request your banking report."}
+                </p>
+              </div>
             </div>
+            {loan360 && (
+              <Badge
+                variant="outline"
+                className={
+                  isBankingOptional
+                    ? "text-[11px] bg-emerald-50 text-emerald-700 border-emerald-200"
+                    : "text-[11px] bg-amber-50 text-amber-800 border-amber-200"
+                }
+              >
+                {isBankingOptional ? "Optional • Can Skip" : "Required"}
+              </Badge>
+            )}
           </div>
+
+          {isBankingOptional && (
+            <div className="rounded-2xl border border-emerald-300 bg-emerald-50/60 dark:bg-emerald-950/25 p-4 sm:p-5 flex flex-col sm:flex-row sm:items-center justify-between gap-4">
+              <div className="flex items-start gap-3">
+                <div className="w-9 h-9 rounded-xl bg-emerald-100 dark:bg-emerald-900/50 flex items-center justify-center shrink-0">
+                  <CheckCircle2 className="w-5 h-5 text-emerald-600" />
+                </div>
+                <div className="space-y-1">
+                  <h4 className="text-sm font-bold text-emerald-950 dark:text-emerald-100">
+                    Bank Statement Not Required — You Can Skip This Step
+                  </h4>
+                  <p className="text-xs text-emerald-800/90 dark:text-emerald-200/85 leading-relaxed">
+                    Based on your loan profile, SchoFee does not require bank statement verification. You can skip this step and proceed directly to CAM &amp; NBFC Offers, or upload statements below if requested later.
+                  </p>
+                </div>
+              </div>
+              <Button
+                type="button"
+                onClick={() => setStage("reports_offers")}
+                className="bg-emerald-600 hover:bg-emerald-700 text-white font-semibold shrink-0"
+              >
+                Skip &amp; Continue <ArrowRight className="w-4 h-4 ml-1.5" />
+              </Button>
+            </div>
+          )}
 
           <div className="grid grid-cols-1 sm:grid-cols-2 gap-4">
             <div className="space-y-1.5">
@@ -1655,11 +1982,13 @@ export const FinanceLoanFlow: React.FC<FinanceLoanFlowProps> = ({
               onClick={() => setStage("reports_offers")}
               className="bg-primary text-black hover:bg-primary/90 font-semibold"
             >
-              Next: Reports &amp; Offers <ArrowRight className="w-4 h-4 ml-2" />
+              {isBankingOptional ? "Skip & Next: Offers" : "Next: Reports & Offers"}{" "}
+              <ArrowRight className="w-4 h-4 ml-2" />
             </Button>
           </div>
         </div>
-      )}
+        );
+      })()}
 
       {/* ─── STAGE 5: Reports, Loan 360, CAM Check & Offers (Steps 8–9) ── */}
       {stage === "reports_offers" && (
@@ -1681,125 +2010,256 @@ export const FinanceLoanFlow: React.FC<FinanceLoanFlowProps> = ({
 
           {/* Status Summary */}
           <div className="grid grid-cols-1 sm:grid-cols-3 gap-3 text-xs">
-            <div className="rounded-xl border border-border p-3 bg-muted/20">
-              <span className="text-muted-foreground block">Credit Report</span>
-              <span className="font-bold text-sm text-foreground">
-                {loan360?.isCreditReportFetched ? "Completed" : "Processing..."}
-              </span>
-              {loan360?.studentDetail?.creditScore != null && (
-                <span className="block text-[11px] text-emerald-700 font-semibold mt-0.5">
-                  Credit Score: {loan360.studentDetail.creditScore}
-                </span>
-              )}
-            </div>
-            <div className="rounded-xl border border-border p-3 bg-muted/20">
-              <span className="text-muted-foreground block">Banking Report</span>
-              <span className="font-bold text-sm text-foreground">
-                {loan360?.isBankingReportFetched ? "Completed" : "Processing..."}
-              </span>
-            </div>
-            <div className="rounded-xl border border-border p-3 bg-muted/20">
-              <span className="text-muted-foreground block">CAM Readiness</span>
-              <span className="font-bold text-sm text-foreground">
-                {camReady?.isProceedForCamReport ? "Ready for Offers" : "Pending Reports"}
-              </span>
-              {loan360?.loanDetail?.currentStatus && (
-                <span className="block text-[11px] text-muted-foreground mt-0.5">
-                  Loan 360: {loan360.loanDetail.currentStatus}
-                  {loan360.loanDetail.nbfcBankName ? ` (${loan360.loanDetail.nbfcBankName})` : ""}
-                </span>
-              )}
-            </div>
+            {(() => {
+              const creditScoreVal =
+                loan360?.studentDetail?.creditScore ??
+                application?.schofee_details?.creditScore ??
+                application?.schofee_details?.applicants?.[0]?.creditScore;
+              const creditDone = Boolean(loan360?.isCreditReportFetched || creditScoreVal != null);
+              const bankingNotReq = loan360?.isBankingReportRequired === false;
+              const bankingDone = Boolean(loan360?.isBankingReportFetched);
+              const camDone = Boolean(camReady?.isProceedForCamReport);
+
+              return (
+                <>
+                  <div className="rounded-xl border border-border p-3.5 bg-muted/20 space-y-1.5">
+                    <div className="flex items-center justify-between gap-2">
+                      <span className="text-muted-foreground font-medium">Credit Report</span>
+                      <Badge
+                        variant="outline"
+                        className={
+                          creditDone
+                            ? "text-[10px] bg-emerald-50 text-emerald-700 border-emerald-200"
+                            : "text-[10px] bg-amber-50 text-amber-700 border-amber-200"
+                        }
+                      >
+                        {creditDone ? "Completed" : "Processing"}
+                      </Badge>
+                    </div>
+                    <div className="font-bold text-sm text-foreground">
+                      {creditScoreVal != null ? `Score: ${creditScoreVal} / 900` : creditDone ? "Fetched" : "Pending..."}
+                    </div>
+                    {loan360?.creditReportFetchedTime && (
+                      <span className="block text-[11px] text-muted-foreground">
+                        Fetched {new Date(loan360.creditReportFetchedTime).toLocaleDateString("en-IN")}
+                      </span>
+                    )}
+                  </div>
+
+                  <div className="rounded-xl border border-border p-3.5 bg-muted/20 space-y-1.5">
+                    <div className="flex items-center justify-between gap-2">
+                      <span className="text-muted-foreground font-medium">Banking Report</span>
+                      <Badge
+                        variant="outline"
+                        className={
+                          bankingNotReq
+                            ? "text-[10px] bg-slate-100 text-slate-700 border-slate-200"
+                            : bankingDone
+                              ? "text-[10px] bg-emerald-50 text-emerald-700 border-emerald-200"
+                              : "text-[10px] bg-amber-50 text-amber-700 border-amber-200"
+                        }
+                      >
+                        {bankingNotReq ? "Not Required" : bankingDone ? "Completed" : "Processing"}
+                      </Badge>
+                    </div>
+                    <div className="font-bold text-sm text-foreground">
+                      {bankingNotReq ? "Skipped" : bankingDone ? "Verified" : "Pending..."}
+                    </div>
+                    <span className="block text-[11px] text-muted-foreground">
+                      {bankingNotReq
+                        ? "Bank statement not required"
+                        : loan360?.bankingReportFetchedTime
+                          ? `Fetched ${new Date(loan360.bankingReportFetchedTime).toLocaleDateString("en-IN")}`
+                          : "Awaiting bank statement"}
+                    </span>
+                  </div>
+
+                  <div className="rounded-xl border border-border p-3.5 bg-muted/20 space-y-1.5">
+                    <div className="flex items-center justify-between gap-2">
+                      <span className="text-muted-foreground font-medium">CAM Readiness</span>
+                      <Badge
+                        variant="outline"
+                        className={
+                          camDone
+                            ? "text-[10px] bg-emerald-50 text-emerald-700 border-emerald-200"
+                            : "text-[10px] bg-amber-50 text-amber-700 border-amber-200"
+                        }
+                      >
+                        {camDone ? "Ready" : "Pending"}
+                      </Badge>
+                    </div>
+                    <div className="font-bold text-sm text-foreground">
+                      {camDone ? "Ready for Offers" : "Pending Reports"}
+                    </div>
+                    {loan360?.loanDetail?.currentStatus && (
+                      <span className="block text-[11px] text-muted-foreground truncate">
+                        {loan360.loanDetail.currentStatus}
+                        {loan360.loanDetail.nbfcBankName ? ` (${loan360.loanDetail.nbfcBankName})` : ""}
+                      </span>
+                    )}
+                  </div>
+                </>
+              );
+            })()}
           </div>
 
-          {/* PDF Reports */}
+          {/* Generated Assessment Reports */}
           {reports?.studentReports && reports.studentReports.length > 0 && (
-            <div className="space-y-2">
-              <Label className="text-xs font-semibold">Generated Assessment Reports</Label>
-              <div className="flex flex-wrap gap-2">
-                {reports.studentReports.map((r, idx) => (
-                  <a
-                    key={idx}
-                    href={r.filePath}
-                    target="_blank"
-                    rel="noreferrer"
-                    className="inline-flex items-center gap-1.5 px-3 py-1.5 rounded-lg border border-border bg-muted/30 hover:bg-muted text-xs font-medium"
-                  >
-                    <FileText className="w-3.5 h-3.5 text-primary" />
-                    <span>{r.name}</span>
-                    <ExternalLink className="w-3 h-3" />
-                  </a>
-                ))}
+            <div className="space-y-2.5">
+              <Label className="text-xs font-semibold uppercase tracking-wider text-muted-foreground">
+                Generated Assessment Reports ({reports.studentReports.length})
+              </Label>
+              <div className="grid grid-cols-1 sm:grid-cols-2 gap-3">
+                {reports.studentReports.map((r, idx) => {
+                  const isCam = r.reportType === 8 || /cam\s*report/i.test(r.name);
+                  const isCredit = r.reportType === 1 || /credit/i.test(r.name);
+                  const isExcel = /\.xlsx?(\?|$)/i.test(r.filePath || "");
+                  const displayTitle = isCam
+                    ? `CAM Assessment Report${reports.studentName ? ` — ${reports.studentName}` : ""}`
+                    : r.name.replace(/^Credit Analytics Report of Partner\s*-\s*/i, "Credit Analytics Report — ");
+
+                  return (
+                    <a
+                      key={idx}
+                      href={r.filePath}
+                      target="_blank"
+                      rel="noreferrer"
+                      className="group rounded-xl border border-border bg-muted/15 hover:bg-muted/40 hover:border-primary/50 p-3.5 flex items-center justify-between gap-3 transition-all"
+                    >
+                      <div className="flex items-center gap-3 min-w-0">
+                        <div
+                          className={`w-9 h-9 rounded-lg flex items-center justify-center shrink-0 ${
+                            isCam
+                              ? "bg-indigo-100 text-indigo-700 dark:bg-indigo-900/50 dark:text-indigo-300"
+                              : "bg-amber-100 text-amber-700 dark:bg-amber-900/50 dark:text-amber-300"
+                          }`}
+                        >
+                          <FileText className="w-4 h-4" />
+                        </div>
+                        <div className="min-w-0">
+                          <span className="text-xs font-semibold text-foreground block truncate">
+                            {displayTitle}
+                          </span>
+                          <div className="flex items-center gap-2 mt-0.5 text-[11px] text-muted-foreground">
+                            <span>{isCam ? "CAM Sheet" : isCredit ? "Credit Bureau" : "Assessment"}</span>
+                            <span>•</span>
+                            <span className="font-mono uppercase">{isExcel ? "XLSX" : "PDF"}</span>
+                          </div>
+                        </div>
+                      </div>
+                      <span className="inline-flex items-center gap-1 text-xs font-semibold text-primary group-hover:underline shrink-0">
+                        Open <ExternalLink className="w-3.5 h-3.5" />
+                      </span>
+                    </a>
+                  );
+                })}
               </div>
             </div>
           )}
 
-          {/* Trigger Offer Evaluation */}
-          <div className="space-y-3">
-            <Button
-              type="button"
-              disabled={!camReady?.isProceedForCamReport || evaluatingOffers}
-              onClick={handleEvaluateOffers}
-              className="bg-primary text-black hover:bg-primary/90 font-semibold"
-            >
-              {evaluatingOffers && offersData?.evaluationStatus !== "READY" ? (
-                <>
-                  <Loader2 className="w-4 h-4 mr-2 animate-spin" /> Evaluating Offers...
-                </>
-              ) : (
-                "Evaluate Eligible NBFC Offers"
-              )}
-            </Button>
+          {/* Trigger Offer Evaluation & Offers List */}
+          <div className="space-y-4 pt-2 border-t border-border/60">
+            <div className="flex flex-wrap items-center justify-between gap-3">
+              <div className="flex items-center gap-2 flex-wrap">
+                <h4 className="text-xs font-semibold uppercase tracking-wider text-muted-foreground">
+                  Eligible NBFC Offers
+                </h4>
+                {offersData?.evaluationStatus && (
+                  <Badge
+                    variant="outline"
+                    className={
+                      offersData.evaluationStatus === "READY"
+                        ? "text-[10px] bg-emerald-50 text-emerald-700 border-emerald-200"
+                        : "text-[10px]"
+                    }
+                  >
+                    {offersData.evaluationStatus}
+                  </Badge>
+                )}
+                {offersData?.policyEvaluationStatus && (
+                  <Badge variant="secondary" className="text-[10px]">
+                    {offersData.policyEvaluationStatus}
+                  </Badge>
+                )}
+              </div>
+
+              <Button
+                type="button"
+                size="sm"
+                disabled={!camReady?.isProceedForCamReport || evaluatingOffers}
+                onClick={handleEvaluateOffers}
+                className="bg-primary text-black hover:bg-primary/90 font-semibold"
+              >
+                {evaluatingOffers && offersData?.evaluationStatus !== "READY" ? (
+                  <>
+                    <Loader2 className="w-4 h-4 mr-2 animate-spin" /> Evaluating Offers...
+                  </>
+                ) : offersData?.evaluationStatus === "READY" && (offersData?.items?.length || 0) > 0 ? (
+                  "Re-evaluate NBFC Offers"
+                ) : (
+                  "Evaluate Eligible NBFC Offers"
+                )}
+              </Button>
+            </div>
 
             {offersData && (
               <div className="space-y-3">
-                <div className="flex items-center gap-2 text-xs">
-                  <span className="font-semibold">Evaluation:</span>
-                  <Badge variant="outline">{offersData.evaluationStatus || "PENDING"}</Badge>
-                  {offersData.policyEvaluationStatus && (
-                    <Badge variant="secondary">{offersData.policyEvaluationStatus}</Badge>
-                  )}
-                </div>
-
                 {offersData.items && offersData.items.length > 0 ? (
-                  <div className="grid grid-cols-1 sm:grid-cols-2 gap-3">
+                  <div className="grid grid-cols-1 sm:grid-cols-2 gap-3.5">
                     {offersData.items.map((offer) => {
                       const isSelected = selectedOffer?.offerId === offer.offerId;
                       return (
                         <div
                           key={offer.offerId}
-                          className={`rounded-xl border-2 p-4 space-y-3 transition-all ${
-                            isSelected ? "border-primary bg-primary/5" : "border-border bg-background"
+                          className={`rounded-2xl border-2 p-4 space-y-3.5 transition-all ${
+                            isSelected ? "border-primary bg-primary/5 shadow-xs" : "border-border bg-background"
                           }`}
                         >
-                          <div className="flex items-center justify-between">
-                            <span className="font-bold text-sm">{offer.lenderName}</span>
-                            <Badge className="bg-emerald-100 text-emerald-800 border-0">
-                              {offer.tenureInMonths} Months
-                            </Badge>
+                          <div className="flex items-start justify-between gap-2">
+                            <div className="min-w-0">
+                              <span className="font-bold text-sm text-foreground block truncate">
+                                {offer.lenderName}
+                              </span>
+                              <span className="text-[11px] text-muted-foreground">
+                                {offer.remainingEmi ?? offer.tenureInMonths} EMIs
+                                {offer.advancedEmi ? ` • ${offer.advancedEmi} Advance` : ""}
+                              </span>
+                            </div>
+                            <div className="flex items-center gap-1.5 shrink-0">
+                              {isSelected && (
+                                <Badge className="bg-primary text-black text-[10px] font-bold">
+                                  Selected
+                                </Badge>
+                              )}
+                              <Badge className="bg-emerald-100 text-emerald-800 border-0 text-[11px]">
+                                {offer.tenureInMonths} Months
+                              </Badge>
+                            </div>
                           </div>
-                          <div className="grid grid-cols-2 gap-2 text-xs">
+
+                          <div className="grid grid-cols-2 gap-2.5 rounded-xl bg-muted/30 border border-border/50 p-3 text-xs">
                             <div>
-                              <span className="text-muted-foreground block">Monthly EMI</span>
-                              <span className="font-bold text-sm">
-                                ₹{Number(offer.emiAmount).toLocaleString("en-IN")}/mo
+                              <span className="text-muted-foreground block text-[11px]">Monthly EMI</span>
+                              <span className="font-bold text-sm text-foreground">
+                                ₹{Number(offer.emiAmount).toLocaleString("en-IN", { maximumFractionDigits: 2 })}/mo
                               </span>
                             </div>
                             <div>
-                              <span className="text-muted-foreground block">Processing Fee</span>
-                              <span className="font-semibold">
-                                ₹{Number(offer.processingFee).toLocaleString("en-IN")}
+                              <span className="text-muted-foreground block text-[11px]">Loan Amount</span>
+                              <span className="font-semibold text-foreground">
+                                ₹{Number(offer.loanAmount ?? 0).toLocaleString("en-IN", { maximumFractionDigits: 2 })}
                               </span>
                             </div>
                           </div>
+
                           <Button
                             type="button"
                             size="sm"
                             disabled={busy}
                             onClick={() => handleSelectOfferAndCheckFee(offer)}
-                            className="w-full bg-primary text-black hover:bg-primary/90 font-semibold"
+                            className="w-full bg-primary text-black hover:bg-primary/90 font-semibold h-9"
                           >
-                            Select Offer &amp; Proceed
+                            {isSelected ? "Selected • Proceed to Submit" : "Select Offer & Proceed"}
                           </Button>
                         </div>
                       );
@@ -1818,18 +2278,7 @@ export const FinanceLoanFlow: React.FC<FinanceLoanFlowProps> = ({
             <Button type="button" variant="outline" onClick={() => setStage("banking")}>
               Back
             </Button>
-            {!selectedOffer && !isEnrolled && (
-            <div className="rounded-xl border border-amber-300 bg-amber-50/60 dark:bg-amber-950/20 p-4 flex flex-wrap items-center justify-between gap-3 text-xs">
-              <span className="text-amber-900 dark:text-amber-200 font-medium">
-                No NBFC offer selected yet. Return to Step 6 (CAM &amp; Offers) to select an eligible offer.
-              </span>
-              <Button type="button" size="sm" variant="outline" onClick={() => setStage("reports_offers")}>
-                Go to Offers
-              </Button>
-            </div>
-          )}
-
-          {selectedOffer && (
+            {selectedOffer && (
               <Button
                 type="button"
                 onClick={() => setStage("submit")}
@@ -1843,7 +2292,11 @@ export const FinanceLoanFlow: React.FC<FinanceLoanFlowProps> = ({
       )}
 
       {/* ─── STAGE 6: Processing Fee & Final Submit (Steps 10–11) ─── */}
-      {stage === "submit" && (
+      {stage === "submit" && (() => {
+        const activeSubmissionId = submissionId || application?.submission_id || null;
+        const hasSubmittedOffer = Boolean(activeSubmissionId);
+
+        return (
         <div className="rounded-2xl border border-border bg-card p-4 sm:p-6 space-y-6">
           <div className="flex items-center gap-2 pb-3 border-b border-border/60">
             <CreditCard className="w-5 h-5 text-primary" />
@@ -1855,7 +2308,7 @@ export const FinanceLoanFlow: React.FC<FinanceLoanFlowProps> = ({
             </div>
           </div>
 
-          {!selectedOffer && !isEnrolled && (
+          {!selectedOffer && !isEnrolled && !hasSubmittedOffer && !application?.selected_offer_id && (
             <div className="rounded-xl border border-amber-300 bg-amber-50/60 dark:bg-amber-950/20 p-4 flex flex-wrap items-center justify-between gap-3 text-xs">
               <span className="text-amber-900 dark:text-amber-200 font-medium">
                 No NBFC offer selected yet. Return to Step 6 (CAM &amp; Offers) to select an eligible offer.
@@ -1867,22 +2320,35 @@ export const FinanceLoanFlow: React.FC<FinanceLoanFlowProps> = ({
           )}
 
           {selectedOffer && (
-            <div className="rounded-xl border border-border bg-muted/20 p-4 grid grid-cols-3 gap-3 text-xs">
-              <div>
-                <span className="text-muted-foreground block">Lender</span>
-                <span className="font-bold text-foreground">{selectedOffer.lenderName}</span>
+            <div className="rounded-2xl border border-border bg-muted/20 p-4 space-y-3">
+              <div className="flex items-center justify-between gap-2 pb-2 border-b border-border/50">
+                <div className="flex items-center gap-2 min-w-0">
+                  <Landmark className="w-4 h-4 text-primary shrink-0" />
+                  <span className="font-bold text-sm text-foreground truncate">{selectedOffer.lenderName}</span>
+                </div>
+                <Badge className="bg-emerald-100 text-emerald-800 border-0 text-[11px] shrink-0">
+                  {selectedOffer.tenureInMonths} Months Plan
+                </Badge>
               </div>
-              <div>
-                <span className="text-muted-foreground block">EMI</span>
-                <span className="font-bold text-foreground">
-                  ₹{Number(selectedOffer.emiAmount).toLocaleString("en-IN")}/mo ({selectedOffer.tenureInMonths}m)
-                </span>
-              </div>
-              <div>
-                <span className="text-muted-foreground block">Processing Fee</span>
-                <span className="font-bold text-foreground">
-                  ₹{Number(selectedOffer.processingFee).toLocaleString("en-IN")}
-                </span>
+              <div className="grid grid-cols-1 sm:grid-cols-3 gap-3 text-xs">
+                <div className="rounded-xl bg-card border border-border/60 p-3">
+                  <span className="text-muted-foreground block text-[11px]">Loan Amount</span>
+                  <span className="font-bold text-sm text-foreground">
+                    ₹{Number(selectedOffer.loanAmount ?? 0).toLocaleString("en-IN", { maximumFractionDigits: 2 })}
+                  </span>
+                </div>
+                <div className="rounded-xl bg-card border border-border/60 p-3">
+                  <span className="text-muted-foreground block text-[11px]">Monthly EMI</span>
+                  <span className="font-bold text-sm text-foreground">
+                    ₹{Number(selectedOffer.emiAmount).toLocaleString("en-IN", { maximumFractionDigits: 2 })}/mo
+                  </span>
+                </div>
+                <div className="rounded-xl bg-card border border-border/60 p-3">
+                  <span className="text-muted-foreground block text-[11px]">Processing Fee</span>
+                  <span className="font-bold text-sm text-foreground">
+                    ₹{Number(selectedOffer.processingFee).toLocaleString("en-IN", { maximumFractionDigits: 2 })}
+                  </span>
+                </div>
               </div>
             </div>
           )}
@@ -1920,30 +2386,64 @@ export const FinanceLoanFlow: React.FC<FinanceLoanFlowProps> = ({
           )}
 
           {(processingFee?.status === "PAID" || processingFee?.status === "NOT_REQUIRED") && (
-            <div className="rounded-xl border border-emerald-300 bg-emerald-50/60 p-3 text-xs text-emerald-900 flex items-center gap-2">
-              <CheckCircle2 className="w-4 h-4 text-emerald-600 shrink-0" />
-              <span>Processing fee status: <strong>{processingFee.status}</strong>. Ready to submit offer!</span>
+            <div className="rounded-xl border border-emerald-200 bg-emerald-50/60 dark:bg-emerald-950/20 px-4 py-3 text-xs text-emerald-900 dark:text-emerald-200 flex items-center justify-between gap-2">
+              <div className="flex items-center gap-2">
+                <CheckCircle2 className="w-4 h-4 text-emerald-600 shrink-0" />
+                <span>
+                  Processing Fee:{" "}
+                  <strong>
+                    {processingFee.status === "NOT_REQUIRED" ? "Not Required" : "Paid"}
+                  </strong>
+                  {!hasSubmittedOffer && !isEnrolled ? " — Ready to submit offer." : ""}
+                </span>
+              </div>
+              <Badge variant="outline" className="text-[10px] bg-emerald-100/70 text-emerald-800 border-emerald-300">
+                {processingFee.status}
+              </Badge>
             </div>
           )}
 
           {/* Submission Status */}
-          {submissionId && !isEnrolled && (
-            <div className="rounded-xl border border-blue-200 bg-blue-50/60 p-4 flex items-center justify-between gap-3 text-xs text-blue-900">
-              <div className="flex items-center gap-2">
-                <Clock className="w-4 h-4 animate-spin text-blue-600" />
+          {activeSubmissionId && !isEnrolled && (
+            <div className="rounded-2xl border border-blue-200 dark:border-blue-900 bg-blue-50/60 dark:bg-blue-950/25 p-4 sm:p-5 space-y-3">
+              <div className="flex flex-wrap items-start justify-between gap-3">
+                <div className="flex items-start gap-3">
+                  <div className="w-9 h-9 rounded-xl bg-blue-100 dark:bg-blue-900/50 flex items-center justify-center shrink-0">
+                    <Clock className="w-5 h-5 text-blue-600" />
+                  </div>
+                  <div className="space-y-1">
+                    <div className="flex items-center gap-2 flex-wrap">
+                      <h4 className="text-sm font-bold text-blue-950 dark:text-blue-100">
+                        Loan Offer Submitted — Verification in Progress
+                      </h4>
+                      <Badge className="bg-blue-600 text-white text-[10px]">
+                        {submissionStatus?.submission?.status || application?.submission_status || "PROCESSING"}
+                      </Badge>
+                    </div>
+                    <p className="text-[11px] font-mono text-blue-800/80 dark:text-blue-300/80">
+                      Submission ID: {activeSubmissionId}
+                    </p>
+                  </div>
+                </div>
+
+                <Button
+                  type="button"
+                  size="sm"
+                  disabled={checkingSubmission}
+                  onClick={() => checkSubmissionStatusOnce(activeSubmissionId, true)}
+                  className="bg-blue-600 hover:bg-blue-700 text-white font-semibold shrink-0"
+                >
+                  <RefreshCw className={`w-3.5 h-3.5 mr-1.5 ${checkingSubmission ? "animate-spin" : ""}`} />
+                  {checkingSubmission ? "Checking..." : "Check Now"}
+                </Button>
+              </div>
+
+              <div className="rounded-xl bg-background/80 border border-blue-200/70 px-3.5 py-2.5 text-xs text-blue-900 dark:text-blue-200 flex items-start gap-2">
+                <AlertCircle className="w-4 h-4 text-blue-600 shrink-0 mt-0.5" />
                 <span>
-                  Submission <strong>{submissionId}</strong> status:{" "}
-                  <strong>{submissionStatus?.submission?.status || "ACCEPTED"}</strong> (polling for enrollment...)
+                  Lender confirmation and auto-enrollment can take a few minutes. <strong>Please refresh after 5 minutes</strong> and click <strong>Check Now</strong> to see the updated status.
                 </span>
               </div>
-              <Button
-                type="button"
-                variant="outline"
-                size="sm"
-                onClick={() => checkSubmissionStatusOnce(submissionId)}
-              >
-                Check Now
-              </Button>
             </div>
           )}
 
@@ -1973,13 +2473,12 @@ export const FinanceLoanFlow: React.FC<FinanceLoanFlowProps> = ({
               Back to Offers
             </Button>
 
-            {!isEnrolled && (
+            {!isEnrolled && !hasSubmittedOffer && (
               <Button
                 type="button"
                 disabled={
                   busy ||
                   !selectedOffer ||
-                  Boolean(submissionId) ||
                   processingFee?.status === "PAYMENT_REQUIRED"
                 }
                 onClick={handleSubmitFinalOffer}
@@ -1991,7 +2490,8 @@ export const FinanceLoanFlow: React.FC<FinanceLoanFlowProps> = ({
             )}
           </div>
         </div>
-      )}
+        );
+      })()}
     </div>
   );
 };

@@ -20,6 +20,8 @@ interface FinanceLoanConfigCardProps {
   onAdvanceEmiCountChange: (count: number) => void;
   downPayment: number;
   onDownPaymentChange: (amount: number) => void;
+  discountAmount?: number;
+  onDiscountAmountChange?: (amount: number) => void;
   maxTenureMonths?: number;
   schofeeMonthPlans?: SchoFeeMonthPlan[];
   disabled?: boolean;
@@ -35,6 +37,8 @@ export const FinanceLoanConfigCard: React.FC<FinanceLoanConfigCardProps> = ({
   onAdvanceEmiCountChange,
   downPayment,
   onDownPaymentChange,
+  discountAmount = 0,
+  onDiscountAmountChange,
   maxTenureMonths = 24,
   schofeeMonthPlans = [],
   disabled = false,
@@ -66,11 +70,12 @@ export const FinanceLoanConfigCard: React.FC<FinanceLoanConfigCardProps> = ({
   const effectiveTotalFees = matchedPlan?.schofee_total_amount != null
     ? Number(matchedPlan.schofee_total_amount)
     : totalCourseFees;
-  const loanPrincipal = Math.max(0, effectiveTotalFees - (downPayment || 0));
+  const totalDeductions = (downPayment || 0) + (discountAmount || 0);
+  const loanPrincipal = Math.max(0, effectiveTotalFees - totalDeductions);
   const effectiveEmis = Math.max(1, activeTenure - (advanceEmiCount || 0));
-  const estimatedEmi = matchedPlan?.schofee_per_installment_amount != null && !downPayment
-    ? Math.round(Number(matchedPlan.schofee_per_installment_amount))
-    : Math.round(loanPrincipal / Math.max(1, activeTenure));
+  const estimatedEmi = matchedPlan?.schofee_per_installment_amount != null && totalDeductions <= 0
+    ? Number(matchedPlan.schofee_per_installment_amount)
+    : Number((loanPrincipal / Math.max(1, activeTenure)).toFixed(2));
 
   return (
     <div className="rounded-2xl border-2 border-indigo-200/80 dark:border-indigo-900 bg-gradient-to-br from-indigo-50/70 via-background to-blue-50/40 dark:from-indigo-950/30 dark:to-blue-950/20 p-4 sm:p-5 space-y-4">
@@ -115,7 +120,7 @@ export const FinanceLoanConfigCard: React.FC<FinanceLoanConfigCardProps> = ({
             {matchedPlan ? "SchoFee Loan Total" : "Loan Principal"}
           </span>
           <span className="text-sm sm:text-base font-bold text-foreground">
-            ₹{loanPrincipal.toLocaleString("en-IN")}
+            ₹{loanPrincipal.toLocaleString("en-IN", { maximumFractionDigits: 2 })}
           </span>
         </div>
         <div className="rounded-xl border border-indigo-200/80 dark:border-indigo-800 bg-indigo-50/80 dark:bg-indigo-950/40 p-2.5 sm:p-3">
@@ -123,7 +128,7 @@ export const FinanceLoanConfigCard: React.FC<FinanceLoanConfigCardProps> = ({
             Est. Monthly EMI
           </span>
           <span className="text-sm sm:text-base font-extrabold text-indigo-700 dark:text-indigo-300">
-            ₹{estimatedEmi.toLocaleString("en-IN")}/mo
+            ₹{estimatedEmi.toLocaleString("en-IN", { maximumFractionDigits: 2 })}/mo
           </span>
         </div>
         <div className="rounded-xl border border-border/60 bg-card/80 p-2.5 sm:p-3">
@@ -167,7 +172,7 @@ export const FinanceLoanConfigCard: React.FC<FinanceLoanConfigCardProps> = ({
       )} */}
 
       {/* Form Controls */}
-      <div className="grid grid-cols-1 gap-3">
+      <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-4 gap-3">
         <div className="space-y-1.5">
           <Label className="text-xs font-semibold text-foreground">
             Loan Tenure (Months) *
@@ -184,14 +189,14 @@ export const FinanceLoanConfigCard: React.FC<FinanceLoanConfigCardProps> = ({
               {tenureOptions.map((m) => {
                 const plan = activeMonthPlans.find((p) => Number(p.months) === m);
                 const planPrincipal = plan?.schofee_total_amount != null
-                  ? Math.max(0, Number(plan.schofee_total_amount) - (downPayment || 0))
+                  ? Math.max(0, Number(plan.schofee_total_amount) - totalDeductions)
                   : loanPrincipal;
-                const monthly = plan?.schofee_per_installment_amount != null && !downPayment
-                  ? Math.round(Number(plan.schofee_per_installment_amount))
-                  : Math.round(planPrincipal / m);
+                const monthly = plan?.schofee_per_installment_amount != null && totalDeductions <= 0
+                  ? Number(plan.schofee_per_installment_amount)
+                  : Number((planPrincipal / m).toFixed(2));
                 return (
                   <SelectItem key={m} value={String(m)}>
-                    {m} Months (₹{monthly.toLocaleString("en-IN")}/mo)
+                    {m} Months (₹{monthly.toLocaleString("en-IN", { maximumFractionDigits: 2 })}/mo)
                   </SelectItem>
                 );
               })}
@@ -199,12 +204,13 @@ export const FinanceLoanConfigCard: React.FC<FinanceLoanConfigCardProps> = ({
           </Select>
         </div>
 
-        {/* <div className="space-y-1.5">
+        <div className="space-y-1.5">
           <Label className="text-xs font-semibold text-foreground">
-            Down Payment (₹)
+            Down Payment / Token (₹)
           </Label>
           <Input
             type="number"
+            name="downpayment_amount"
             min="0"
             max={Math.max(0, effectiveTotalFees)}
             value={downPayment || ""}
@@ -220,22 +226,45 @@ export const FinanceLoanConfigCard: React.FC<FinanceLoanConfigCardProps> = ({
 
         <div className="space-y-1.5">
           <Label className="text-xs font-semibold text-foreground">
-            Advance EMIs
+            Advance EMI
           </Label>
           <Input
             type="number"
+            name="number_of_advance_emi"
             min="0"
-            max={Math.max(0, selectedTenure - 1)}
+            max={Math.max(0, activeTenure - 1)}
             value={advanceEmiCount || ""}
             disabled={disabled}
             onChange={(e) => {
-              const val = Math.max(0, Math.min(selectedTenure - 1, Number(e.target.value) || 0));
+              const maxAdv = Math.max(0, activeTenure - 1);
+              const val = Math.max(0, Math.min(maxAdv, Math.trunc(Number(e.target.value) || 0)));
               onAdvanceEmiCountChange?.(val);
             }}
             placeholder="0"
             className="h-10 text-xs sm:text-sm bg-background"
           />
-        </div> */}
+        </div>
+
+        <div className="space-y-1.5">
+          <Label className="text-xs font-semibold text-foreground">
+            Discount Amount (₹)
+          </Label>
+          <Input
+            type="number"
+            name="discount_amount"
+            min="0"
+            max={Math.max(0, effectiveTotalFees - (downPayment || 0))}
+            value={discountAmount || ""}
+            disabled={disabled}
+            onChange={(e) => {
+              const maxDiscount = Math.max(0, effectiveTotalFees - (downPayment || 0));
+              const val = Math.max(0, Math.min(maxDiscount, Number(e.target.value) || 0));
+              onDiscountAmountChange?.(val);
+            }}
+            placeholder="0"
+            className="h-10 text-xs sm:text-sm bg-background"
+          />
+        </div>
       </div>
 
       <div className="flex items-start gap-2 rounded-xl bg-muted/40 border border-border/50 p-2.5 text-[11px] text-muted-foreground">

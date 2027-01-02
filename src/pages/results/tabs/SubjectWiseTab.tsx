@@ -6,7 +6,7 @@ import { motion } from "framer-motion";
 import { Skeleton } from "@/components/ui/skeleton";
 import { Badge } from "@/components/ui/badge";
 
-export default function SubjectWiseTab() {
+export default function SubjectWiseTab({ isToppersOnly = false }: { isToppersOnly?: boolean }) {
   const [data, setData] = useState<any[]>([]);
   const [loading, setLoading] = useState(true);
 
@@ -16,7 +16,9 @@ export default function SubjectWiseTab() {
     dispatch({
       type: dropdownActions.GET_DROPDOWN,
       method: "GET",
-      endPoint: API.RESULTS_ANALYTICS.SUBJECT_WISE,
+      endPoint: isToppersOnly
+        ? API.RESULTS_ANALYTICS.TOPPERS_SUBJECT_WISE
+        : API.RESULTS_ANALYTICS.SUBJECT_WISE,
       auth: true,
       setLoading: (v: boolean) => setLoading(v),
       getResponse: (res: any) => {
@@ -26,7 +28,7 @@ export default function SubjectWiseTab() {
         console.error("Failed to fetch subject-wise results", err);
       }
     } as any);
-  }, [dispatch]);
+  }, [dispatch, isToppersOnly]);
 
   if (loading) {
     return (

@@ -119,6 +119,7 @@ export interface FinanceApplication {
   number_of_emis?: number;
   number_of_advance_emi?: number;
   downpayment_amount?: string | number;
+  discount_amount?: string | number;
   estimated_emi_amount?: string | number;
   loan_application_code?: string | null;
   schofee_status?: string | null;
@@ -298,7 +299,6 @@ export interface FinanceSubmissionStatusResponse {
 }
 
 export interface FinanceKYCData {
-  studentPan: string;
   studentAadhaar: string;
   studentGender: "M" | "F" | "O";
   studentAadhaarFile: File | null;

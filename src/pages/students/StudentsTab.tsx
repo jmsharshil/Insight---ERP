@@ -5,6 +5,7 @@ import { studentActions, batchAction } from "@/redux/actions";
 import { setStudents, setStudentsLoading, setStudentsError } from "@/redux/slices/studentSlice";
 import { RootState, AppDispatch } from "@/store";
 import { API } from "@/service/api";
+import { topperService } from "@/service/topperService";
 import { useAuth } from "@/hooks/useAuth";
 import { useToast } from "@/hooks/useToast";
 import {
@@ -25,6 +26,8 @@ import { Users, GraduationCap, UserCheck, Award, MoreHorizontal } from "lucide-r
 import { cn } from "@/lib/utils";
 import type { RealStudent } from "@/redux/slices/studentSlice";
 import { TableSkeleton } from "@/components/common/Skeletons";
+import StudentScopeTabs, { type StudentScope } from "@/components/common/StudentScopeTabs";
+import ToppersTab from "./ToppersTab";
 
 export default function StudentsTab() {
   const navigate = useNavigate();
@@ -38,18 +41,28 @@ export default function StudentsTab() {
   const [batchesLoading, setBatchesLoading] = useState(false);
   const [assignLoading, setAssignLoading] = useState(false);
   const [selectedBatchId, setSelectedBatchId] = useState<string>("");
+  const [topperLoadingId, setTopperLoadingId] = useState<string | null>(null);
   const { students, count: studentsCount, loading: studentsLoading } = useSelector((state: RootState) => state.students);
   const storageKey = getFilterStorageKey("students_list", user?.id);
+  const scopeKey = getFilterStorageKey("students_scope", user?.id);
   const [page, setPage] = useState<number>(() => {
     const saved = Number(loadPersistedFilters(storageKey, { page: 1 }).page);
     return Number.isFinite(saved) && saved >= 1 ? saved : 1;
   });
+  const [scope, setScope] = useState<StudentScope>(() =>
+    loadPersistedFilters(scopeKey, { scope: "all" as StudentScope }).scope
+  );
   const pageSize = 50;
   const isSuperAdmin = user?.role === "super_admin";
+  const effectiveScope: StudentScope = isSuperAdmin ? scope : "all";
 
   useEffect(() => {
     savePersistedFilters(storageKey, { page });
   }, [storageKey, page]);
+
+  useEffect(() => {
+    savePersistedFilters(scopeKey, { scope });
+  }, [scopeKey, scope]);
 
   const filteredStudents = useMemo(() => {
     if (!user || user.role === "super_admin" || !user.branch) return students;
@@ -204,6 +217,28 @@ export default function StudentsTab() {
   };
 
 
+  const handleToggleTopper = async (student: RealStudent) => {
+    const nextValue = !student.is_topper;
+    setTopperLoadingId(student.id);
+    try {
+      const res = await topperService.setStudentTopper(student.id, nextValue);
+      const updatedFlag = res?.data?.is_topper ?? nextValue;
+      dispatch(
+        setStudents({
+          data: students.map((s) => (s.id === student.id ? { ...s, is_topper: updatedFlag } : s)),
+          count: studentsCount,
+        })
+      );
+      toast.success(
+        res?.message || (updatedFlag ? "Student marked as topper." : "Student removed from toppers.")
+      );
+    } catch (err: any) {
+      toast.error(err?.response?.data?.message || "Failed to update topper status.");
+    } finally {
+      setTopperLoadingId(null);
+    }
+  };
+
   const cols: DataTableColumn<RealStudent>[] = [
     {
       key: "name",
@@ -230,6 +265,11 @@ export default function StudentsTab() {
             </div>
           )}
           <span className="font-medium">{r.full_name}</span>
+          {r.is_topper && (
+            <Badge className="bg-amber-50 text-amber-700 border border-amber-200 text-[10px] px-1.5 py-0 gap-1">
+              <Award className="w-3 h-3" /> Topper
+            </Badge>
+          )}
         </button>
       ),
     },
@@ -328,6 +368,17 @@ export default function StudentsTab() {
             >
               Assign and Remove Batch
             </DropdownMenuItem>
+            {isSuperAdmin && (
+              <DropdownMenuItem
+                disabled={topperLoadingId === r.id}
+                onClick={(e) => {
+                  e.stopPropagation();
+                  handleToggleTopper(r);
+                }}
+              >
+                {r.is_topper ? "Remove from Toppers" : "Mark as Topper"}
+              </DropdownMenuItem>
+            )}
             {/* <DropdownMenuItem
               onClick={(e) => {
                 e.stopPropagation();
@@ -342,18 +393,29 @@ export default function StudentsTab() {
     },
   ];
 
-  if (studentsLoading && students.length === 0) {
+  if (effectiveScope === "all" && studentsLoading && students.length === 0) {
     return <TableSkeleton columns={7} rows={6} className="mt-0" />;
   }
 
   return (
     <div className="mt-0 space-y-4">
-      <div className="flex items-center justify-end">
-        <Badge variant="outline" className="px-3 py-1.5 text-xs font-medium bg-muted/40 border-border">
-          Total Students: <span className="font-bold ml-1.5 text-foreground">{studentsCount || filteredStudents.length}</span>
-        </Badge>
+      <div className="flex flex-wrap items-center justify-between gap-3">
+        {isSuperAdmin ? (
+          <StudentScopeTabs value={effectiveScope} onChange={setScope} />
+        ) : (
+          <div />
+        )}
+        {effectiveScope === "all" && (
+          <Badge variant="outline" className="px-3 py-1.5 text-xs font-medium bg-muted/40 border-border">
+            Total Students: <span className="font-bold ml-1.5 text-foreground">{studentsCount || filteredStudents.length}</span>
+          </Badge>
+        )}
       </div>
 
+      {effectiveScope === "toppers" ? (
+        <ToppersTab />
+      ) : (
+      <>
       <DataTable 
         columns={cols} 
         data={filteredStudents} 
@@ -492,6 +554,8 @@ export default function StudentsTab() {
           </DialogFooter>
         </DialogContent>
       </Dialog>
+      </>
+      )}
     </div>
   );
 }

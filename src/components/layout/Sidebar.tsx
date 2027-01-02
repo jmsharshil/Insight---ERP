@@ -87,10 +87,19 @@ export default function Sidebar({ mobile = false }: { mobile?: boolean }) {
   if (!Array.isArray(rawModules)) rawModules = [];
   
   let modules = rawModules.filter(
-    (m) => m !== "support" && m !== "dashboard" && m !== "incentives" && m !== "sales_calendar"
+    (m) =>
+      m !== "support" &&
+      m !== "dashboard" &&
+      m !== "incentives" &&
+      m !== "sales_calendar" &&
+      m !== "calender"
   );
 
-  if (isSalesCalendarAllowed(user?.role, (user as any)?.is_superuser) || rawModules.includes("sales_calendar")) {
+  if (
+    isSalesCalendarAllowed(user?.role, (user as any)?.is_superuser) ||
+    rawModules.includes("sales_calendar") ||
+    rawModules.includes("calender")
+  ) {
     const crmIdx = modules.indexOf("crm");
     if (crmIdx >= 0) {
       modules.splice(crmIdx + 1, 0, "sales_calendar");

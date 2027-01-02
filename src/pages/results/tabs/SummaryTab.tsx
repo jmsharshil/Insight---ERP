@@ -10,7 +10,7 @@ import { BarChart, Bar, XAxis, YAxis, CartesianGrid, Tooltip, ResponsiveContaine
 
 import ModulePlaceholder from "@/pages/ModulePlaceholder";
 
-export default function SummaryTab() {
+export default function SummaryTab({ isToppersOnly = false }: { isToppersOnly?: boolean }) {
   const { user } = useAuth();
   const [data, setData] = useState<any>(null);
   const [loading, setLoading] = useState(true);
@@ -25,7 +25,9 @@ export default function SummaryTab() {
     dispatch({
       type: dropdownActions.GET_DROPDOWN,
       method: "GET",
-      endPoint: API.RESULTS_ANALYTICS.SUMMARY,
+      endPoint: isToppersOnly
+        ? API.RESULTS_ANALYTICS.TOPPERS_SUMMARY
+        : API.RESULTS_ANALYTICS.SUMMARY,
       auth: true,
       setLoading: (v: boolean) => setLoading(v),
       getResponse: (res: any) => {
@@ -35,7 +37,7 @@ export default function SummaryTab() {
         console.error("Failed to fetch summary", err);
       }
     } as any);
-  }, [dispatch, user?.role]);
+  }, [dispatch, user?.role, isToppersOnly]);
 
   if (user?.role === "faculty") {
     return null;

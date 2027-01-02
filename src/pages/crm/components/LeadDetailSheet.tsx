@@ -1,4 +1,4 @@
-import { Phone, Mail, MapPin, Users, FileText, Pencil, ChevronDown, Headphones, UserCheck, History } from "lucide-react";
+import { Phone, Mail, MapPin, Users, FileText, Pencil, ChevronDown, Headphones, UserCheck, History, Award } from "lucide-react";
 import { Dialog, DialogContent, DialogHeader, DialogTitle } from "@/components/ui/dialog";
 import { DropdownMenu, DropdownMenuContent, DropdownMenuItem, DropdownMenuTrigger } from "@/components/ui/dropdown-menu";
 import { Button } from "@/components/ui/button";
@@ -9,7 +9,7 @@ import "react-loading-skeleton/dist/skeleton.css";
 
 import { LEAD_STATUS_META, STAGE_COLORS, type LeadStatus } from "@/constants/dummy/crm";
 import { type APILead } from "@/types/crm";
-import { formatDate, cn } from "@/lib/utils";
+import { formatDate, formatCurrency, cn } from "@/lib/utils";
 
 function SheetSkeleton() {
   return (
@@ -443,6 +443,64 @@ export default function LeadDetailSheet({ lead, isLoading, onClose, onEditClick,
                 </div>
               )}
             </div>
+            {(lead as any).scholarship && (() => {
+              const sc = (lead as any).scholarship;
+              const badgeCls =
+                sc.status === "approved"
+                  ? "bg-emerald-50 text-emerald-700 border-emerald-200"
+                  : sc.status === "rejected"
+                    ? "bg-red-50 text-red-700 border-red-200"
+                    : "bg-amber-50 text-amber-700 border-amber-200";
+              return (
+                <div className="rounded-lg border border-amber-200/80 bg-amber-50/40 p-3.5 space-y-2">
+                  <div className="flex items-center justify-between gap-2">
+                    <span className="flex items-center gap-1.5 text-xs font-semibold uppercase tracking-wider text-amber-900">
+                      <Award className="w-3.5 h-3.5 text-amber-600" />
+                      Scholarship
+                    </span>
+                    <Badge variant="outline" className={`capitalize text-[11px] ${badgeCls}`}>
+                      {sc.status_display || sc.status}
+                    </Badge>
+                  </div>
+                  <div className="space-y-1 text-xs">
+                    {sc.scholarship_1_criteria_display && (
+                      <div className="flex justify-between">
+                        <span>{sc.scholarship_1_criteria_display}</span>
+                        <span className="font-semibold tabular-nums">
+                          {formatCurrency(Number(sc.scholarship_1_amount || 0))}
+                        </span>
+                      </div>
+                    )}
+                    {sc.scholarship_2_criteria_display && (
+                      <div className="flex justify-between">
+                        <span>{sc.scholarship_2_criteria_display}</span>
+                        <span className="font-semibold tabular-nums">
+                          {formatCurrency(Number(sc.scholarship_2_amount || 0))}
+                        </span>
+                      </div>
+                    )}
+                    {sc.student_reference_name && (
+                      <div className="flex justify-between text-muted-foreground">
+                        <span>Referring Student</span>
+                        <span className="font-medium text-foreground">{sc.student_reference_name}</span>
+                      </div>
+                    )}
+                    <div className="flex justify-between font-bold pt-1 border-t border-amber-200/70">
+                      <span>Requested / Applied</span>
+                      <span className="tabular-nums">
+                        {formatCurrency(Number(sc.total_scholarship_amount || 0))} /{" "}
+                        {formatCurrency(Number(sc.applied_scholarship_amount || 0))}
+                      </span>
+                    </div>
+                    {sc.review_note && (
+                      <p className="text-[11px] text-muted-foreground pt-1">
+                        Review Note{sc.reviewed_by_name ? ` (${sc.reviewed_by_name})` : ""}: {sc.review_note}
+                      </p>
+                    )}
+                  </div>
+                </div>
+              );
+            })()}
             {/* Status Change Action Buttons */}
             <div className="pt-4 border-t mt-4">
               <Label className="text-xs mb-3 block text-muted-foreground">Update Status</Label>

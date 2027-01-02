@@ -15,6 +15,7 @@ export interface RealStudent {
   current_batch_name?: string;
   status: string;
   status_display: string;
+  is_topper?: boolean;
   enrolled_at: string;
   photo_url: string;
   gender_display: string;

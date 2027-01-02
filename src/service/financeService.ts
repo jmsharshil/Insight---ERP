@@ -101,6 +101,7 @@ export const financeService = {
     number_of_emis: number;
     number_of_advance_emi?: number;
     downpayment_amount?: string | number;
+    discount_amount?: string | number;
   }): Promise<FinanceApplication> {
     return requestFinance<FinanceApplication>("POST", API.FINANCE.LOANS, payload);
   },

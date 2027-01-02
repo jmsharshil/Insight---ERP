@@ -26,9 +26,10 @@ import {
 
 interface ResultsTabProps {
   exam: Exam;
+  isToppersOnly?: boolean;
 }
 
-export default function ResultsTab({ exam }: ResultsTabProps) {
+export default function ResultsTab({ exam, isToppersOnly = false }: ResultsTabProps) {
   const dispatch = useDispatch();
   const toast = useToast();
   const { user } = useAuth();
@@ -88,7 +89,9 @@ export default function ResultsTab({ exam }: ResultsTabProps) {
     dispatch({
       type: examActions.GET_RESULTS,
       method: "GET",
-      endPoint: API.EXAMS.RESULTS(exam.id),
+      endPoint: isToppersOnly
+        ? API.EXAMS.RESULTS_TOPPERS(exam.id)
+        : API.EXAMS.RESULTS(exam.id),
       auth: true,
       setLoading: (v: boolean) => setResultsLoading(v),
       getResponse: (res: any) => {
@@ -119,7 +122,7 @@ export default function ResultsTab({ exam }: ResultsTabProps) {
 
   useEffect(() => {
     fetchResults();
-  }, [exam.id]);
+  }, [exam.id, isToppersOnly]);
 
   useEffect(() => {
     if (recheckActionModal && checkers.length === 0 && !checkersLoading) {

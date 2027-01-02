@@ -48,6 +48,14 @@ import { Button } from "@/components/ui/button";
 import { Input } from "@/components/ui/input";
 import { Tabs, TabsList, TabsTrigger, TabsContent } from "@/components/ui/tabs";
 import { Sheet, SheetContent, SheetHeader, SheetTitle } from "@/components/ui/sheet";
+import {
+  Dialog,
+  DialogContent,
+  DialogDescription,
+  DialogFooter,
+  DialogHeader,
+  DialogTitle,
+} from "@/components/ui/dialog";
 import { Label } from "@/components/ui/label";
 import {
   Select,
@@ -86,7 +94,13 @@ import KanbanBoard from "./components/KanbanBoard";
 import LeadDetailSheet from "./components/LeadDetailSheet";
 import TransferRequestsTab from "./components/TransferRequestsTab";
 import SalesActivitiesTab from "./components/SalesActivitiesTab";
+import ScholarshipsTab from "./components/ScholarshipsTab";
+import ScholarshipConversionFields, {
+  EMPTY_SCHOLARSHIP_FORM,
+  validateScholarshipForm,
+} from "./components/ScholarshipConversionFields";
 import SalesExcelUploadDialog from "@/pages/incentives/components/SalesExcelUploadDialog";
+import type { ScholarshipFormValues } from "@/types/crm";
 
 /* ─── Stage config ───────────────────────────────────────────── */
 
@@ -137,7 +151,20 @@ export default function CRMPage() {
 
   const crmStorageKey = getFilterStorageKey("crm_page", user?.id);
   const crmPageStorageKey = `${crmStorageKey}:page`;
-  const validTabs = ["table", "pipeline", "analytics", "field-activities", "transfer-requests"];
+  const validTabs = ["table", "pipeline", "analytics", "field-activities", "transfer-requests", "scholarships"];
+  const isCounsellor = user?.role === "counsellor";
+  const canViewScholarships = Boolean(
+    user &&
+      [
+        "super_admin",
+        "counsellor",
+        "branch_manager",
+        "cmo",
+        "associate_bdm",
+        "senior_bdm",
+        "deputy_bdm",
+      ].includes(user.role)
+  );
   const persistedCrmState = loadPersistedFilters(crmStorageKey, {
     tab: "table",
     stageFilter: "all",
@@ -148,12 +175,14 @@ export default function CRMPage() {
   const isUrlTabValid =
     Boolean(urlTab) &&
     validTabs.includes(urlTab as string) &&
-    (urlTab !== "transfer-requests" || canReviewTransfers);
+    (urlTab !== "transfer-requests" || canReviewTransfers) &&
+    (urlTab !== "scholarships" || canViewScholarships);
 
   const initialTab = isUrlTabValid
     ? (urlTab as string)
     : validTabs.includes(persistedCrmState.tab) &&
-        (persistedCrmState.tab !== "transfer-requests" || canReviewTransfers)
+        (persistedCrmState.tab !== "transfer-requests" || canReviewTransfers) &&
+        (persistedCrmState.tab !== "scholarships" || canViewScholarships)
       ? persistedCrmState.tab
       : "table";
 
@@ -174,6 +203,8 @@ export default function CRMPage() {
   const [moveNote, setMoveNote] = useState("");
   const [followUpDate, setFollowUpDate] = useState("");
   const [visitDate, setVisitDate] = useState("");
+  const [scholarshipForm, setScholarshipForm] = useState<ScholarshipFormValues>(EMPTY_SCHOLARSHIP_FORM);
+  const [moveSubmitting, setMoveSubmitting] = useState(false);
 
   useEffect(() => {
     setPageTitle("CRM & Pre-Admission");
@@ -272,7 +303,20 @@ export default function CRMPage() {
 
   // Support notification deep-links (?tab=... and ?leadId=...)
   useEffect(() => {
-    const validTabs = ["table", "pipeline", "analytics", "field-activities", "transfer-requests"];
+    const validTabs = ["table", "pipeline", "analytics", "field-activities", "transfer-requests", "scholarships"];
+  const isCounsellor = user?.role === "counsellor";
+  const canViewScholarships = Boolean(
+    user &&
+      [
+        "super_admin",
+        "counsellor",
+        "branch_manager",
+        "cmo",
+        "associate_bdm",
+        "senior_bdm",
+        "deputy_bdm",
+      ].includes(user.role)
+  );
     if (urlTab && validTabs.includes(urlTab)) {
       if (urlTab === "transfer-requests" && !canReviewTransfers) return;
       setTab(urlTab);
@@ -379,15 +423,6 @@ export default function CRMPage() {
       return;
     }
 
-    const leadToMove = leads.find((l) => String(l.id) === leadId);
-    if (!leadToMove) return;
-
-    const leadsWithoutMoved = leads.filter((l) => String(l.id) !== leadId);
-    const updatedLeads = [{ ...leadToMove, current_stage: stage }, ...leadsWithoutMoved];
-
-    dispatch(setLeads(updatedLeads));
-    toast.success(`Lead moved to ${LEAD_STATUS_META[stage as LeadStatus]?.label || stage}`);
-
     const body: any = { stage, note: moveNote };
     if (stage === "follow_up" && followUpDate) {
       // Format datetime string slightly if needed, but standard datetime-local outputs "YYYY-MM-DDTHH:mm"
@@ -397,6 +432,66 @@ export default function CRMPage() {
     if (stage === "visit" && visitDate) {
       body.visit_date = visitDate.replace("T", " ") + ":00";
     }
+
+    const canSubmitScholarship = stage === "converted" && isCounsellor;
+    const hasScholarshipRequest = canSubmitScholarship && scholarshipForm.enabled;
+    if (hasScholarshipRequest) {
+      const { error, payload } = validateScholarshipForm(scholarshipForm);
+      if (error) {
+        toast.error(error);
+        return;
+      }
+      if (payload) {
+        Object.assign(body, payload);
+      }
+    }
+
+    const leadToMove = leads.find((l) => String(l.id) === leadId);
+    if (!leadToMove) return;
+
+    const resetMoveDialog = () => {
+      setPendingMove(null);
+      setMoveNote("");
+      setFollowUpDate("");
+      setVisitDate("");
+      setScholarshipForm(EMPTY_SCHOLARSHIP_FORM);
+    };
+
+    if (hasScholarshipRequest) {
+      setMoveSubmitting(true);
+      dispatch({
+        type: "UPDATE_LEAD_STATUS",
+        method: "PATCH",
+        endPoint: API.LEADS.STATUS(leadId),
+        auth: true,
+        body,
+        getResponse: (res: any) => {
+          setMoveSubmitting(false);
+          toast.success(
+            res?.message || "Lead converted and scholarship request submitted for Super Admin approval."
+          );
+          resetMoveDialog();
+          fetchAnalytics();
+          fetchLeads(currentPage, stageFilter);
+        },
+        getError: (err: any) => {
+          setMoveSubmitting(false);
+          const apiErr = err?.response?.data;
+          const msg =
+            apiErr?.message ||
+            (apiErr?.errors ? Object.values(apiErr.errors).flat().join(" ") : null) ||
+            "Failed to update lead status";
+          toast.error(msg);
+        },
+      } as any);
+      return;
+    }
+
+    const leadsWithoutMoved = leads.filter((l) => String(l.id) !== leadId);
+    const updatedLeads = [{ ...leadToMove, current_stage: stage }, ...leadsWithoutMoved];
+
+    dispatch(setLeads(updatedLeads));
+    toast.success(`Lead moved to ${LEAD_STATUS_META[stage as LeadStatus]?.label || stage}`);
 
     dispatch({
       type: "UPDATE_LEAD_STATUS",
@@ -414,11 +509,8 @@ export default function CRMPage() {
       },
     } as any);
 
-    setPendingMove(null);
-    setMoveNote("");
-    setFollowUpDate("");
-    setVisitDate("");
-  }, [pendingMove, moveNote, followUpDate, visitDate, leads, dispatch, toast, fetchAnalytics, currentPage, stageFilter, fetchLeads]);
+    resetMoveDialog();
+  }, [pendingMove, moveNote, followUpDate, visitDate, isCounsellor, scholarshipForm, leads, dispatch, toast, fetchAnalytics, currentPage, stageFilter, fetchLeads]);
 
   const pendingLead = pendingMove ? leads.find((l) => String(l.id) === pendingMove.leadId) : null;
   const pendingTitle =
@@ -510,7 +602,7 @@ export default function CRMPage() {
       />
 
       {/* ─── Stat cards ─────────────────────────────────────── */}
-      {tab !== "field-activities" && tab !== "transfer-requests" && (
+      {tab !== "field-activities" && tab !== "transfer-requests" && tab !== "scholarships" && (
         <div className="grid grid-cols-2 sm:grid-cols-3 md:grid-cols-4 lg:grid-cols-5 gap-4 mb-6">
           <StatCard
             title="Total Leads"
@@ -598,6 +690,9 @@ export default function CRMPage() {
           <TabsTrigger value="field-activities">Field Activities</TabsTrigger>
           {canReviewTransfers && (
             <TabsTrigger value="transfer-requests">Transfer Requests</TabsTrigger>
+          )}
+          {canViewScholarships && (
+            <TabsTrigger value="scholarships">Scholarships</TabsTrigger>
           )}
         </TabsList>
 
@@ -769,6 +864,13 @@ export default function CRMPage() {
             <TransferRequestsTab />
           </TabsContent>
         )}
+
+        {/* Scholarships */}
+        {canViewScholarships && (
+          <TabsContent value="scholarships">
+            <ScholarshipsTab />
+          </TabsContent>
+        )}
       </Tabs>
 
       {/* ─── Lead Detail Sheet ───────────────────────────────── */}
@@ -797,69 +899,102 @@ export default function CRMPage() {
       />
 
       {/* ─── Confirm Move Dialog ─────────────────────────────── */}
-      <ConfirmDialog
+      <Dialog
         open={!!pendingMove}
         onOpenChange={(open) => {
-          if (!open) {
+          if (!open && !moveSubmitting) {
             setPendingMove(null);
             setMoveNote("");
             setFollowUpDate("");
             setVisitDate("");
+            setScholarshipForm(EMPTY_SCHOLARSHIP_FORM);
           }
         }}
-        onConfirm={handleConfirmMove}
-        title={pendingTitle}
-        description="Please provide an optional note for this stage change."
       >
-        <div className="pt-2 pb-1 space-y-3">
-          {pendingMove?.stage === "follow_up" && (
+        <DialogContent className="sm:max-w-lg max-h-[90vh] overflow-y-auto">
+          <DialogHeader>
+            <DialogTitle className="font-heading break-all whitespace-pre-wrap">
+              {pendingTitle}
+            </DialogTitle>
+            <DialogDescription>
+              Please provide a note for this stage change.
+            </DialogDescription>
+          </DialogHeader>
+          <div className="pt-2 pb-1 space-y-3">
+            {pendingMove?.stage === "follow_up" && (
+              <div>
+                <Label htmlFor="followUpDate" className="text-xs text-muted-foreground mb-1 block">
+                  Follow Up Date & Time <span className="text-destructive">*</span>
+                </Label>
+                <Input
+                  id="followUpDate"
+                  type="datetime-local"
+                  value={followUpDate}
+                  onChange={(e) => setFollowUpDate(e.target.value)}
+                  className="text-sm h-10"
+                />
+              </div>
+            )}
+            {pendingMove?.stage === "visit" && (
+              <div>
+                <Label htmlFor="visitDate" className="text-xs text-muted-foreground mb-1 block">
+                  Visit Date & Time <span className="text-destructive">*</span>
+                </Label>
+                <Input
+                  id="visitDate"
+                  type="datetime-local"
+                  value={visitDate}
+                  onChange={(e) => setVisitDate(e.target.value)}
+                  className="text-sm h-10"
+                />
+              </div>
+            )}
             <div>
-              <Label htmlFor="followUpDate" className="text-xs text-muted-foreground mb-1 block">
-                Follow Up Date & Time <span className="text-destructive">*</span>
+              <Label htmlFor="note" className="text-xs text-muted-foreground mb-1 block">
+                Note <span className="text-destructive">*</span>
               </Label>
               <Input
-                id="followUpDate"
-                type="datetime-local"
-                value={followUpDate}
-                onChange={(e) => setFollowUpDate(e.target.value)}
+                id="note"
+                placeholder="Enter note..."
+                value={moveNote}
+                onChange={(e) => setMoveNote(e.target.value)}
+                onKeyDown={(e) => {
+                  if (e.key === "Enter" && !(pendingMove?.stage === "converted" && isCounsellor && scholarshipForm.enabled)) {
+                    e.preventDefault();
+                    handleConfirmMove();
+                  }
+                }}
                 className="text-sm h-10"
               />
             </div>
-          )}
-          {pendingMove?.stage === "visit" && (
-            <div>
-              <Label htmlFor="visitDate" className="text-xs text-muted-foreground mb-1 block">
-                Visit Date & Time <span className="text-destructive">*</span>
-              </Label>
-              <Input
-                id="visitDate"
-                type="datetime-local"
-                value={visitDate}
-                onChange={(e) => setVisitDate(e.target.value)}
-                className="text-sm h-10"
+            {pendingMove?.stage === "converted" && isCounsellor && (
+              <ScholarshipConversionFields
+                values={scholarshipForm}
+                onChange={setScholarshipForm}
+                existingScholarship={(pendingLead as any)?.scholarship || null}
               />
-            </div>
-          )}
-          <div>
-            <Label htmlFor="note" className="text-xs text-muted-foreground mb-1 block">
-              Note <span className="text-destructive">*</span>
-            </Label>
-            <Input
-              id="note"
-              placeholder="Enter note..."
-              value={moveNote}
-              onChange={(e) => setMoveNote(e.target.value)}
-              onKeyDown={(e) => {
-                if (e.key === "Enter") {
-                  e.preventDefault();
-                  handleConfirmMove();
-                }
-              }}
-              className="text-sm h-10"
-            />
+            )}
           </div>
-        </div>
-      </ConfirmDialog>
+          <DialogFooter className="gap-2 sm:gap-2">
+            <Button
+              variant="outline"
+              disabled={moveSubmitting}
+              onClick={() => {
+                setPendingMove(null);
+                setMoveNote("");
+                setFollowUpDate("");
+                setVisitDate("");
+                setScholarshipForm(EMPTY_SCHOLARSHIP_FORM);
+              }}
+            >
+              Cancel
+            </Button>
+            <Button onClick={handleConfirmMove} disabled={moveSubmitting}>
+              {moveSubmitting ? "Saving..." : "Confirm"}
+            </Button>
+          </DialogFooter>
+        </DialogContent>
+      </Dialog>
 
       <SalesExcelUploadDialog
         open={excelUploadOpen}
