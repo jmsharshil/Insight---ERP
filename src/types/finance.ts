@@ -299,7 +299,6 @@ export interface FinanceSubmissionStatusResponse {
 }
 
 export interface FinanceKYCData {
-  studentPan: string;
   studentAadhaar: string;
   studentGender: "M" | "F" | "O";
   studentAadhaarFile: File | null;

@@ -74,8 +74,8 @@ export const FinanceLoanConfigCard: React.FC<FinanceLoanConfigCardProps> = ({
   const loanPrincipal = Math.max(0, effectiveTotalFees - totalDeductions);
   const effectiveEmis = Math.max(1, activeTenure - (advanceEmiCount || 0));
   const estimatedEmi = matchedPlan?.schofee_per_installment_amount != null && totalDeductions <= 0
-    ? Math.round(Number(matchedPlan.schofee_per_installment_amount))
-    : Math.round(loanPrincipal / Math.max(1, activeTenure));
+    ? Number(matchedPlan.schofee_per_installment_amount)
+    : Number((loanPrincipal / Math.max(1, activeTenure)).toFixed(2));
 
   return (
     <div className="rounded-2xl border-2 border-indigo-200/80 dark:border-indigo-900 bg-gradient-to-br from-indigo-50/70 via-background to-blue-50/40 dark:from-indigo-950/30 dark:to-blue-950/20 p-4 sm:p-5 space-y-4">
@@ -120,7 +120,7 @@ export const FinanceLoanConfigCard: React.FC<FinanceLoanConfigCardProps> = ({
             {matchedPlan ? "SchoFee Loan Total" : "Loan Principal"}
           </span>
           <span className="text-sm sm:text-base font-bold text-foreground">
-            ₹{loanPrincipal.toLocaleString("en-IN")}
+            ₹{loanPrincipal.toLocaleString("en-IN", { maximumFractionDigits: 2 })}
           </span>
         </div>
         <div className="rounded-xl border border-indigo-200/80 dark:border-indigo-800 bg-indigo-50/80 dark:bg-indigo-950/40 p-2.5 sm:p-3">
@@ -128,7 +128,7 @@ export const FinanceLoanConfigCard: React.FC<FinanceLoanConfigCardProps> = ({
             Est. Monthly EMI
           </span>
           <span className="text-sm sm:text-base font-extrabold text-indigo-700 dark:text-indigo-300">
-            ₹{estimatedEmi.toLocaleString("en-IN")}/mo
+            ₹{estimatedEmi.toLocaleString("en-IN", { maximumFractionDigits: 2 })}/mo
           </span>
         </div>
         <div className="rounded-xl border border-border/60 bg-card/80 p-2.5 sm:p-3">
@@ -192,11 +192,11 @@ export const FinanceLoanConfigCard: React.FC<FinanceLoanConfigCardProps> = ({
                   ? Math.max(0, Number(plan.schofee_total_amount) - totalDeductions)
                   : loanPrincipal;
                 const monthly = plan?.schofee_per_installment_amount != null && totalDeductions <= 0
-                  ? Math.round(Number(plan.schofee_per_installment_amount))
-                  : Math.round(planPrincipal / m);
+                  ? Number(plan.schofee_per_installment_amount)
+                  : Number((planPrincipal / m).toFixed(2));
                 return (
                   <SelectItem key={m} value={String(m)}>
-                    {m} Months (₹{monthly.toLocaleString("en-IN")}/mo)
+                    {m} Months (₹{monthly.toLocaleString("en-IN", { maximumFractionDigits: 2 })}/mo)
                   </SelectItem>
                 );
               })}

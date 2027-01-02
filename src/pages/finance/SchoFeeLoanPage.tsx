@@ -27,8 +27,39 @@ const T = {
   bodyFont: THEME.fontFamily.body,
 };
 
+const normalizeGender = (val: unknown): "M" | "F" | "O" => {
+  const g = String(val || "").trim().toLowerCase();
+  if (g === "f" || g === "female") return "F";
+  if (g === "o" || g === "other") return "O";
+  return "M";
+};
+
+const extractKycFromApplication = (
+  app: FinanceApplication | null,
+  admData?: any
+): Partial<FinanceKYCData> => {
+  const studentInfo = app?.schofee_details?.studentInfo;
+  const applicant = app?.schofee_details?.applicants?.[0];
+  const fallbackName = `${admData?.father_name || ""} ${admData?.surname || ""}`.trim();
+
+  return {
+    ...(studentInfo?.gender ? { studentGender: normalizeGender(studentInfo.gender) } : {}),
+    ...(applicant?.name || fallbackName
+      ? { applicantName: String(applicant?.name || fallbackName).trim() }
+      : {}),
+    ...(applicant?.mobileNumber || admData?.phone_father
+      ? { applicantPhone: String(applicant?.mobileNumber || admData?.phone_father || "") }
+      : {}),
+    ...(applicant?.emailAddress || admData?.email_parent
+      ? { applicantEmail: String(applicant?.emailAddress || admData?.email_parent || "") }
+      : {}),
+    ...(applicant?.pan ? { applicantPan: String(applicant.pan).toUpperCase() } : {}),
+    ...(applicant?.dateOfBirth ? { applicantDob: String(applicant.dateOfBirth).slice(0, 10) } : {}),
+    ...(applicant?.gender ? { applicantGender: normalizeGender(applicant.gender) } : {}),
+  };
+};
+
 const createInitialKYC = (admission?: any): FinanceKYCData => ({
-  studentPan: "",
   studentAadhaar: "",
   studentGender: "M",
   studentAadhaarFile: null,
@@ -130,11 +161,7 @@ export default function SchoFeeLoanPage() {
           }
           setKycData((prev) => ({
             ...prev,
-            applicantName:
-              prev.applicantName ||
-              `${admData?.father_name || ""} ${admData?.surname || ""}`.trim(),
-            applicantPhone: prev.applicantPhone || admData?.phone_father || "",
-            applicantEmail: prev.applicantEmail || admData?.email_parent || "",
+            ...extractKycFromApplication(embeddedApp, admData),
           }));
         }
 
@@ -143,6 +170,10 @@ export default function SchoFeeLoanPage() {
         if (!cancelled && app) {
           setApplication(app);
           if (app.number_of_emis) setTenure(Number(app.number_of_emis));
+          setKycData((prev) => ({
+            ...prev,
+            ...extractKycFromApplication(app, admData),
+          }));
         }
       } catch (err: any) {
         if (!cancelled) {
@@ -241,9 +272,6 @@ export default function SchoFeeLoanPage() {
                 >
                   SchoFee Education Loan
                 </h1>
-                <Badge className="bg-indigo-100 text-indigo-700 border-indigo-200 text-[10px]">
-                  0% EMI Finance
-                </Badge>
               </div>
               <p className="text-xs text-muted-foreground">
                 Complete KYC, OTP verification, credit &amp; bank assessment, and NBFC offer submission.
